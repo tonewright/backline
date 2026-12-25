@@ -1,0 +1,40 @@
+name: Check Backline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  library:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: python tools/checks.py
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo run --locked --example launcher
+      - run: cargo build --locked
+      - if: runner.os == 'Linux'
+        run: python3 examples/external.py target/debug/overtone-deploy
+      - if: runner.os == 'Windows'
+        run: python examples/external.py target/debug/overtone-deploy.exe
+      - run: cargo doc --locked --no-deps
+      - run: cargo bench --locked --bench plan --no-run

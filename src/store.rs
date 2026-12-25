@@ -1,0 +1,271 @@
+// SPDX-FileCopyrightText: 2026 stringwright
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use std::fs::{File, OpenOptions, TryLockError};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::catalog::Opened;
+use crate::plan::Receipt;
+use crate::release::Accepted;
+use crate::transaction::Journal;
+use crate::{Activity, Error, Game, Release, Result, Snapshot, Target, View, files, release};
+
+/// A private per-user store. All cooperating clients must share this directory.
+#[derive(Clone, Debug)]
+pub struct Deployment {
+    pub(crate) base: PathBuf,
+}
+
+/// A registration handle. Reopened and checked before every operation.
+#[derive(Clone, Debug)]
+pub struct Installation {
+    pub(crate) store: Deployment,
+    pub(crate) id: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Record {
+    pub format: u32,
+    pub epoch: String,
+    pub target: Target,
+    pub identity: [u64; 2],
+    pub view: View,
+    pub current: Receipt,
+    pub pending: Option<Journal>,
+}
+
+/// Cached receipt and live activity. No installation files are read.
+#[derive(Debug, Serialize)]
+pub struct Status {
+    /// Opaque installation ID.
+    pub id: String,
+    /// Last committed version.
+    pub release: Option<String>,
+    /// Last committed generation.
+    pub generation: u64,
+    /// A transaction needs explicit reconciliation.
+    pub recovery_required: bool,
+    /// Activity from the supplied snapshot and durable reservations.
+    pub activity: Activity,
+    /// Specific pending handoff identity for explicit reconciliation after a crash.
+    pub hold_revision: Option<String>,
+    /// Last validated guest path selection.
+    pub view: View,
+}
+
+impl Deployment {
+    /// Use the platform's per-user Backline state directory.
+    pub fn open_user() -> Result<Self> {
+        #[cfg(windows)]
+        let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        #[cfg(not(windows))]
+        let base = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state")));
+        Self::open(base.ok_or(Error::Setup("cannot locate user state"))?.join("backline"))
+    }
+
+    /// Open a trusted private state directory outside every game and prefix.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let base = files::state(path.as_ref())?;
+        let cache = files::state(&base.join("objects"))?;
+        if cache != base.join("objects") {
+            return Err(Error::Record);
+        }
+        Ok(Self { base })
+    }
+
+    pub(crate) fn objects(&self) -> PathBuf {
+        self.base.join("objects")
+    }
+
+    pub(crate) fn lock(&self) -> Result<File> {
+        let handle = OpenOptions::new().create(true).truncate(false).read(true).write(true)
+            .open(self.base.join("lock"))?;
+        handle.try_lock().map_err(|e| match e {
+            TryLockError::WouldBlock => Error::Busy,
+            TryLockError::Error(e) => Error::Io(e),
+        })?;
+        Ok(handle)
+    }
+
+    /// Bind one physical destination. Re-registering an identical selection is idempotent.
+    pub fn register(&self, target: Target) -> Result<Installation> {
+        let _lock = self.lock()?;
+        self.idle(target.game)?;
+        let opened = target.open(&self.base)?;
+        let id = files::fingerprint(&opened.identity)?;
+        let prior: Option<Record> = files::record(&self.base, &format!("{id}.json"))?;
+        let epoch = match &prior {
+            Some(r) if files::valid(&r.epoch, 48) => r.epoch.clone(),
+            Some(_) => return Err(Error::Record),
+            None => files::token()?,
+        };
+        let binding = Installation { store: self.clone(), id: format!("{id}{epoch}") };
+        if prior.is_some() {
+            let record = binding.record()?;
+            if record.target != target || record.view != opened.view {
+                return Err(Error::Setup("destination is already bound to another selection"));
+            }
+        } else {
+            binding.save(&Record {
+                format: 1, epoch, target, identity: opened.identity, view: opened.view,
+                current: Receipt::default(), pending: None,
+            })?;
+        }
+        Ok(binding)
+    }
+
+    /// Look up a registered target without inspecting its installation.
+    pub fn target(&self, id: &str) -> Result<Installation> {
+        if !files::valid(id, 112) {
+            return Err(Error::Setup("invalid target ID"));
+        }
+        let binding = Installation { store: self.clone(), id: id.into() };
+        binding.record()?;
+        Ok(binding)
+    }
+
+    /// Accept a signed index from outside all protected roots. Even a withdrawal advances the floor.
+    pub fn resolve(&self, game: Game, version: &str, directory: &Path) -> Result<Release> {
+        if game == Game::Example {
+            return Release::example(version);
+        }
+        let _lock = self.lock()?;
+        self.idle(game)?;
+        let dir = files::directory(&files::absolute(directory)?)?;
+        let prior: Option<Accepted> = files::record(&self.base, "accepted.json")?;
+        let (accepted, bytes, index) = release::accept(&dir, prior.as_ref())?;
+        if prior.as_ref().is_none_or(|a| a.digest != accepted.digest) {
+            files::cache(&self.objects(), &bytes[..], &accepted.digest, None)?;
+            files::save(&self.base, "accepted.json", &accepted)?;
+        }
+        release::select(&index, game, version)
+    }
+
+    pub(crate) fn release(&self, game: Game, version: &str, installed: bool) -> Result<Release> {
+        if game == Game::Example {
+            return Release::example(version);
+        }
+        let index: Accepted = files::record(&self.base, "accepted.json")?
+            .ok_or(Error::Release("resolve a signed release first"))?;
+        if !files::valid(&index.digest, 64) {
+            return Err(Error::Record);
+        }
+        let dir = files::directory(&self.objects())?;
+        let bytes = files::read(&dir, &index.digest, files::INDEX_LIMIT)?;
+        index.verify(&bytes, game, version, installed)
+    }
+
+    /// Import fixed artifact names after the caller has obtained the runtime and accepted its terms.
+    pub fn stage(&self, game: Game, version: &str, directory: &Path) -> Result<Release> {
+        let _lock = self.lock()?;
+        self.idle(game)?;
+        let release = self.release(game, version, false)?;
+        let cache = files::directory(&self.objects())?;
+        for entry in &release.artifacts {
+            if files::digest(&cache, &entry.sha256)?.as_ref() == Some(&entry.sha256) {
+                continue;
+            }
+            if game == Game::Example {
+                files::cache(&self.objects(), version.as_bytes(), &entry.sha256, entry.size)?;
+            } else {
+                let dir = files::directory(&files::absolute(directory)?)?;
+                let file = files::required(&dir, &entry.name)?;
+                files::cache(&self.objects(), file, &entry.sha256, entry.size)?;
+            }
+        }
+        Ok(release)
+    }
+
+    /// Export a fresh verified bundle for a caller who owns placement and removal.
+    pub fn export(&self, game: Game, version: &str) -> Result<PathBuf> {
+        let _lock = self.lock()?;
+        self.idle(game)?;
+        let release = self.release(game, version, false)?;
+        let dir = tempfile::Builder::new().prefix("export-").tempdir_in(&self.base)?;
+        let cache = files::directory(&self.objects())?;
+        for item in &release.artifacts {
+            let input = files::required(&cache, &item.sha256)?;
+            let mut output = File::create_new(dir.path().join(&item.destination))?;
+            let (digest, size) = files::transfer(input, &mut output)?;
+            if digest != item.sha256 || item.size.is_some_and(|s| s != size) {
+                return Err(Error::Release("damaged staged artifact"));
+            }
+            output.sync_all()?;
+        }
+        files::save(dir.path(), "manifest.json", &release)?;
+        Ok(dir.keep())
+    }
+}
+
+impl Installation {
+    /// Persist this opaque ID in the caller's profile.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn name(&self) -> String {
+        format!("{}.json", &self.id[..64])
+    }
+
+    fn read(&self) -> Result<Option<Record>> {
+        let record: Option<Record> = files::record(&self.store.base, &self.name())?;
+        if let Some(record) = &record
+            && (record.format != 1 || files::fingerprint(&record.identity)? != self.id[..64]
+                || record.epoch != self.id[64..]) {
+            return Err(Error::Record);
+        }
+        Ok(record)
+    }
+
+    pub(crate) fn record(&self) -> Result<Record> {
+        self.read()?.ok_or(Error::Setup("unknown target"))
+    }
+
+    pub(crate) fn save(&self, record: &Record) -> Result<()> {
+        files::save(&self.store.base, &self.name(), record)
+    }
+
+    pub(crate) fn opened(&self, record: &Record, restoring: bool) -> Result<Opened> {
+        self.store.idle(record.target.game)?;
+        let opened = if restoring {
+            let (dir, identity) = record.target.destination()?;
+            Opened { dir, identity, view: record.view.clone() }
+        } else {
+            record.target.open(&self.store.base)?
+        };
+        if opened.identity != record.identity || opened.view != record.view {
+            return Err(Error::Stale);
+        }
+        Ok(opened)
+    }
+
+    /// Read cached metadata with a shared process snapshot. Never grants permission to mutate.
+    pub fn status(&self, snapshot: &Snapshot) -> Result<Status> {
+        let record = self.record()?;
+        let (activity, hold_revision) = self.store.activity(record.target.game, snapshot)?;
+        Ok(Status {
+            id: self.id.clone(),
+            release: record.current.version,
+            generation: record.current.generation,
+            recovery_required: record.pending.is_some(),
+            activity, hold_revision,
+            view: record.view,
+        })
+    }
+
+    /// Release a clean binding without deleting the library or any game files.
+    pub fn unregister(&self) -> Result<()> {
+        let _lock = self.store.lock()?;
+        let record = self.record()?;
+        self.store.idle(record.target.game)?;
+        if record.pending.is_some() || !record.current.slots.is_empty() || record.current.version.is_some() {
+            return Err(Error::Blocked);
+        }
+        std::fs::remove_file(self.store.base.join(self.name()))?;
+        files::sync(&files::directory(&self.store.base)?)
+    }
+}

@@ -1,0 +1,76 @@
+# Placement and recovery
+
+**Status:** partly built, 2026-12-25. Managed game-local files, receipts, journal and pending starts.
+
+## What changes
+
+| Layout | Location | Activation order |
+| --- | --- | --- |
+| WuWa | `Client/Binaries/Win64` under the selected root | Compiler, optional schema, D3D12 stub, DXGI runtime and optional startup library. |
+| ZZZ | Selected root | Compiler, optional schema and the single D3D12 runtime. Existing DXGI blocks activation. |
+| Example | Selected root | One text file containing `demo-1` or `demo-2`. A disposable starter named `Backline-Example.exe` is required. |
+
+The WuWa starter is `Wuthering Waves.exe` and the client is `Client-Win64-Shipping.exe`. ZZZ uses
+`ZenlessZoneZero.exe` for both. The compiler is pinned separately. A released startup module is optional
+where another tool occupies `version.dll`. No helper, shader converter or software GPU is deployed.
+The runtime catalog and contract pins are reviewed source data. The caller cannot supply a list of writes.
+
+| Observation | Outcome |
+| --- | --- |
+| Desired bytes already present and unowned | Borrow. Removal leaves the file in place. |
+| Absent file | Create or repair from the staged object. |
+| Original game compiler | Preview preservation, save verified bytes and restore them on removal. |
+| Changed owned file, including a game patch | Refuse replacement. Preserve the current file and original. Review manually before continuing. |
+| Obsolete owned slot | Retire unchanged managed content in reverse order. |
+| Foreign module, ambiguous case, hard link, symlink or occupied legacy chain | Refuse the unsafe operation. No automatic migration or takeover. |
+
+Installation checks `d3d11.dll` and `overtone-chain` conservatively. It does not edit ReShade or OptiScaler
+settings, migrate add-ons, modify game INI files or toggle another tool. Manual installations with uncertain
+ownership may need the original installer to remove them first. Matching borrowed files never become safe
+to delete merely because a later release changes their names.
+
+## What survives a restart
+
+By default the state root is `%LOCALAPPDATA%/backline` on Windows and `$XDG_STATE_HOME/backline` or
+`~/.local/state/backline` on Linux. Keep this directory private, writable and outside game roots, libraries
+and prefixes. Choose it once. Each physical binary directory has a registration epoch and a receipt.
+An ID from a previous registration cannot apply an approval to a new one.
+
+- `accepted.json` records the accepted signed index digest and sequence.
+- `objects/` stores verified bytes by SHA-256, including displaced originals. Do not clear it as a download
+  cache. This release has no eviction policy. An export is a separate copy owned by the requesting caller.
+- The installation record contains the last committed ownership map, profile, identities, generation and
+  any unfinished journal. An exclusive, nonblocking user-store lock serializes changes. Contention returns
+  `busy`. The lock is never held while waiting for the UI, network or launcher.
+- A per-game start record conservatively holds other installations with matching executable names.
+
+## Recover a deployment
+
+Backline verifies the reviewed revision again under lock. It saves the required originals and records each
+attempted step before publishing changes. Replacements use temporary files in the destination directory.
+The new receipt and removal of the journal are committed by replacing one state file. After a normal error
+Backline attempts to undo only the started prefix, in reverse order.
+
+1. Close the game and stop any pending launcher. Check `status` for `recovery_required`.
+2. Run `recover` with the same registration. Recovery checks the physical destination and recorded bytes.
+   Removal and recovery work even if the library, user profile or client has gone away.
+3. If an occupant differs from both expected states, stop and preserve the current files and state directory.
+   Obtain assistance before moving anything. Never erase the journal or reinstall to hide a conflict.
+4. Inspect the result. Repeating successful recovery is safe. Request fresh approval for future changes.
+
+Restoration covers file content, not original filesystem timestamps, ACLs or alternate streams. Multiple
+file replacements are observable independently. Linux flushes the containing directory after publication.
+Process interruption and power loss have different failure modes. Sudden power-loss durability on a given
+filesystem has not been qualified.
+
+## Recover a launch
+
+A prepared token can be cancelled before dispatch. Once consumed, the session starts in an uncertain state
+until there is process evidence. `observe` records actual client visibility and releases only after the client
+was observed and all protected images subsequently disappear. A wrapper alone cannot prove a client ran.
+
+If the owner crashes, loses its response or misses a short-lived client, first stop or cancel all outstanding
+launch requests. If you cannot establish that they are gone, leave the hold in place. Only after explicit
+operator confirmation, read `hold_revision` from `status` on the owning registration and send
+`reconcile_cancelled` with that revision and `owner_stopped` set to true. A fresh idle observation is still
+required. Another handoff changes the revision. No timeout clears a hold.

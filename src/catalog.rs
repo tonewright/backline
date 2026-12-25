@@ -1,0 +1,190 @@
+// SPDX-FileCopyrightText: 2026 stringwright
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use std::path::{Path, PathBuf};
+
+use cap_fs_ext::{DirExt, MetadataExt};
+use cap_std::fs::Dir;
+use prelude_launch::Prefix;
+use serde::{Deserialize, Serialize};
+
+use crate::{Error, Result, files};
+
+/// Validated installation layouts. The example uses inert text files.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Game {
+    /// Wuthering Waves with a separate wrapper and client.
+    Wuwa,
+    /// Zenless Zone Zero with a single D3D12 runtime.
+    Zzz,
+    /// Disposable layout used by the quickstart and conformance tests.
+    Example,
+}
+
+impl Game {
+    pub(crate) fn images(self) -> [&'static str; 2] {
+        match self {
+            Self::Wuwa => ["Wuthering Waves.exe", "Client-Win64-Shipping.exe"],
+            Self::Zzz => ["ZenlessZoneZero.exe"; 2],
+            Self::Example => ["Backline-Example.exe"; 2],
+        }
+    }
+
+    pub(crate) fn directory(self) -> &'static str {
+        match self {
+            Self::Wuwa => "Client/Binaries/Win64",
+            _ => "",
+        }
+    }
+
+    /// Build a Prelude description without touching the installation.
+    pub fn description(self) -> Result<prelude_launch::Game> {
+        let [starter, client] = self.images();
+        let path = if self.directory().is_empty() {
+            client.to_owned()
+        } else {
+            format!("{}/{client}", self.directory())
+        };
+        Ok(prelude_launch::Game::new(starter, &path)?)
+    }
+}
+
+/// Where a Windows runtime observes its paths.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Environment {
+    /// Native Windows known folders.
+    Windows,
+    /// Existing Wine prefix and an explicit account.
+    Proton {
+        /// Absolute host path of the existing prefix.
+        prefix: PathBuf,
+        /// Name of the existing guest user.
+        guest_user: String,
+    },
+}
+
+/// Requested destination policy. Unverified strategies fail closed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Placement {
+    /// Manage selected slots in the client's directory.
+    #[default]
+    GameLocal,
+    /// Forbid all game writes. Reserved until a runtime proves compatibility.
+    PrefixOnly,
+}
+
+/// A caller-selected installation. Paths refer to existing host directories.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Target {
+    /// Selects one fixed layout.
+    pub game: Game,
+    /// Folder containing the starter.
+    pub root: PathBuf,
+    /// Guest path selection.
+    pub environment: Environment,
+    /// Existing mod library, never written by Backline.
+    pub library: PathBuf,
+    /// No implicit fallback between strategies.
+    #[serde(default)]
+    pub placement: Placement,
+}
+
+/// The effective path mapping an integration should verify against its profile.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct View {
+    /// Absolute runtime-visible client path.
+    pub client: String,
+    /// Absolute runtime-visible library path.
+    pub library: String,
+    /// Host path to roaming guest data, when using Proton.
+    pub roaming: Option<PathBuf>,
+    /// Host path to local guest data, when using Proton.
+    pub local: Option<PathBuf>,
+    /// Device and directory identity of the selected prefix.
+    pub prefix_identity: Option<[u64; 2]>,
+}
+
+pub(crate) struct Opened {
+    pub dir: Dir,
+    pub identity: [u64; 2],
+    pub view: View,
+}
+
+fn overlaps(a: &Path, b: &Path) -> bool {
+    a.starts_with(b) || b.starts_with(a)
+}
+
+impl Target {
+    pub(crate) fn destination(&self) -> Result<(Dir, [u64; 2])> {
+        let mut dir = files::directory(&files::absolute(&self.root)?)?;
+        for part in Path::new(self.game.directory()).components() {
+            dir = dir.open_dir_nofollow(part.as_os_str())?;
+        }
+        let id = dir.dir_metadata()?;
+        Ok((dir, [id.dev(), id.ino()]))
+    }
+
+    pub(crate) fn open(&self, store: &Path) -> Result<Opened> {
+        if self.placement == Placement::PrefixOnly {
+            return Err(Error::LayoutUnverified);
+        }
+        let root = files::absolute(&self.root)?;
+        let library = files::absolute(&self.library)?;
+        if overlaps(&root, store) || overlaps(&root, &library) || overlaps(&library, store) {
+            return Err(Error::Setup("choose distinct game, library and state directories"));
+        }
+        let [starter, client] = self.game.images();
+        files::required(&files::directory(&root)?, starter)?;
+        let (dir, identity) = self.destination()?;
+        files::required(&dir, client)?;
+        let client = root.join(self.game.directory()).join(client);
+        let view = match &self.environment {
+            Environment::Windows => {
+                if !cfg!(windows) && self.game != Game::Example {
+                    return Err(Error::Setup("select a Proton prefix on Linux"));
+                }
+                View {
+                    client: visible(&client)?,
+                    library: visible(&library)?,
+                    roaming: None,
+                    local: None,
+                    prefix_identity: None,
+                }
+            }
+            Environment::Proton { prefix, guest_user } => {
+                let prefix = Prefix::open(files::absolute(prefix)?)?;
+                if overlaps(prefix.root(), store) {
+                    return Err(Error::Setup("store must be outside the prefix"));
+                }
+                let identity = files::directory(prefix.root())?.dir_metadata()?;
+                let guest = |path: &Path| -> Result<String> {
+                    let mapped = prefix.guest(path)?;
+                    if prefix.host(&mapped)? != path {
+                        return Err(Error::Setup("guest drive does not round trip"));
+                    }
+                    Ok(mapped.to_string())
+                };
+                View {
+                    client: guest(&client)?,
+                    library: guest(&library)?,
+                    roaming: Some(prefix.roaming(guest_user)?),
+                    local: Some(prefix.local(guest_user)?),
+                    prefix_identity: Some([identity.dev(), identity.ino()]),
+                }
+            }
+        };
+        Ok(Opened { dir, identity, view })
+    }
+}
+
+fn visible(path: &Path) -> Result<String> {
+    let path = path.to_str().ok_or(Error::Setup("path is not Unicode"))?;
+    if path.starts_with(r"\\?\UNC\") {
+        return Err(Error::Setup("network shares are unsupported"));
+    }
+    Ok(path.strip_prefix(r"\\?\").unwrap_or(path).to_owned())
+}
