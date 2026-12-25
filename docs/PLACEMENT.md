@@ -18,17 +18,34 @@ The runtime catalog and contract pins are reviewed source data. The caller canno
 | Observation | Outcome |
 | --- | --- |
 | Matching unowned support file | Borrow. Even if its owner changes it, removal leaves it alone. |
-| Matching unowned activation module | Block managing the installation. A borrowed startup library or runtime can remain active after removal of its dependencies. |
+| Matching unowned activation module | Block ordinary ensure. Explicit migration can adopt an exact signed module. A borrowed startup library or runtime can remain active after removal of its dependencies. |
 | Absent file | Create or repair from the staged object. |
 | Original game compiler | Preview preservation, save verified bytes and restore them on removal. |
-| Changed owned file, including a game patch | Refuse replacement. Preserve the current file and original. Review manually before continuing. |
+| Changed owned file, including a game patch | Stop ordinary repair. Explicit compiler migration can preserve a newly patched original. |
 | Obsolete owned slot | Retire unchanged managed content in reverse order. |
 | Foreign module, ambiguous case, hard link, symlink or occupied legacy chain | Refuse the unsafe operation. No automatic migration or takeover. |
 
-Installation checks `d3d11.dll`, `dxgi.reshade.dll`, `d3d12.reshade.dll` and `overtone-chain` conservatively. It does not edit ReShade or OptiScaler
-settings, migrate add-ons, modify game INI files or toggle another tool. Manual installations with uncertain
-ownership may need the original installer to remove them first. Matching borrowed files never become safe
-to delete merely because a later release changes their names.
+## Migrating an existing copy
+
+Inspect the idle installation and resolve the exact signed release first. A `migrate` plan can adopt
+matching activation modules and preserve a different game compiler. A matching unowned compiler stays
+borrowed unless a signed proxy also matches and a legacy copy exists at `overtone-chain/kept/game/dxcompiler.dll`. Review that backup
+before consenting. Its digest enters the plan and the bytes are saved independently before adoption.
+The old backup is left intact. After a game patch, `replace_restoration_baseline` means removal will
+restore the newly observed compiler. Decline the preview if that is unexpected.
+
+For WuWa only, identify a proxy by its original slot, tool and inspected SHA-256. Confirm the tool with
+the owner. Marker checks reject obvious mismatches and ambiguous products. They do not authenticate code.
+A migration can move a confirmed ReShade proxy to `dxgi.reshade.dll` or `d3d12.reshade.dll`, or move
+OptiScaler to a free `winmm.dll`. The plan can also import the same tool already at its loose name or
+its `.disabled` counterpart beside an exact signed proxy. Use `set_addon` to toggle a recorded tool.
+Removal returns enabled tools to their original names and leaves disabled tools parked. Changed files,
+duplicate placements and occupied destinations block the operation. Settings and shader companions
+stay where they are. Backline never merges companion folders.
+
+Existing active `overtone-chain` layouts, unapproved loose ReShade files and `d3d11.dll` block activation.
+Inactive `off` and `kept` folders remain intact. Remove unsupported chains with their original owner.
+To upgrade from an accepted older release, migrate it first and then preview an ordinary update.
 
 ## What survives a restart
 
@@ -39,10 +56,13 @@ An ID from a previous registration cannot apply an approval to a new one.
 
 - `accepted.json` records the accepted signed index digest and sequence.
 - `objects/` stores verified bytes by SHA-256, including displaced originals. Do not clear it as a download
-  cache. This release has no eviction policy. An export is a separate copy owned by the requesting caller.
+  cache. Use `eviction` and `evict` for explicit cleanup. Only verified release objects outside all current
+  receipts and originals are eligible. Any pending journal prevents eviction. An export is an independent
+  copy. Its owner decides when to remove it. There is no background deletion.
 - The installation record contains the last committed ownership map, profile, identities, generation and
-  any unfinished journal. An exclusive, nonblocking user-store lock serializes changes. Contention returns
-  `busy`. The lock is never held while waiting for the UI, network or launcher.
+  any unfinished journal. A nonblocking shared registry lock protects per-destination, game and prefix
+  locks. Registration, imports, runtime profile changes and eviction take exclusive registry access.
+  Contention returns `busy`. The lock is never held while waiting for the UI, network or launcher.
 - A per-game start record conservatively holds other installations with matching executable names.
 
 ## Recover a deployment

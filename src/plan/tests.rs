@@ -126,3 +126,44 @@ fn a_matching_hash_does_not_override_an_inconsistent_signed_length() {
     let result = build(Game::Zzz, "id", intent, &Receipt::default(), Some(&release), seen);
     assert!(matches!(result, Err(crate::Error::Release(_))));
 }
+
+#[test]
+fn matching_compiler_is_borrowed_until_a_kept_original_is_available() {
+    let release = fixture(Game::Wuwa);
+    let intent = Intent::Migrate { release: "1".into(), addons: Vec::new() };
+    let compiler = release.artifact(Slot::Compiler).unwrap().sha256.clone();
+    for backup in [None, Some(files::hash(b"game compiler"))] {
+        let mut seen = Observation { compiler_backup: backup.clone(), ..Observation::default() };
+        seen.files.insert(Slot::Compiler, compiler.clone());
+        let plan = build(Game::Wuwa, "id", intent.clone(), &Receipt::default(), Some(&release), seen).unwrap();
+        let entry = &plan.next.slots[&Slot::Compiler];
+        assert_eq!(entry.borrowed, backup.is_none());
+        assert_eq!(entry.original, backup);
+    }
+}
+
+#[test]
+fn removing_a_parked_tool_never_erases_a_conflict_or_deletes_a_missing_proxy() {
+    let release = fixture(Game::Wuwa);
+    let addon = crate::Addon {
+        tool: crate::Tool::Reshade, proxy: crate::Proxy::Dxgi, sha256: files::hash(b"ReShade"),
+    };
+    let mut seen = Observation::default();
+    seen.files.insert(Slot::Dxgi, addon.sha256.clone());
+    let intent = Intent::Migrate { release: "1".into(), addons: vec![addon] };
+    let initial = build(Game::Wuwa, "id", intent, &Receipt::default(), Some(&release), seen).unwrap();
+    let mut old = initial.next;
+    let item = old.addons.get_mut(&Slot::Dxgi).unwrap();
+    item.enabled = false;
+    let hash = item.addon.sha256.clone();
+    for changed in [false, true] {
+        let mut seen = Observation::default();
+        seen.files.insert(Slot::DisabledDxgi, hash.clone());
+        if changed {
+            seen.files.insert(Slot::Dxgi, files::hash(b"foreign"));
+        }
+        let plan = build(Game::Wuwa, "id", Intent::Remove, &old, None, seen).unwrap();
+        assert_ne!(plan.ready(), changed);
+        assert!(plan.changes.iter().all(|c| c.slot != Slot::Dxgi && c.slot != Slot::DisabledDxgi));
+    }
+}

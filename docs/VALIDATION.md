@@ -9,33 +9,26 @@ local observations, with no timing assertions in CI.
 
 | Operation | Windows p50 / p95 | WSL p50 / p95 |
 | --- | ---: | ---: |
-| Live process snapshot, 50 trials | 21.48 / 33.28 ms | 50 / 72 µs |
-| Index 500 supplied names, 100 trials | 73 / 82 µs | 26 / 29 µs |
-| Open and read six bytes, 100 trials | 71 / 103 µs | 0.98 / 1.40 µs |
-| Status using a shared snapshot, 100 trials | 328 / 404 µs | 4.7 / 13.4 µs |
-| Current preview including process scan, 30 trials | 22.97 / 32.55 ms | 83 / 211 µs |
-| Reserve current and cancel, 30 trials | 37.94 / 41.12 ms | 24.07 / 28.98 ms |
-| Current preview with 1,000 adjacent files, 30 trials | 24.07 / 26.64 ms | 225 / 306 µs |
-| SHA-256 of 64 MiB in memory, 30 trials | 24.97 / 26.91 ms | 26.98 / 27.61 ms |
-| Detect a 64 MiB changed occupant, 30 trials | 69.02 / 83.15 ms | 32.57 / 33.24 ms |
+| Live process snapshot, 50 trials | 243 / 336 µs | 46 / 74 µs |
+| Index 500 supplied names, 100 trials | 75 / 87 µs | 25 / 26 µs |
+| Open and read six bytes, 100 trials | 79 / 124 µs | 1.01 / 1.12 µs |
+| Status using a shared snapshot, 100 trials | 348 / 454 µs | 5.10 / 5.43 µs |
+| Current preview including process scan, 30 trials | 2.71 / 2.92 ms | 72 / 88 µs |
+| Reserve current and cancel, 30 trials | 15.39 / 16.84 ms | 21.54 / 25.14 ms |
+| Current preview with 1,000 adjacent files, 30 trials | 3.26 / 3.43 ms | 243 / 411 µs |
+| SHA-256 of 64 MiB in memory, 30 trials | 25.92 / 26.45 ms | 27.84 / 28.93 ms |
+| Detect a 64 MiB changed occupant, 30 trials | 53.70 / 63.34 ms | 32.90 / 35.90 ms |
 
-## Why the platforms differ
+On the same Windows host before the Prelude update, the median snapshot took 25.92 ms,
+a current preview took 27.41 ms and reserving then cancelling took 42.48 ms. The new
+[Prelude collector](../vendor/prelude-launch/docs/COST.md) tries basic process information first and
+retains Tool Help for fallback. The paired collector test is the better way to isolate that change.
+The end-to-end runs also include changes to locks and receipts. Different process populations and
+background workloads affect comparisons across runs.
 
-The Windows current preview takes about as long as a live snapshot. Prelude's
-[Windows collector](../vendor/prelude-launch/src/windows.rs) uses
-[Tool Help](https://learn.microsoft.com/en-us/windows/win32/api/tlhelp32/nf-tlhelp32-createtoolhelp32snapshot)
-to snapshot all processes and walk the entries. A separate local timing of snapshot creation alone had
-a 20.8 ms median over 50 trials with around 657 entries. The
-[Linux collector](../vendor/prelude-launch/src/linux.rs) walks visible `/proc` directories and reads command
-lines only for the current UID. WSL had around 80–121 visible processes with nine for the current UID in
-separate spot checks. The two environments have different work to do. A populated Linux desktop and
-a Windows machine with fewer processes can produce different ratios.
-
-Opening a small file also costs much more here on Windows. The separate Prelude survey on the same hosts
-averaged 108.4 ms versus 5.77 ms over 256 installed folders. Supplying the Steam ID reduced this to 1.02 ms
-and 41 µs respectively. This experiment cannot attribute the difference to any particular filesystem
-filter, antivirus product or compiler setting. Hashing the same bytes in memory cost about the same.
-A reservation also flushes persistent state, which costs time even when the process list is short.
+Small file reads still cost more on this Windows host. A reservation flushes persistent state.
+In-memory hashing was comparable. These measurements do not identify a particular antivirus,
+filesystem filter or compiler setting as the cause.
 
 Reuse one `Snapshot` per refresh and `observe_with_snapshot` when tracking a session. Keep survey and
 file inspection out of the paint path. Never reuse a presentation snapshot to authorize a write. The
@@ -53,10 +46,27 @@ changed file and refuses a plan. It does not measure a successful large upgrade.
 - The [independent client](../examples/external.py) runs a local stand-in, using one CLI process per transition.
   The Windows example uses the system ping utility on loopback. Linux uses sleep.
 
+## Signed release rehearsal
+
+[check_release.py](../tools/check_release.py) takes a native CLI, an absolute or relative directory
+containing the signed index pair and all import basenames, and a version. Run the release build
+from the repository root with currently accepted metadata and authorized local artifacts.
+
+```sh
+python3 tools/check_release.py target/release/overtone-deploy /path/to/import VERSION
+```
+
+On Windows use `python` and append `.exe` to the executable. The rehearsal ran on Windows and WSL
+with publisher index sequence 68 and version `26.1224.0`. Both layouts passed resolution, staging,
+profile configuration, hard interruption of a worker during a temporary write, repeated recovery,
+repair, compiler replacement, reservation and cancellation, legacy adoption and removal. WuWa also
+exercised tagged configuration and synthetic active and parked add-ons. The executable placeholders
+were inert. No runtime was loaded. The source checkout contains no publisher payloads.
+
 ## Before product integration
 
-1. Compare both layouts against approved real release metadata and customer-free installations. Include
-   compiler updates, legacy chains, manual copies, optional modules, library selection and declined changes.
+1. Extend historical coverage with additional approved releases, nested chains, companion conflicts,
+   optional modules, real add-on versions and declined changes.
 2. Run on native Linux with Steam and UMU. Verify the selected Windows profile, actual game runtime version,
    settings, log location, shader use and a full launch, update and removal cycle.
 3. Exercise interruption at every write and recovery boundary on supported local filesystems. Include a

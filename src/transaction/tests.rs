@@ -114,9 +114,13 @@ fn multi_file_failure_restores_the_original_compiler() {
     let intent = Intent::Ensure { release: "fixture".into() };
     let seen = observe(&dir, Game::Wuwa, true).unwrap();
     let plan = plan::build(Game::Wuwa, install.id(), intent, &record.current, Some(&release), seen).unwrap();
+    let cancelled = install.execute(&mut record, &dir, plan.clone(), |file| file.completed == 0);
+    assert!(matches!(cancelled, Err(Error::Cancelled)));
+    assert_eq!(fs::read(&compiler).unwrap(), b"original");
+    assert!(record.pending.is_none());
     // Simulate a conflicting file appearing after approval, before its turn.
     fs::write(game.join("dxgi.dll"), "other").unwrap();
-    assert!(matches!(install.execute(&mut record, &dir, plan), Err(Error::Stale)));
+    assert!(matches!(install.execute(&mut record, &dir, plan, |_| true), Err(Error::Stale)));
     assert_eq!(fs::read(compiler).unwrap(), b"original");
     assert_eq!(fs::read(game.join("dxgi.dll")).unwrap(), b"other");
     assert!(!game.join("d3d12.dll").exists());
@@ -155,4 +159,21 @@ fn cached_payload_must_also_match_the_signed_length() {
     verify(&cache, &item.sha256, Some(&item)).unwrap();
     let wrong = crate::Artifact { size: Some(5), ..item };
     assert!(matches!(verify(&cache, &wrong.sha256, Some(&wrong)), Err(Error::Release(_))));
+}
+
+#[test]
+fn independent_provider_must_restore_all_supported_slots() {
+    let scratch = tempfile::tempdir().unwrap();
+    let dir = files::directory(scratch.path()).unwrap();
+    let owner = String::from("provider");
+    let delegate = Intent::Delegate { owner: owner.clone() };
+    let game = Game::Wuwa;
+    let receipt = crate::plan::Receipt::default();
+    let seen = observe(&dir, game, true).unwrap();
+    let external = plan::build(game, "id", delegate, &receipt, None, seen).unwrap().next;
+    let reclaim = Intent::Reclaim { owner };
+    fs::write(scratch.path().join("winmm.dll"), "other").unwrap();
+    let mut seen = observe(&dir, game, true).unwrap();
+    crate::addons::inspect(&dir, &mut seen, &reclaim, &external).unwrap();
+    assert!(matches!(plan::build(game, "id", reclaim, &external, None, seen), Err(Error::Blocked)));
 }

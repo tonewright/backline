@@ -1,49 +1,40 @@
-# Can Backline replace the current deployer?
+# Moving deployment to Backline
 
-**Status:** partly built, 2026-12-25. Review against Overtone `178969508`, the standalone deployment design and Prelude `e4a4b0a`.
+**Status:** partly built, 2026-12-25. Compared with Overtone `178969508` and Prelude `e12f4bd`. Production cutover still needs product and runtime testing.
 
-Use Backline for read-only comparison and isolated integration testing. Keep the existing deployment owner
-for live installations until the gates below pass. Never run two writers against the same target.
+The standalone library and CLI can be exercised on disposable installations. Keep the existing installer
+as the sole writer on live targets until their owner has completed the checks below. A successful file
+test provides no evidence that a game loaded a module.
 
-## What must happen before cutover
+## What the library covers
 
-| Priority | Current product behavior | Backline and the remaining work |
+| Area | Available here | Remaining work for the integrator |
 | --- | --- | --- |
-| 1. Guard all readers | Overtone holds reads while the game runs. Timbre drains active readers before Play. | Backline coordinates its own processes through one store. Integrate the same pending, running and unknown states with all product readers, add-on controls, removal and uninstall. A separate CLI cannot enforce this on its own. |
-| 2. Preserve existing installs | The current installer recognizes earlier modules, moves eligible ReShade files with their companions, gives OptiScaler an independent slot and restores a displaced compiler. | Backline refuses ambiguous ownership, occupied proxy slots, loose ReShade files and existing chains. Add an explicit migration preview for verified old releases, disabled add-ons, companion collisions and compiler changes during game updates. Verify rollback and removal against legacy fixtures. |
-| 3. Complete the profile | The products write runtime-visible settings, maintain tagged game INI entries, select the graphics API and installed texture tier, and record the game build when possible. | Backline verifies the path mapping and reports argument requirements. It never writes the runtime settings, game INI or build record. Reuse a preserving settings editor and keep a single writer per field. Have the product validate the effective route, arguments and tier before changes. |
-| 4. Prove release and recovery compatibility | The product selects compatible releases, honors update preferences and can also use developer builds. | Public keys, detached signature encoding, index shape, overlapping contract checks, runtime module names, schema and compiler pin match the reviewed publisher source. Test a real signed release from acquisition through removal. Keep developer builds isolated. Exercise abrupt process loss and filesystem failures on real local volumes. |
-| 5. Preserve privileged boundaries | Only the released GUI can request a narrowly scoped elevated install after a permission refusal. | Backline cannot elevate. Keep protected targets on the existing path until the helper can independently verify, journal and report managed placement. Older helper exit codes alone cannot certify this. |
-| 6. Validate Proton | Users already deploy game-local files manually under Proton. | Automated tests cover synthetic prefixes and stand-in clients. Verify actual runtimes, settings, shader dependencies and logs under Steam and UMU. Prefix-only needs separate proof of zero game writes. Never fall back silently. |
+| Reading while idle | `read_guard` holds shared OS locks. A pending launch, incomplete observation or recovery journal prevents a new reader. | Wrap every product reader, including background jobs. Drain the guards before Play. Use one store in every process. |
+| Installed copies | Explicit migration recognizes exact signed activation modules, kept originals, changed game compilers and selected WuWa add-ons. | Compare on copies of each supported historical layout. Remove unmatched versions with their original owner or select the matching accepted release first. |
+| Profiles | Reviewed path and build edits, tagged WuWa INI changes, argument and tier checks. Starts check runtime paths again. | Supply effective arguments and the product's actual build evidence. Coordinate the settings writer with the overlay and legacy tools. |
+| Releases | Signed index, staged hashes, missing files, repair, rollback, export and explicit eviction. | Enforce user consent, distribution terms, download policy and version preferences. Keep developer overrides separate from signed releases. |
+| Protected directories | `permission_refused` is distinct. The capability response reports `elevation:false`. | Leave protected installs on the existing path. The current helper cannot establish a Backline receipt. |
+| Proton | Multiple existing prefixes can share one physical deployment and original. Each gets its own runtime-visible paths. | Run actual Steam and UMU sessions on native Linux. Verify process visibility, settings, runtime version, logs and shader compilation. |
+| Independent launchers | The JSON interface supports single-use dispatch, verified exports and explicit placement ownership. | Confirm effective Steam or runner settings. A token authorizes one dispatch only. The caller must track failures and drain its own readers. |
 
-## Where the design still differs
+## Boundaries for shipping
 
-- **Plans and staging.** `resolve` lists artifacts. `stage` imports caller-supplied files. A ready change
-  needs verified staged objects. There is no combined acquisition preview, resumable transfer, progress
-  callback or cancellation during an in-flight write. Runtime terms and transport remain caller obligations.
-- **Bindings and concurrency.** One registration owns a physical binaries directory. All mutations in the
-  store use one nonblocking lock. A second prefix cannot independently bind the same installation, and
-  unrelated installs can report `busy`. Joint changes across bindings and per-target locks are future work.
-- **External ownership.** Export creates a caller-owned verified copy. No managed external activation,
-  persistent external-owner registry, automatic cache eviction or export pin lifecycle is implemented.
-- **Wire protocol.** The current `v:1` envelope nests an operation under `request` and takes a registration
-  ID. Use the [actual protocol](PROTOCOL.md) and [working example](../examples/external.py). The earlier
-  design sketches used a different envelope. A request ID correlates replies only. Persistent operation
-  lookup, schema publication and exact retry semantics remain open. Never retry an uncertain start.
-- **Scope.** Prelude handles discovery and dispatch. Product cleanup, update preferences, user consent,
-  diagnostics, shader children, mod libraries, IPC and the UI stay outside Backline. The products still
-  need adapters for these operations. No specific third-party launcher is required.
+1. Compare status and inventory on disposable copies. Resolve every ownership discrepancy before changing
+   the writer. Unknown active chain folders, ambiguous tools and companion layouts needing relocation
+   require the former owner. A marker string alone never authorizes moving a file.
+2. Switch install, update, repair, remove and Play preparation together on one writable target. Exercise
+   interrupted writes, stale approvals and abandoned sessions across independent applications. Retire the
+   old writer for that target. Roll back through the active owner before enabling its predecessor.
+3. For an access denial, preserve the normal user's journal. Only the released product can arrange consent
+   for a separately reviewed helper. It must independently re-open a fixed catalog destination, verify
+   publisher data and preimages, check activity, journal each change and return verifiable results before
+   the user process records success. A zero exit code, caller-supplied path list or unsigned receipt is
+   insufficient. Never elevate the RPC executable.
+4. Qualify new layouts independently. Prefix-only needs a real client test proving zero game writes,
+   including temporary files, configuration, activation and failed starts. Backline refuses it explicitly.
+   Existing manual game-local Proton use is useful evidence for that route only.
 
-## Safe sequence
-
-1. Compare `status` and `inspect` with the current installer on idle, disposable copies. Reconcile every
-   differing conclusion about ownership. Keep the old implementation as the only writer during comparison.
-2. Integrate the shared guard and profile checks. Test conflicts, changed approvals, interrupted writes,
-   missed clients and explicit handoff recovery across independent processes.
-3. Switch install, repair, Play preparation and removal together for one verified writable target. Disable
-   legacy writes for that target. Roll back by recovering and removing with its owning implementation first.
-4. Qualify privileged placement, real Linux environments and alternate layouts independently.
-
-Early Backline registrations from before library identity and starter validation can still be inspected,
-recovered and removed. An empty newly added path field or changed identity requires removing the old
-managed placement and registering the verified selection again. Keep the original state until then.
+Earlier registrations without a complete library or starter identity remain inspectable and removable.
+Preserve the state directory, remove through the owning version and register the selection again. Read
+[validation](VALIDATION.md) for what has actually been exercised.

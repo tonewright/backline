@@ -50,6 +50,16 @@ pub(crate) fn valid(hex: &str, len: usize) -> bool {
     hex.len() == len && hex.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
 }
 
+pub(crate) fn private_temp(dir: &Dir, name: &str) -> Result<cap_std::fs::File> {
+    let mut opts = OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    Ok(dir.open_with(name, opts.write(true).create_new(true))?)
+}
+
 pub(crate) fn required(dir: &Dir, name: &str) -> Result<File> {
     open(dir, name)?.ok_or(Error::Setup("a required file is missing"))
 }

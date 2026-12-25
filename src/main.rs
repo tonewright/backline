@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use overtone_deploy::{Deployment, Error, Game, Intent, Result, Snapshot, Target};
+use overtone_deploy::{Deployment, Edit, Error, Game, Intent, Result, Snapshot, Target};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -26,15 +26,22 @@ struct Request {
 enum Operation {
     Capabilities,
     Register { selection: Target },
+    Attach { target: String, selection: Target },
     Unregister { target: String },
     Status { target: String },
     Inspect { target: String },
     Resolve { game: Game, release: String, directory: PathBuf },
+    Missing { game: Game, release: String },
     Stage { game: Game, release: String, directory: PathBuf },
+    Eviction { game: Game, release: String },
+    Evict { game: Game, release: String, revision: String },
     Export { game: Game, release: String },
+    Settings { target: String, edit: Edit },
+    Configure { target: String, edit: Edit, revision: String },
     Plan { target: String, intent: Intent },
     Apply { target: String, intent: Intent, revision: String },
     Recover { target: String },
+    Preflight { target: String, arguments: Vec<String> },
     PrepareStart { target: String, release: String, revision: String },
     PrepareCurrent { target: String, release: String },
     BeginDispatch { target: String, token: String },
@@ -49,12 +56,15 @@ fn execute(op: Operation) -> Result<Value> {
         return Ok(json!({
             "version": env!("CARGO_PKG_VERSION"), "games": ["wuwa","zzz","example"],
             "placements": ["game_local"], "external_dispatch": true,
+            "preflight": true, "missing": true, "settings": true, "attach": true, "migration": true,
+            "eviction": true, "external_owner": true,
             "network": false, "elevation": false, "export": true,
         }));
     }
     let store = Deployment::open_user()?;
     Ok(match op {
         Capabilities => unreachable!(),
+        Attach { target, selection } => json!({"target":store.target(&target)?.attach(selection)?.id()}),
         Register { selection } => json!({"target": store.register(selection)?.id()}),
         Unregister { target } => {
             store.target(&target)?.unregister()?;
@@ -63,8 +73,18 @@ fn execute(op: Operation) -> Result<Value> {
         Inspect { target } => json!(store.target(&target)?.inspect()?),
         Status { target } => json!(store.target(&target)?.status(&Snapshot::capture())?),
         Resolve { game, release, directory } => json!(store.resolve(game, &release, &directory)?),
+        Missing { game, release } => json!({"artifacts":store.missing(game, &release)?}),
         Stage { game, release, directory } => json!(store.stage(game, &release, &directory)?),
+        Eviction { game, release } => json!(store.eviction(game, &release)?),
+        Evict { game, release, revision } => {
+            store.evict(game, &release, &revision)?;
+            json!({})
+        }
         Export { game, release } => json!({"directory": store.export(game, &release)?}),
+        Settings { target, edit } => json!(store.target(&target)?.settings(edit)?),
+        Configure { target, edit, revision } => {
+            json!({"changed":store.target(&target)?.configure(edit, &revision)?})
+        }
         Plan { target, intent } => {
             let plan = store.target(&target)?.plan(intent)?;
             json!({"ready":plan.ready(), "changed":plan.changed(), "preview":plan})
@@ -72,6 +92,10 @@ fn execute(op: Operation) -> Result<Value> {
         Apply { target, intent, revision } => json!(store.target(&target)?.apply(intent, &revision)?),
         Recover { target } => {
             store.target(&target)?.recover()?;
+            json!({})
+        }
+        Preflight { target, arguments } => {
+            store.target(&target)?.preflight(&arguments)?;
             json!({})
         }
         PrepareStart { target, release, revision } => {
@@ -104,7 +128,7 @@ fn exchange(bytes: &[u8]) -> (u8, Value) {
     }
     let Ok(request) = serde_json::from_slice::<Request>(bytes) else { return bad() };
     let id = request.id;
-    if request.v != 1 || id.is_empty() || id.len() > 128 {
+    if request.v != 1 || id.is_empty() || id.chars().count() > 128 {
         return bad();
     }
     match execute(request.request) {
@@ -150,4 +174,26 @@ Example: {{"v":1,"id":"1","request":{{"op":"capabilities"}}}}"#);
         return ExitCode::FAILURE;
     }
     ExitCode::from(exit)
+}
+
+#[test]
+fn published_operations_deserialize_with_their_documented_fields() {
+    let schema: Value = serde_json::from_str(include_str!("../docs/request.schema.json")).unwrap();
+    let variants = schema["properties"]["request"]["oneOf"].as_array().unwrap();
+    for variant in variants {
+        let mut op = json!({});
+        for key in variant["required"].as_array().unwrap().iter().map(|s| s.as_str().unwrap()) {
+            op[key] = match key {
+                "op" => variant["properties"]["op"]["const"].clone(),
+                "owner_stopped" => json!(true),
+                "intent" => json!({"action":"remove"}),
+                "arguments" => json!([]),
+                "selection" => json!({"game":"example","root":"/game","library":"/mods","environment":{"kind":"windows"}}),
+                "edit" => json!("paths"),
+                "game" => json!("example"),
+                _ => json!("demo"),
+            };
+        }
+        serde_json::from_value::<Operation>(op).unwrap();
+    }
 }

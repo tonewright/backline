@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::fs::{File, OpenOptions, TryLockError};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -30,11 +30,44 @@ pub struct Installation {
 pub(crate) struct Record {
     pub format: u32,
     pub epoch: String,
+    #[serde(default)]
+    pub others: Vec<Binding>,
     pub target: Target,
     pub identity: [u64; 2],
     pub view: View,
     pub current: Receipt,
+    #[serde(default)]
+    pub last_revision: Option<String>,
     pub pending: Option<Journal>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Binding {
+    pub epoch: String,
+    pub target: Target,
+    pub view: View,
+}
+
+impl Record {
+    fn select(&mut self, epoch: &str) -> Result<()> {
+        if self.epoch == epoch {
+            return Ok(());
+        }
+        let entry = self.others.iter_mut().find(|e| e.epoch == epoch)
+            .ok_or(Error::Setup("unknown or detached binding"))?;
+        std::mem::swap(&mut self.epoch, &mut entry.epoch);
+        std::mem::swap(&mut self.target, &mut entry.target);
+        std::mem::swap(&mut self.view, &mut entry.view);
+        Ok(())
+    }
+
+    pub fn bindings(&self, id: &str) -> Vec<String> {
+        let mut ids = vec![id.to_string()];
+        ids.extend(self.others.iter().map(|b| format!("{}{}", &id[..64], b.epoch)));
+        ids.sort();
+        ids
+    }
 }
 
 /// Cached receipt and live activity. No installation files are read.
@@ -42,6 +75,14 @@ pub(crate) struct Record {
 pub struct Status {
     /// Opaque installation ID.
     pub id: String,
+    /// Registered profiles sharing this physical installation.
+    pub bindings: Vec<String>,
+    /// Last committed active and parked tools. Use inspection to verify them.
+    pub addons: Vec<crate::Relocation>,
+    /// An independent provider controls placement until explicit reclamation.
+    pub external_owner: Option<String>,
+    /// Approval of the most recent state-changing deployment, for lost response reconciliation.
+    pub last_revision: Option<String>,
     /// Last committed version.
     pub release: Option<String>,
     /// Last committed generation.
@@ -83,16 +124,6 @@ impl Deployment {
         self.base.join("objects")
     }
 
-    pub(crate) fn lock(&self) -> Result<File> {
-        let handle = OpenOptions::new().create(true).truncate(false).read(true).write(true)
-            .open(self.base.join("lock"))?;
-        handle.try_lock().map_err(|e| match e {
-            TryLockError::WouldBlock => Error::Busy,
-            TryLockError::Error(e) => Error::Io(e),
-        })?;
-        Ok(handle)
-    }
-
     /// Bind one physical destination. Re-registering an identical selection is idempotent.
     pub fn register(&self, target: Target) -> Result<Installation> {
         let _lock = self.lock()?;
@@ -101,7 +132,13 @@ impl Deployment {
         let id = files::fingerprint(&opened.identity)?;
         let prior: Option<Record> = files::record(&self.base, &format!("{id}.json"))?;
         let epoch = match &prior {
-            Some(r) if files::valid(&r.epoch, 48) => r.epoch.clone(),
+            Some(r) if files::valid(&r.epoch, 48) => {
+                let epoch = r.others.iter().find(|b| b.target == target).map_or(&r.epoch, |b| &b.epoch);
+                if !files::valid(epoch, 48) {
+                    return Err(Error::Record);
+                }
+                epoch.clone()
+            }
             Some(_) => return Err(Error::Record),
             None => files::token()?,
         };
@@ -113,8 +150,8 @@ impl Deployment {
             }
         } else {
             binding.save(&Record {
-                format: 1, epoch, target, identity: opened.identity, view: opened.view,
-                current: Receipt::default(), pending: None,
+                format: 1, epoch, others: Vec::new(), target, identity: opened.identity, view: opened.view,
+                current: Receipt::default(), last_revision: None, pending: None,
             })?;
         }
         Ok(binding)
@@ -161,16 +198,38 @@ impl Deployment {
         index.verify(&bytes, game, version, installed)
     }
 
+    /// Which exact files still require acquisition? Cached bytes are checked, including length.
+    pub fn missing(&self, game: Game, version: &str) -> Result<Vec<crate::Artifact>> {
+        let _lock = self.lock_file("lock", false)?;
+        let cache = files::directory(&self.objects())?;
+        let mut missing = Vec::new();
+        for entry in self.release(game, version, false)?.artifacts {
+            if !cached(&cache, &entry)? {
+                missing.push(entry);
+            }
+        }
+        Ok(missing)
+    }
+
     /// Import fixed artifact names after the caller has obtained the runtime and accepted its terms.
     pub fn stage(&self, game: Game, version: &str, directory: &Path) -> Result<Release> {
+        self.stage_with_progress(game, version, directory, |_| true)
+    }
+
+    /// Cancel between artifacts. Completed imports remain available for the next attempt.
+    pub fn stage_with_progress(
+        &self, game: Game, version: &str, directory: &Path,
+        mut proceed: impl FnMut(crate::Progress<'_>) -> bool,
+    ) -> Result<Release> {
         let _lock = self.lock()?;
         self.idle(game)?;
         let release = self.release(game, version, false)?;
         let cache = files::directory(&self.objects())?;
-        for entry in &release.artifacts {
-            if let Some((hash, size)) = files::content(&cache, &entry.sha256)?
-                && hash == entry.sha256 {
-                entry.check_size(size)?;
+        for (completed, entry) in release.artifacts.iter().enumerate() {
+            if !proceed(crate::Progress { name: &entry.name, completed, total: release.artifacts.len() }) {
+                return Err(Error::Cancelled);
+            }
+            if cached(&cache, entry)? {
                 continue;
             }
             if game == Game::Example {
@@ -216,11 +275,12 @@ impl Installation {
     }
 
     fn read(&self) -> Result<Option<Record>> {
-        let record: Option<Record> = files::record(&self.store.base, &self.name())?;
-        if let Some(record) = &record
-            && (record.format != 1 || files::fingerprint(&record.identity)? != self.id[..64]
-                || record.epoch != self.id[64..]) {
-            return Err(Error::Record);
+        let mut record: Option<Record> = files::record(&self.store.base, &self.name())?;
+        if let Some(record) = &mut record {
+            if record.format != 1 || files::fingerprint(&record.identity)? != self.id[..64] {
+                return Err(Error::Record);
+            }
+            record.select(&self.id[64..])?;
         }
         Ok(record)
     }
@@ -253,6 +313,10 @@ impl Installation {
         let (activity, hold_revision) = self.store.activity(record.target.game, snapshot)?;
         Ok(Status {
             id: self.id.clone(),
+            bindings: record.bindings(&self.id),
+            addons: record.current.addons.into_values().collect(),
+            external_owner: record.current.external.map(|x| x.owner),
+            last_revision: record.last_revision,
             release: record.current.version,
             generation: record.current.generation,
             recovery_required: record.pending.is_some(),
@@ -262,15 +326,62 @@ impl Installation {
         })
     }
 
-    /// Release a clean binding without deleting the library or any game files.
+    /// Attach another existing Proton prefix to the same deployment and rollback history.
+    pub fn attach(&self, target: Target) -> Result<Self> {
+        let _lock = self.store.lock()?;
+        let mut record = self.record()?;
+        if record.current.external.is_some() {
+            return Err(Error::Blocked);
+        }
+        if record.pending.is_some() {
+            return Err(Error::RecoveryRequired);
+        }
+        if target.game != record.target.game || target.root != record.target.root {
+            return Err(Error::Setup("select the same installation"));
+        }
+        self.store.idle(target.game)?;
+        let opened = target.open(&self.store.base)?;
+        let prefix = opened.view.prefix_identity;
+        if opened.identity != record.identity || record.view.prefix_identity.is_none() || prefix.is_none()
+            || record.view.prefix_identity == prefix || record.others.iter().any(|b| b.view.prefix_identity == prefix) {
+            return Err(Error::Setup("select a distinct Proton prefix for this installation"));
+        }
+        let epoch = files::token()?;
+        let id = format!("{}{}", &self.id[..64], epoch);
+        record.others.push(Binding { epoch, target, view: opened.view });
+        self.save(&record)?;
+        Ok(Self { store: self.store.clone(), id })
+    }
+
+    /// Detach one profile. The last binding requires a clean installation.
     pub fn unregister(&self) -> Result<()> {
         let _lock = self.store.lock()?;
-        let record = self.record()?;
+        let mut record = self.record()?;
+        if record.current.external.is_some() {
+            return Err(Error::Blocked);
+        }
         self.store.idle(record.target.game)?;
-        if record.pending.is_some() || !record.current.slots.is_empty() || record.current.version.is_some() {
+        if record.pending.is_some() {
+            return Err(Error::RecoveryRequired);
+        }
+        if let Some(next) = record.others.pop() {
+            record.epoch = next.epoch;
+            record.target = next.target;
+            record.view = next.view;
+            return self.save(&record);
+        }
+        if !record.current.slots.is_empty() || record.current.version.is_some() {
             return Err(Error::Blocked);
         }
         std::fs::remove_file(self.store.base.join(self.name()))?;
         files::sync_path(&self.store.base)
     }
+}
+
+fn cached(cache: &cap_std::fs::Dir, entry: &crate::Artifact) -> Result<bool> {
+    if let Some((hash, size)) = files::content(cache, &entry.sha256)? && hash == entry.sha256 {
+        entry.check_size(size)?;
+        return Ok(true);
+    }
+    Ok(false)
 }

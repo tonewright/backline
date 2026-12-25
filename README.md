@@ -9,7 +9,8 @@ natively while the game runs through Proton.
 - **Preview a change.** See which files would be created, preserved, replaced or restored. A conflict
   blocks the whole installation. If the files change after approval, Backline asks for a fresh plan.
 - **Keep an existing setup intact.** Backline saves the game's original shader compiler, leaves borrowed
-  support files alone and can undo interrupted work.
+  support files alone and can undo interrupted work. Explicit migration previews cover matching releases,
+  selected ReShade and OptiScaler placements and a compiler changed by a game patch.
 - **Start from your own launcher.** Reserve a start, dispatch the game once and follow the client after
   the wrapper exits. A second cooperating launcher cannot deploy during the handoff.
 
@@ -54,7 +55,10 @@ fn install(target: &Installation, version: String, confirm: impl FnOnce(&Plan) -
 
 Show `plan.steps` to explain a refusal or ask for approval. `plan.apply` rechecks that exact selection and
 revision under a lock. A repeat deployment of an unchanged release rewrites neither its files nor its receipt.
-The [integration guide](docs/INTEGRATION.md) covers registration, release selection, staging and Play.
+Before Play, check `target.settings(Edit::Paths)` and show any changes for separate approval. Validate
+the effective game arguments with `target.preflight(&arguments)`. Keep a `target.read_guard()?` alive
+while reading game files and drop it before a write or start. The [integration guide](docs/INTEGRATION.md)
+covers the full sequence, including multiple prefixes and file ownership.
 
 ## Connect another launcher
 
@@ -72,7 +76,7 @@ python examples/external.py target/debug/overtone-deploy.exe
 
 Expect `Observed the client, released the hold and restored the installation.` See the
 [JSON reference](docs/PROTOCOL.md) for all operations. If your application already manages its own
-runtime directory, `export` returns a verified bundle and manifest. You own activation and removal.
+runtime directory, `export` returns a verified bundle and manifest. Use `delegate` to record your ownership before activation and `reclaim` after restoration.
 
 ## What works today
 
@@ -80,8 +84,8 @@ runtime directory, `export` returns a verified bundle and manifest. You own acti
 | --- | --- |
 | Wuthering Waves | Inspect a nested client directory and manage the proxy, D3D12 stub, compiler and eligible startup library. |
 | Zenless Zone Zero | Manage the single D3D12 runtime layout. A conflicting DXGI library blocks placement. |
-| Linux with Proton | Resolve the existing prefix, user, install root, starter, client and library in the guest. The caller chooses Steam, UMU or another launcher. |
-| Manual installations and add-ons | Refuse unowned runtime modules, loose ReShade files and legacy chains. Automatic migration is pending. |
+| Linux with Proton | Share a deployment across existing prefixes and configure the guest paths separately. The caller chooses Steam, UMU or another launcher. |
+| Manual installations and add-ons | Adopt exact signed proxies on approval. Move or park confirmed WuWa tools. Unknown active chains block installation. |
 | Prefix-only activation | Refused without a game-local fallback until verified in a real game. |
 
 **Before using a real installation**, read the [compatibility review](docs/COMPATIBILITY.md). The examples

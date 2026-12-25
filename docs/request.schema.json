@@ -1,0 +1,512 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Backline v1 request",
+  "type": "object",
+  "properties": {
+    "v": { "const": 1 },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "request": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "capabilities" }
+          },
+          "required": [ "op" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "register" },
+            "selection": { "$ref": "#/$defs/selection" }
+          },
+          "required": [ "op", "selection" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "attach" },
+            "target": {
+              "pattern": "^[a-f0-9]{112}$",
+              "type": "string"
+            },
+            "selection": { "$ref": "#/$defs/selection" }
+          },
+          "required": [ "op", "target", "selection" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "unregister" },
+            "target": {
+              "pattern": "^[a-f0-9]{112}$",
+              "type": "string"
+            }
+          },
+          "required": [ "op", "target" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "status" },
+            "target": {
+              "pattern": "^[a-f0-9]{112}$",
+              "type": "string"
+            }
+          },
+          "required": [ "op", "target" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "inspect" },
+            "target": {
+              "pattern": "^[a-f0-9]{112}$",
+              "type": "string"
+            }
+          },
+          "required": [ "op", "target" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "resolve" },
+            "game": {
+              "enum": [ "example", "wuwa", "zzz" ]
+            },
+            "release": { "type": "string" },
+            "directory": { "type": "string" }
+          },
+          "required": [ "op", "game", "release", "directory" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "missing" },
+            "game": {
+              "enum": [ "example", "wuwa", "zzz" ]
+            },
+            "release": { "type": "string" }
+          },
+          "required": [ "op", "game", "release" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "stage" },
+            "game": {
+              "enum": [ "example", "wuwa", "zzz" ]
+            },
+            "release": { "type": "string" },
+            "directory": { "type": "string" }
+          },
+          "required": [ "op", "game", "release", "directory" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "eviction" },
+            "game": {
+              "enum": [ "example", "wuwa", "zzz" ]
+            },
+            "release": { "type": "string" }
+          },
+          "required": [ "op", "game", "release" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "evict" },
+            "game": {
+              "enum": [ "example", "wuwa", "zzz" ]
+            },
+            "release": { "type": "string" },
+            "revision": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [ "op", "game", "release", "revision" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "export" },
+            "game": {
+              "enum": [ "example", "wuwa", "zzz" ]
+            },
+            "release": { "type": "string" }
+          },
+          "required": [ "op", "game", "release" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "settings" },
+            "target": {
+              "pattern": "^[a-f0-9]{112}$",
+              "type": "string"
+            },
+            "edit": { "$ref": "#/$defs/edit" }
+          },
+          "required": [ "op", "target", "edit" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "configure" },
+            "target": {
+              "pattern": "^[a-f0-9]{112}$",
+              "type": "string"
+            },
+            "edit": { "$ref": "#/$defs/edit" },
+            "revision": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [ "op", "target", "edit", "revision" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "plan" },
+            "target": {
+              "pattern": "^[a-f0-9]{112}$",
+              "type": "string"
+            },
+            "intent": { "$ref": "#/$defs/intent" }
+          },
+          "required": [ "op", "target", "intent" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "apply" },
+            "target": {
+              "pattern": "^[a-f0-9]{112}$",
+              "type": "string"
+            },
+            "intent": { "$ref": "#/$defs/intent" },
+            "revision": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [ "op", "target", "intent", "revision" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "recover" },
+            "target": {
+              "pattern": "^[a-f0-9]{112}$",
+              "type": "string"
+            }
+          },
+          "required": [ "op", "target" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "preflight" },
+            "target": {
+              "pattern": "^[a-f0-9]{112}$",
+              "type": "string"
+            },
+            "arguments": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          },
+          "required": [ "op", "target", "arguments" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "prepare_start" },
+            "target": {
+              "pattern": "^[a-f0-9]{112}$",
+              "type": "string"
+            },
+            "release": { "type": "string" },
+            "revision": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [ "op", "target", "release", "revision" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "prepare_current" },
+            "target": {
+              "pattern": "^[a-f0-9]{112}$",
+              "type": "string"
+            },
+            "release": { "type": "string" }
+          },
+          "required": [ "op", "target", "release" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "begin_dispatch" },
+            "target": {
+              "pattern": "^[a-f0-9]{112}$",
+              "type": "string"
+            },
+            "token": { "type": "string" }
+          },
+          "required": [ "op", "target", "token" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "cancel" },
+            "target": {
+              "pattern": "^[a-f0-9]{112}$",
+              "type": "string"
+            },
+            "token": { "type": "string" }
+          },
+          "required": [ "op", "target", "token" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "reconcile_cancelled" },
+            "target": {
+              "pattern": "^[a-f0-9]{112}$",
+              "type": "string"
+            },
+            "hold_revision": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "owner_stopped": { "type": "boolean" }
+          },
+          "required": [ "op", "target", "hold_revision", "owner_stopped" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "observe" },
+            "target": {
+              "pattern": "^[a-f0-9]{112}$",
+              "type": "string"
+            },
+            "session": { "type": "string" }
+          },
+          "required": [ "op", "target", "session" ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [ "v", "id", "request" ],
+  "additionalProperties": false,
+  "$defs": {
+    "selection": {
+      "type": "object",
+      "properties": {
+        "game": {
+          "enum": [ "example", "wuwa", "zzz" ]
+        },
+        "root": { "type": "string" },
+        "library": { "type": "string" },
+        "placement": {
+          "enum": [ "game_local", "prefix_only" ]
+        },
+        "environment": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "const": "windows" }
+              },
+              "required": [ "kind" ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "const": "proton" },
+                "prefix": { "type": "string" },
+                "guest_user": { "type": "string" }
+              },
+              "required": [ "kind", "prefix", "guest_user" ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [ "game", "root", "library", "environment" ],
+      "additionalProperties": false
+    },
+    "edit": {
+      "oneOf": [
+        {
+          "enum": [ "paths", "console", "remove_console" ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "build": {
+              "type": "object",
+              "properties": {
+                "content": {
+                  "type": "array",
+                  "minItems": 8,
+                  "maxItems": 8,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  }
+                },
+                "link": {
+                  "type": "array",
+                  "minItems": 8,
+                  "maxItems": 8,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  }
+                }
+              },
+              "required": [ "content", "link" ],
+              "additionalProperties": false
+            }
+          },
+          "required": [ "build" ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "intent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": { "const": "ensure" },
+            "release": { "type": "string" }
+          },
+          "required": [ "action", "release" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": { "const": "repair" }
+          },
+          "required": [ "action" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": { "const": "remove" }
+          },
+          "required": [ "action" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": { "const": "migrate" },
+            "release": { "type": "string" },
+            "addons": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "tool": {
+                    "enum": [ "reshade", "optiscaler" ]
+                  },
+                  "proxy": {
+                    "enum": [ "dxgi", "d3d12" ]
+                  },
+                  "sha256": {
+                    "pattern": "^[a-f0-9]{64}$",
+                    "type": "string"
+                  }
+                },
+                "required": [ "tool", "proxy", "sha256" ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [ "action", "release", "addons" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": { "const": "set_addon" },
+            "proxy": {
+              "enum": [ "dxgi", "d3d12" ]
+            },
+            "enabled": { "type": "boolean" }
+          },
+          "required": [ "action", "proxy", "enabled" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": { "const": "delegate" },
+            "owner": {
+              "pattern": "^[A-Za-z0-9._-]{1,128}$",
+              "type": "string"
+            }
+          },
+          "required": [ "action", "owner" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": { "const": "reclaim" },
+            "owner": {
+              "pattern": "^[A-Za-z0-9._-]{1,128}$",
+              "type": "string"
+            }
+          },
+          "required": [ "action", "owner" ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

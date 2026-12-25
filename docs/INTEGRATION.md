@@ -33,8 +33,40 @@ fn register(root: PathBuf, library: PathBuf, prefix: PathBuf, user: String) -> R
 Choose `Environment::Windows` for a native Windows game. For Proton supply the prefix containing `drive_c`
 and `dosdevices`, plus the user under `drive_c/users`. The prefix must already have its C drive, roaming
 and local directories. The root, starter, client and library must resolve back to their selected host paths. Verify
-container visibility separately. A moved or recreated prefix requires review. One physical binaries
-directory has one active registration. Remove and unregister it before changing owners.
+container visibility separately. A moved or recreated prefix requires review. Call `install.attach(selection)` to bind a second
+existing prefix to the same root. The two registrations share one receipt. Show all `plan.bindings`
+before a change. Unregister the extra bindings before removal. Detaching a binding leaves files intact.
+
+## Review preferences separately
+
+`Edit::Paths` preserves unrelated settings. It writes the selected game's Install and Library fields,
+clearing Organize consent when the library changes. Confirm this separately from file deployment.
+The library accepts UTF-8 settings through format 3. It refuses ambiguous duplicate path keys.
+A product can pass its verified build and executable link as big-endian bytes with `Edit::Build`.
+Do this after configuring paths. Only the product knows its game-specific build rules.
+
+```rust
+use overtone_deploy::{Edit, Installation, Result, SettingsPlan};
+
+fn profile(target: &Installation, confirm: impl FnOnce(&SettingsPlan) -> bool) -> Result<bool> {
+    let plan = target.settings(Edit::Paths)?;
+    if plan.changed && confirm(&plan) {
+        target.configure(plan.edit, &plan.revision)?;
+    }
+    Ok(!target.settings(Edit::Paths)?.changed)
+}
+```
+
+On Windows the runtime profile is in Roaming/Overtone/settings.ini, including the product's
+`OVERTONE_HOME` replay override. On Proton it is under the selected account's roaming folder.
+Keep the normal user environment consistent. Runtime edits exclude competing Backline operations
+and check both titles for holds. Drain independent settings writers first. A settings edit replaces
+one document atomically. After an interrupted edit, re-read it before asking for approval again.
+
+For WuWa, `Edit::Console` adds the tagged morph setting to Client/Config/UserEngine.ini.
+`Edit::RemoveConsole` removes only the unchanged tagged pair. Existing overrides are preserved.
+The editor supports UTF-8 and BOM-marked little-endian UTF-16 game INI files. These explicit edits
+have their own lifetime. Removing a runtime never silently resets preferences.
 
 ## Acquire one exact release
 
@@ -45,11 +77,16 @@ directory has one active registration. Remove and unregister it before changing 
    from origins your application trusts, or use approved offline files. The compiler URL fragment identifies
    an archive member. Supply its extracted bytes. Backline never unpacks an archive.
 3. Put the required basenames in a trusted import directory. Call `store.stage(game, version, directory)`.
-   Existing verified objects are reused. The store imports only known names and ignores unrelated files.
+   Use `store.missing(game, version)` for a verified download list. Existing verified objects are reused. The store imports only known names and ignores unrelated files.
 4. Ask for `Intent::Ensure { release: version }`, then present the preview. Require affirmative approval
    for a new installation, version change or displaced original. A release must have a current index for
    installation, repair and export. An unchanged managed installation may start offline with the last
    accepted signed index, even after expiry. A known withdrawal still blocks the start.
+
+`stage_with_progress` and `apply_with_progress` supply the basename, completed count and total before
+each file. Return false to cancel. Completed imports can be reused. Deployment rolls back earlier writes
+or reports recovery required. Callbacks run inside locks. Publish progress to the UI without waiting for
+it or reentering the store. HTTP range requests, temporary downloads and retry policy belong to the caller.
 
 See the [reviewed install example](../README.md) for the commit step.
 
@@ -64,6 +101,12 @@ never a command line. The launcher must check the effective profile, including a
 | WuWa | `view.starter` from `view.root`. Use the direct client only on explicit request. | One of `-dx12` or `-d3d12` and exactly one installed current tier, `-krqlv=sd`, `-krqlv=hd` or `-krqlv=uhd`. Reject `-dx11` and `-d3d11`. |
 | ZZZ | Starter and client coincide. | `-force-d3d12`. Reject `-force-d3d11`. |
 
+Pass a tokenized argument vector to `install.preflight(&arguments)` after profile setup. SD is built in.
+HD and UHD need their content directories. A known older bundle is refused. No API can inspect options
+a runner hides. Check again if the effective launch selection changes.
+
+Hold `install.read_guard()?` for each bounded read of the installation. Call `guard.check()?` between
+batches to catch starts outside the store. A CLI status reply cannot hold an OS lock after it exits.
 Drain application readers first. Use `prepare_current` for an unchanged release. For a
 reviewed ensure use `prepare_start` with the revision instead of `apply`. Keep the reservation private.
 
@@ -90,3 +133,10 @@ copies under their runtime basenames and `manifest.json`. Keep it private. The c
 must remove it when finished, and handles activation, settings, updates, conflicts and restoration itself.
 Never combine managed placement and external activation for the same target. Export conveys no right to
 redistribute a runtime and no evidence that a particular runner can activate it outside the game.
+
+If your launcher owns placement, review and apply `Intent::Delegate { owner }` on a single clean
+registration before writing anything. This records fixed-slot fingerprints and blocks managed operations.
+Use a stable launcher ID. It is a coordination label, never a credential. After restoring the initial
+files, review and apply `Intent::Reclaim { owner }`. This checks the recorded slots even if the old
+prefix or mod library was removed. The launcher owns the lifetime of copies made by `export`.
+A launcher that only dispatches a Backline-managed installation should skip delegation.

@@ -27,6 +27,12 @@ pub(crate) enum Slot {
     Dxgi,
     Startup,
     Example,
+    ReshadeDxgi,
+    ReshadeD3d12,
+    Winmm,
+    DisabledDxgi,
+    DisabledD3d12,
+    DisabledWinmm,
 }
 
 impl Slot {
@@ -46,6 +52,12 @@ impl Slot {
             Self::Dxgi => "dxgi.dll",
             Self::Startup => "version.dll",
             Self::Example => "backline-example.txt",
+            Self::ReshadeDxgi => "dxgi.reshade.dll",
+            Self::ReshadeD3d12 => "d3d12.reshade.dll",
+            Self::Winmm => "winmm.dll",
+            Self::DisabledDxgi => "dxgi.reshade.dll.disabled",
+            Self::DisabledD3d12 => "d3d12.reshade.dll.disabled",
+            Self::DisabledWinmm => "winmm.dll.disabled",
         }
     }
 }

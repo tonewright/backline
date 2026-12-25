@@ -53,12 +53,15 @@ pub(crate) struct Journal {
 impl Installation {
     /// Inventory a registered installation while idle, including unowned files.
     pub fn inspect(&self) -> Result<Inspection> {
-        let _lock = self.store.lock()?;
-        let record = self.record()?;
+        let (_lock, record) = self.access(false, false)?;
         let opened = self.opened(&record, true)?;
         let game = record.target.game;
-        let observed = observe(&opened.dir, game, true)?;
-        let slots = Slot::all(game).iter().map(|slot| {
+        let mut observed = observe(&opened.dir, game, true)?;
+        crate::addons::inspect(&opened.dir, &mut observed, &Intent::Repair, &record.current)?;
+        observed.conflicts.retain(|name| !record.current.addons.values().any(|item| {
+            item.name() == *name && observed.files.get(&item.location()) == Some(&item.addon.sha256)
+        }));
+        let mut slots: Vec<_> = Slot::all(game).iter().map(|slot| {
             let sha256 = observed.files.get(slot).cloned();
             let entry = record.current.slots.get(slot);
             let drifted = entry.is_some_and(|owned| Some(&owned.digest) != sha256.as_ref());
@@ -66,41 +69,79 @@ impl Installation {
                 name: slot.name(), sha256, drifted,
                 owned: !drifted && entry.is_some_and(|owned| !owned.borrowed),
             }
-        }).collect();
+        }).chain(record.current.addons.values().map(|item| {
+            let sha256 = observed.files.get(&item.location()).cloned();
+            let drifted = sha256.as_ref() != Some(&item.addon.sha256);
+            Occupant { name: item.name(), sha256, drifted, owned: false }
+        })).collect();
+        if game == Game::Wuwa {
+            for slot in crate::addons::EXTRA {
+                if !crate::addons::managed(&record.current, slot.name())
+                    && let Some(hash) = files::digest(&opened.dir, slot.name())? {
+                    slots.push(Occupant { name: slot.name(), sha256: Some(hash), drifted: false, owned: false });
+                }
+            }
+        }
         Ok(Inspection { slots, conflicts: observed.conflicts })
     }
 
     /// Inspect a fixed set of destinations. Does not stage, repair, reserve or write.
     pub fn plan(&self, intent: Intent) -> Result<Plan> {
-        let _lock = self.store.lock()?;
-        Ok(self.preview(&self.record()?, intent)?.1)
+        let (_lock, record) = self.access(false, false)?;
+        Ok(self.preview(&record, intent)?.1)
     }
 
     pub(crate) fn preview(&self, record: &Record, intent: Intent) -> Result<(Opened, Plan)> {
         if record.pending.is_some() {
             return Err(Error::RecoveryRequired);
         }
-        let opened = self.opened(record, intent == Intent::Remove)?;
+        let opened = self.opened(record, matches!(intent, Intent::Remove | Intent::Reclaim { .. }))?;
         let plan = self.inspect_opened(record, intent, &opened, false)?;
         Ok((opened, plan))
     }
 
     pub(crate) fn inspect_opened(&self, record: &Record, intent: Intent, opened: &Opened, installed: bool) -> Result<Plan> {
         let game = record.target.game;
+        let transfer = matches!(intent, Intent::Delegate { .. } | Intent::Reclaim { .. });
+        if (record.current.external.is_some() && !transfer) || (transfer && !record.others.is_empty()) {
+            return Err(Error::Blocked);
+        }
         let release = match &intent {
-            Intent::Ensure { release } => Some(self.store.release(game, release, false)?),
-            Intent::Repair => {
+            Intent::Ensure { release } | Intent::Migrate { release, .. } => Some(self.store.release(game, release, false)?),
+            Intent::Repair | Intent::SetAddon { .. } => {
                 let version = record.current.version.as_ref().ok_or(Error::Setup("nothing to repair"))?;
                 Some(self.store.release(game, version, installed)?)
             }
-            Intent::Remove => None,
+            Intent::Remove | Intent::Delegate { .. } | Intent::Reclaim { .. } => None,
         };
-        let seen = observe(&opened.dir, game, release.is_some())?;
-        let plan = plan::build(game, self.id(), intent, &record.current, release.as_ref(), seen)?;
+        let mut seen = observe(&opened.dir, game, release.is_some() || transfer)?;
+        if game != Game::Example {
+            crate::addons::inspect(&opened.dir, &mut seen, &intent, &record.current)?;
+            let exact_proxy = [Slot::Dxgi, Slot::D3d12].into_iter().any(|slot| {
+                release.as_ref().and_then(|r| r.artifact(slot))
+                    .is_some_and(|artifact| seen.files.get(&slot) == Some(&artifact.sha256))
+            });
+            if matches!(intent, Intent::Migrate { .. }) && exact_proxy && !seen.conflicts.contains(&"overtone-chain") {
+                seen.compiler_backup = crate::addons::compiler_backup(&opened.dir)?
+                    .map(|file| files::transfer(file, io::sink()).map(|pair| pair.0)).transpose()?;
+            }
+        }
+        let mut plan = plan::build(game, self.id(), intent, &record.current, release.as_ref(), seen)?;
+        plan.bindings = record.bindings(self.id());
+        plan.revision = files::fingerprint(&(&plan.revision, &plan.bindings))?;
+        if plan.intent == Intent::Remove && !record.others.is_empty() {
+            plan.steps.push(crate::Step {
+                name: "profiles".into(), action: crate::Action::Block, reason: Some("shared_installation"),
+            });
+        }
         if !installed && plan.ready() && !plan.changes.is_empty() {
             let cache = files::directory(&self.store.objects())?;
             for item in &plan.changes {
                 if let Some(after) = &item.after {
+                    if crate::addons::EXTRA.contains(&item.slot)
+                        && plan.changes.iter().any(|c| c.before.as_ref() == Some(after)) {
+                        continue;
+                    }
                     let artifact = release.as_ref().and_then(|r| r.artifact(item.slot));
                     verify(&cache, after, artifact)?;
                 }
@@ -111,11 +152,21 @@ impl Installation {
 
     /// Recompute under the lock and commit exactly the reviewed revision.
     pub fn apply(&self, intent: Intent, revision: &str) -> Result<Report> {
-        let _lock = self.store.lock()?;
-        self.commit(&mut self.record()?, intent, revision)
+        self.apply_with_progress(intent, revision, |_| true)
     }
 
-    pub(crate) fn commit(&self, record: &mut Record, intent: Intent, revision: &str) -> Result<Report> {
+    /// Cancel at file boundaries. Earlier writes are rolled back under the same journal.
+    pub fn apply_with_progress(
+        &self, intent: Intent, revision: &str, proceed: impl FnMut(crate::Progress<'_>) -> bool,
+    ) -> Result<Report> {
+        let (_lock, mut record) = self.access(true, false)?;
+        self.commit(&mut record, intent, revision, false, proceed)
+    }
+
+    pub(crate) fn commit(
+        &self, record: &mut Record, intent: Intent, revision: &str, starting: bool,
+        proceed: impl FnMut(crate::Progress<'_>) -> bool,
+    ) -> Result<Report> {
         let (opened, plan) = self.preview(record, intent)?;
         if revision != plan.revision {
             return Err(Error::Stale);
@@ -123,10 +174,16 @@ impl Installation {
         if !plan.ready() {
             return Err(Error::Blocked);
         }
-        self.execute(record, &opened.dir, plan)
+        if starting {
+            crate::profile::check(record)?;
+        }
+        self.execute(record, &opened.dir, plan, proceed)
     }
 
-    fn execute(&self, record: &mut Record, dir: &Dir, plan: Plan) -> Result<Report> {
+    fn execute(
+        &self, record: &mut Record, dir: &Dir, plan: Plan,
+        mut proceed: impl FnMut(crate::Progress<'_>) -> bool,
+    ) -> Result<Report> {
         let report = Report {
             generation: plan.next.generation,
             changed: plan.changes.iter().map(|c| c.slot.name().into()).collect(),
@@ -148,8 +205,30 @@ impl Installation {
                 files::cache(&self.store.objects(), input, before, None)?;
             }
         }
+        if matches!(plan.intent, Intent::Migrate { .. })
+            && let Some(original) = plan.next.slots.get(&Slot::Compiler).and_then(|o| o.original.as_ref())
+            && !plan.changes.iter().any(|c| c.slot == Slot::Compiler)
+            && files::digest(&cache, original)?.as_ref() != Some(original) {
+            self.store.idle(game)?;
+            let backup = crate::addons::compiler_backup(dir)?.ok_or(Error::MissingOriginal)?;
+            files::cache(&self.store.objects(), backup, original, None)?;
+        }
+        for (slot, item) in &plan.next.addons {
+            if !record.current.addons.contains_key(slot)
+                && !plan.changes.iter().any(|c| c.slot == *slot)
+                && files::digest(&cache, &item.addon.sha256)?.as_ref() != Some(&item.addon.sha256) {
+                self.store.idle(game)?;
+                let input = files::required(dir, item.name())?;
+                files::cache(&self.store.objects(), input, &item.addon.sha256, None)?;
+            }
+        }
         let journal = Journal { token: files::token()?, started: 0, changes: plan.changes };
         let outcome = self.run(game, dir, &cache, &journal, false, |started| {
+            let name = journal.changes[started - 1].slot.name();
+            if !proceed(crate::Progress { name, completed: started - 1, total: journal.changes.len() }) {
+                return Err(Error::Cancelled);
+            }
+            self.store.idle(game)?;
             record.pending = Some(Journal { started, token: journal.token.clone(), changes: journal.changes.clone() });
             self.save(record)
         });
@@ -161,6 +240,7 @@ impl Installation {
         }
 
         // Replacing a single record commits the receipt and clears the undo log together.
+        record.last_revision = Some(plan.revision);
         record.current = plan.next;
         record.pending = None;
         self.save(record).map_err(|_| Error::RecoveryRequired)?;
@@ -169,8 +249,7 @@ impl Installation {
 
     /// Roll back an interrupted commit. Repeated recovery after success is a no-op.
     pub fn recover(&self) -> Result<()> {
-        let _lock = self.store.lock()?;
-        let mut record = self.record()?;
+        let (_lock, mut record) = self.access(true, false)?;
         if record.pending.is_none() {
             return Ok(());
         }
@@ -187,14 +266,15 @@ impl Installation {
     }
 
     fn run(&self, game: Game, dir: &Dir, cache: &Dir, journal: &Journal, undo: bool, mut mark: impl FnMut(usize) -> Result<()>) -> Result<()> {
-        if journal.started > journal.changes.len() || !files::valid(&journal.token, 48) || journal.changes.len() > Slot::all(game).len() {
+        if journal.started > journal.changes.len() || !files::valid(&journal.token, 48) || journal.changes.len() > Slot::all(game).len() + crate::addons::EXTRA.len() {
             return Err(Error::Record);
         }
         let temp = format!(".backline-{}.tmp", journal.token);
         let count = if undo { journal.started } else { journal.changes.len() };
         for i in 0..count {
             let item = &journal.changes[if undo { count - 1 - i } else { i }];
-            if !Slot::all(game).contains(&item.slot) {
+            if !(Slot::all(game).contains(&item.slot)
+                || game == Game::Wuwa && crate::addons::EXTRA.contains(&item.slot)) {
                 return Err(Error::Record);
             }
             let name = item.slot.name();
@@ -275,6 +355,7 @@ fn observe(dir: &Dir, game: Game, activation: bool) -> Result<Observation> {
         // Unreviewed legacy chains can activate extra code even when both slots are free.
         for name in ADDONS {
             match dir.symlink_metadata(name) {
+                Ok(_) if name == "overtone-chain" && crate::addons::inactive_chain(dir)? => {}
                 Ok(_) => seen.conflicts.push(name),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e.into()),
@@ -289,7 +370,7 @@ fn check_aliases(dir: &Dir, game: Game) -> Result<()> {
         let os = entry?.file_name();
         let Some(name) = os.to_str() else { continue };
         let normalized = name.trim_end_matches([' ', '.']);
-        let reserved = Slot::all(game).iter().map(|s| s.name()).chain(ADDONS);
+        let reserved = Slot::all(game).iter().chain(&crate::addons::EXTRA).map(|s| s.name()).chain(ADDONS);
         if reserved.into_iter().any(|slot| name != slot && normalized.eq_ignore_ascii_case(slot)) {
             return Err(Error::UnsafePath(name.into()));
         }

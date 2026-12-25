@@ -94,17 +94,15 @@ impl Deployment {
 impl Installation {
     /// Commit an approved ensure and publish the start reservation under the same lock.
     pub fn prepare_start(&self, release: &str, revision: &str) -> Result<Reservation> {
-        let _lock = self.store.lock()?;
-        let mut record = self.record()?;
+        let (_lock, mut record) = self.access(true, true)?;
         let intent = Intent::Ensure { release: release.into() };
-        let report = self.commit(&mut record, intent, revision)?;
+        let report = self.commit(&mut record, intent, revision, true, |_| true)?;
         self.reserve(&record, report)
     }
 
     /// Prepare a managed installation only if the release and all files are already current.
     pub fn prepare_current(&self, release: &str) -> Result<Reservation> {
-        let _lock = self.store.lock()?;
-        let record = self.record()?;
+        let (_lock, record) = self.access(true, true)?;
         if record.current.version.as_deref() != Some(release) {
             return Err(Error::Stale);
         }
@@ -117,6 +115,7 @@ impl Installation {
             return Err(Error::RecoveryRequired);
         }
         let opened = self.opened(record, false)?;
+        crate::profile::check(record)?;
         let plan = self.inspect_opened(record, Intent::Repair, &opened, true)?;
         if !plan.ready() || plan.changed() {
             return Err(Error::Stale);
@@ -131,8 +130,7 @@ impl Installation {
 
     /// Consume the reservation. A duplicate request cannot authorize another start.
     pub fn begin_dispatch(&self, token: &str) -> Result<Dispatch> {
-        let _lock = self.store.lock()?;
-        let record = self.record()?;
+        let (_lock, record) = self.access(true, true)?;
         let game = record.target.game;
         let Some(Hold::Prepared { target, token: expected, revision }) = self.store.hold(game)? else {
             return Err(Error::Stale);
@@ -148,6 +146,7 @@ impl Installation {
         if record.identity != opened.identity || record.view != opened.view {
             return Err(Error::Stale);
         }
+        crate::profile::check(&record)?;
         let plan = self.inspect_opened(&record, Intent::Repair, &opened, true)?;
         if !plan.ready() || plan.changed() || plan.revision != revision {
             return Err(Error::Stale);
@@ -164,8 +163,8 @@ impl Installation {
 
     /// Invalidate a reservation that has never been consumed.
     pub fn cancel(&self, token: &str) -> Result<()> {
-        let _lock = self.store.lock()?;
-        let game = self.record()?.target.game;
+        let (_lock, record) = self.access(true, true)?;
+        let game = record.target.game;
         match self.store.hold(game)? {
             Some(Hold::Prepared { target, token: expected, .. }) if target == self.id && token == expected => {
                 self.store.clear(game)
@@ -177,8 +176,8 @@ impl Installation {
     /// Release a specific abandoned handoff after the operator has stopped the outstanding launcher.
     /// Never call this based on a timeout or dispatcher exit alone.
     pub fn reconcile_cancelled(&self, revision: &str) -> Result<()> {
-        let _lock = self.store.lock()?;
-        let game = self.record()?.target.game;
+        let (_lock, record) = self.access(true, true)?;
+        let game = record.target.game;
         let hold = self.store.hold(game)?.ok_or(Error::Stale)?;
         let owner = match &hold {
             Hold::Prepared { target, .. } | Hold::Sent { target, .. } => target,
@@ -199,8 +198,8 @@ impl Installation {
 
     /// Reuse this poll's evidence for Prelude and status displays on the same refresh.
     pub fn observe_with_snapshot(&self, session: &str) -> Result<(Activity, Snapshot)> {
-        let _lock = self.store.lock()?;
-        let game = self.record()?.target.game;
+        let (_lock, record) = self.access(true, true)?;
+        let game = record.target.game;
         let Some(Hold::Sent { target, session: expected, seen }) = self.store.hold(game)? else {
             return Err(Error::Stale);
         };

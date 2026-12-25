@@ -23,6 +23,12 @@ enabling writes. File checks narrow races with unrelated launchers but cannot pr
 checks. All participating tools must share one store and stop other writers. The product must keep its own
 readers away during a pending or active start. Avoid logging tokens, absolute paths and profile data.
 
+The profile editor can encounter private keys. Keep the profile directory private. Replacements use
+a new file with mode 0600 on Unix and the directory's default ACL on Windows. The editor returns
+no surrounding settings. Avoid sharing the profile or temporary files in diagnostics. An add-on's
+name, marker or digest cannot prove it is trustworthy. Confirm the specific installed tool with its
+owner. Never enroll an unknown DLL just to resolve an installation conflict.
+
 Report suspected vulnerabilities privately through the host's private reporting channel if available.
 Otherwise request a private contact before sharing details. Supply a revision, platform and minimal synthetic
 reproduction with no game data, personal paths or credentials.

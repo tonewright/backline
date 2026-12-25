@@ -14,12 +14,15 @@ Diagnostics go to stderr. Use `--help` or `--version` for a person.
 {"v":1,"id":"check","status":"ok","result":{"version":"0.1.0","games":["wuwa","zzz","example"],"placements":["game_local"],"external_dispatch":true,"network":false,"elevation":false,"export":true}}
 ```
 
-`v` selects the protocol. `id` is a nonempty correlation string of at most 128 UTF-8 bytes. Generate a
+`v` selects the protocol. `id` is a nonempty correlation string of at most 128 Unicode scalar values. Generate a
 fresh one per call. It does not deduplicate mutations. Match the response ID and version. Ignore added
 result fields, refuse unknown outcomes and use only operations defined here. A malformed envelope may
 lack a response ID. Clients should always negotiate before attempting a mutation.
 
 ## Requests
+
+The [v1 request schema](request.schema.json) describes the wire shapes. Backline also checks path identity,
+argument compatibility, approval freshness, ownership and the maximum encoded request size at runtime.
 
 Put the fields below inside `request` with `op`. Paths are absolute host paths. Game IDs are `wuwa`, `zzz`
 and the inert `example`. A `target` is the opaque ID returned by registration. Treat all identifiers and
@@ -29,12 +32,19 @@ revisions as opaque strings. A `release` is an exact version string.
 | --- | --- | --- |
 | `capabilities` | none | Version, games and available placement strategies. |
 | `register` | `selection` | `target`. An identical registration returns the same ID. |
-| `unregister` | `target` | Empty result. Requires a clean, inactive binding. |
-| `status` | `target` | Last release, generation, recovery flag, cached `view`, launch `requirements`, current activity and optional hold revision. |
+| `attach` | `target`, `selection` | New `target` for another existing Proton prefix at this root. |
+| `unregister` | `target` | Detach one idle binding. The last requires a clean receipt. |
+| `status` | `target` | Shared `bindings`, `addons`, `external_owner`, `last_revision`, release, generation, recovery flag, cached `view`, launch `requirements`, current activity and optional hold revision. |
 | `inspect` | `target` | Slots with basename, optional SHA-256, ownership and drift, plus add-on conflicts. Reads the installation while idle. |
 | `resolve` | `game`, `release`, `directory` | Verified sequence, version and required artifacts. Persists accepted signed metadata. |
+| `missing` | `game`, `release` | Only absent or damaged `artifacts` from the accepted release. |
 | `stage` | `game`, `release`, `directory` | Verified staged release. Source names are fixed by the catalog. |
+| `eviction` | `game`, `release` | Reclaimable `objects`, `bytes` and `revision`. |
+| `evict` | `game`, `release`, `revision` | Empty result. Rechecks all pins. |
 | `export` | `game`, `release` | New caller-owned `directory` and manifest on disk. |
+| `settings` | `target`, `edit` | File basename, affected bindings, requested edit, changed flag and revision. |
+| `configure` | `target`, `edit`, `revision` | `changed` after rechecking the reviewed edit. |
+| `preflight` | `target`, `arguments` | Empty result. Supply the actual game arguments as an array of strings. |
 | `plan` | `target`, `intent` | `ready`, `changed` and `preview` with revision, intent, generation and ordered steps. |
 | `apply` | `target`, `intent`, `revision` | Receipt generation and changed basenames. Never launches. |
 | `recover` | `target` | Empty result after undo or when nothing is pending. |
@@ -66,6 +76,13 @@ options, and `tiers` lists alternatives when a texture tier is required. Validat
 launcher profile before preparing. `dispatch_once` authorizes one handoff. It cannot certify arguments,
 tier freshness, settings or options owned by a different program.
 
+## Profile edits
+
+An `edit` is `"paths"`, `"console"`, `"remove_console"` or a build record such as
+`{"build":{"content":[0,0,0,0,0,0,0,170],"link":[0,0,0,0,0,0,0,27]}}`. The two identifiers use
+big-endian bytes to avoid precision loss. Only supply values established by the product.
+The response omits other settings. Repeat the same edit with the returned revision in `configure`.
+
 ## Submit a reviewed change
 
 `intent` supports `{"action":"ensure","release":"VERSION"}`, `{"action":"repair"}` and `{"action":"remove"}`.
@@ -80,8 +97,18 @@ restoration. A plan with `ready:false` is a successful inspection with blockers.
 {"v":1,"id":"4","request":{"op":"apply","target":"TARGET","intent":{"action":"remove"},"revision":"REVISION"}}
 ```
 
-Preview rows identify `name`, `action` and optional `reason`. Actions are `keep`, `borrow`, `create`,
-`preserve`, `update`, `remove`, `restore` and `block`. A no-op keeps the generation. A changed receipt
+Additional intents use the same plan and apply sequence.
+
+- `{"action":"migrate","release":"VERSION","addons":[]}` explicitly adopts eligible signed modules.
+  Each entry in `addons` is an object such as `{"tool":"reshade","proxy":"dxgi","sha256":"DIGEST"}`.
+  Use `reshade` or `optiscaler` and `dxgi` or `d3d12`. Supply the exact file digest in lowercase hex.
+- `{"action":"set_addon","proxy":"dxgi","enabled":false}` parks a managed tool. Use true to restore it.
+- `{"action":"delegate","owner":"my.launcher"}` registers another placement owner.
+  `{"action":"reclaim","owner":"my.launcher"}` requires the initial slots restored. Names use up to 128
+  ASCII letters, numbers, dots, underscores or hyphens. Dispatch-only clients need neither operation.
+
+`preview.original_compiler` gives the planned restoration digest when present. Preview rows identify `name`, `action` and optional `reason`. Actions are `keep`, `borrow`, `create`,
+`transfer`, `adopt`, `relocate`, `preserve`, `update`, `remove`, `restore` and `block`. A no-op keeps the generation. A changed receipt
 can advance the generation without changing a file, for example when recording a borrowed support file.
 
 ## Refusals and interrupted calls
@@ -101,6 +128,8 @@ a diagnostic `message`. Never branch on translated or OS error text.
 | `record_invalid`, `recovery_required` | Preserve state, inspect the registration and follow [recovery](PLACEMENT.md). |
 
 Lost response, timeout or malformed output leaves the result unknown. Query `status` and inspect the
-generation. A deployment may already have committed before reservation failed. Do not retry dispatch. If the
+generation. Compare `last_revision` with the submitted approval. A match establishes the last committed
+state-changing plan. No-ops do not replace it. A mismatch after a later operation proves nothing about
+the earlier request. Reinspect before asking for a new plan. A deployment may already have committed before reservation failed. Do not retry dispatch. If the
 session ID was lost, follow the explicit abandoned-owner procedure. Keep tokens out of logs. See the
 [executable conversation](../examples/external.py) for all transitions including end-of-session cleanup.

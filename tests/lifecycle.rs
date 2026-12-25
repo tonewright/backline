@@ -270,3 +270,111 @@ fn a_mapped_client_alone_cannot_authorize_the_default_wrapper() {
     assert_eq!(status.requirements.graphics[0], "-dx12");
     assert!(status.requirements.tiers.contains(&"-krqlv=hd"));
 }
+
+#[test]
+fn shared_readers_exclude_writers_and_pending_starts() {
+    let f = fixture();
+    apply(&f.install, ensure("demo-1"));
+    let change = f.install.plan(ensure("demo-2")).unwrap();
+    let first = f.install.read_guard().unwrap();
+    let second = f.store.target(f.install.id()).unwrap().read_guard().unwrap();
+    first.check().unwrap();
+    assert!(matches!(change.apply(&f.install), Err(Error::Busy)));
+    assert!(matches!(f.install.prepare_current("demo-1"), Err(Error::Busy)));
+    drop(first);
+    assert!(matches!(f.install.unregister(), Err(Error::Busy)));
+    drop(second);
+    let hold = f.install.prepare_current("demo-1").unwrap();
+    assert!(matches!(f.install.read_guard(), Err(Error::Held(Activity::Prepared))));
+    f.install.cancel(&hold.token).unwrap();
+    change.apply(&f.install).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn two_prefixes_share_a_receipt_and_require_joint_approval() {
+    use std::os::unix::fs::symlink;
+    let f = fixture();
+    f.install.unregister().unwrap();
+    let selection = |folder: &str| {
+        let prefix = f._scratch.path().join(folder);
+        for name in ["Roaming", "Local"] {
+            fs::create_dir_all(prefix.join("drive_c/users/user/AppData").join(name)).unwrap();
+        }
+        fs::create_dir(prefix.join("dosdevices")).unwrap();
+        symlink("../drive_c", prefix.join("dosdevices/c:")).unwrap();
+        symlink(f._scratch.path(), prefix.join("dosdevices/g:")).unwrap();
+        let environment = Environment::Proton { prefix, guest_user: "user".into() };
+        Target { environment, ..f.target.clone() }
+    };
+    let a = f.store.register(selection("steam")).unwrap();
+    let before = a.plan(ensure("demo-1")).unwrap();
+    let other = selection("umu");
+    let b = a.attach(other.clone()).unwrap();
+    assert_eq!(b.id(), f.store.register(other).unwrap().id());
+    assert!(matches!(before.apply(&a), Err(Error::Stale)));
+    apply(&b, ensure("demo-1"));
+    assert_eq!(a.status(&Snapshot::capture()).unwrap().bindings.len(), 2);
+    assert!(!b.plan(Intent::Remove).unwrap().ready());
+    a.unregister().unwrap();
+    assert!(f.store.target(a.id()).is_err());
+    apply(&b, Intent::Remove);
+    b.unregister().unwrap();
+}
+
+#[test]
+fn acquisition_and_commit_cancellation_are_resumable() {
+    let f = fixture();
+    let store = Deployment::open(f._scratch.path().join("fresh")).unwrap();
+    let missing = || store.missing(Game::Example, "demo-1").unwrap();
+    assert_eq!(missing().len(), 1);
+    let result = store.stage_with_progress(Game::Example, "demo-1", &f.state, |_| false);
+    assert!(matches!(result, Err(Error::Cancelled)));
+    store.stage(Game::Example, "demo-1", &f.state).unwrap();
+    assert!(missing().is_empty());
+    let plan = f.install.plan(ensure("demo-1")).unwrap();
+    let result = f.install.apply_with_progress(plan.intent.clone(), &plan.revision, |file| {
+        assert_eq!((file.completed, file.total), (0, 1));
+        false
+    });
+    assert!(matches!(result, Err(Error::Cancelled)));
+    assert!(!f.slot.exists());
+    plan.apply(&f.install).unwrap();
+}
+
+#[test]
+fn external_ownership_survives_reopen_until_restored() {
+    let f = fixture();
+    let owner = String::from("launcher.test");
+    let plan = f.install.plan(Intent::Delegate { owner: owner.clone() }).unwrap();
+    plan.apply(&f.install).unwrap();
+    let target = Deployment::open(&f.state).unwrap().target(f.install.id()).unwrap();
+    let status = target.status(&Snapshot::capture()).unwrap();
+    assert_eq!(status.last_revision, Some(plan.revision));
+    assert_eq!(status.external_owner.as_ref(), Some(&owner));
+    assert!(matches!(target.plan(ensure("demo-1")), Err(Error::Blocked)));
+    assert!(matches!(target.unregister(), Err(Error::Blocked)));
+    fs::write(&f.slot, "foreign").unwrap();
+    let intent = Intent::Reclaim { owner };
+    assert!(matches!(target.plan(intent.clone()), Err(Error::Blocked)));
+    fs::remove_file(&f.slot).unwrap();
+    fs::remove_dir(&f.target.library).unwrap();
+    apply(&target, intent);
+    target.unregister().unwrap();
+}
+
+#[test]
+fn eviction_observes_new_receipts_and_never_touches_exported_files() {
+    let f = fixture();
+    let preview = || f.store.eviction(Game::Example, "demo-1").unwrap();
+    let before = preview();
+    assert_eq!(before.bytes, 6);
+    let export = f.store.export(Game::Example, "demo-1").unwrap();
+    apply(&f.install, ensure("demo-1"));
+    assert!(matches!(f.store.evict(Game::Example, "demo-1", &before.revision), Err(Error::Stale)));
+    assert!(preview().objects.is_empty());
+    apply(&f.install, Intent::Remove);
+    f.store.evict(Game::Example, "demo-1", &preview().revision).unwrap();
+    assert_eq!(fs::read(export.join("backline-example.txt")).unwrap(), b"demo-1");
+    assert_eq!(f.store.missing(Game::Example, "demo-1").unwrap().len(), 1);
+}

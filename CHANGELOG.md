@@ -13,3 +13,10 @@
 - Check artifact lengths on cache hits and report a missing original separately from an interrupted operation.
 - Expose the guest root, starter and required launch options. Allow direct commit of a reviewed plan and
   reuse the session snapshot across status displays.
+- Use Prelude's faster Windows process collector with Tool Help fallback.
+- Hold cooperative reader locks and share one receipt across multiple existing Proton prefixes.
+- Preview runtime paths, build identifiers and tagged console edits. Check effective arguments and texture tiers.
+- Adopt exact signed proxies, restore a kept or newly patched compiler and manage approved loose WuWa tools.
+- List missing imports, cancel between files, evict unpinned release objects and delegate placement explicitly.
+- Publish the v1 request schema and expose the last committed deployment revision.
+- Exercise signed releases and forced process loss on disposable installations.

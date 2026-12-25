@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 prelude-launch = { path = "vendor/prelude-launch" }
+memchr = "2"
 ring = "0.17"
 hex = "0.4"
 serde = { version = "1", features = ["derive"] }

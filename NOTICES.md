@@ -3,7 +3,7 @@
 **Status:** record, 2026-12-25. Third-party and related-project material in this checkout.
 
 [Prelude](vendor/prelude-launch/README.md) is included at revision
-`e4a4b0ae41ef07134997405d1935a497ddb2c3e0` under [GPL-3.0-or-later](vendor/prelude-launch/LICENSE).
+`e12f4bd17895e8e933750ed315eb655de911d48a` under [GPL-3.0-or-later](vendor/prelude-launch/LICENSE).
 Its manifest, sources, license, readme, guides, benchmarks and examples are an unchanged source snapshot.
 This checkout needs no neighboring repository. Replace the path dependency with an approved consumable
 upstream release when available. Do not fork the process or prefix logic here.

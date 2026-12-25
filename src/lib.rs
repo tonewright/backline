@@ -14,20 +14,29 @@ struct Readme;
 #[doc = include_str!("../docs/INTEGRATION.md")]
 struct Integration;
 
+mod access;
+mod addons;
+mod cache;
 mod catalog;
 mod files;
 mod handoff;
 mod plan;
+mod profile;
 mod release;
+mod route;
 mod store;
 mod transaction;
 
+pub use addons::{Addon, Proxy, Relocation, Tool};
+pub use access::ReadGuard;
+pub use cache::Eviction;
 pub use catalog::{Environment, Game, Placement, Requirements, Target, View};
 pub use handoff::{Activity, Dispatch, Reservation};
 pub use plan::{Action, Intent, Plan, Step};
 /// The same Prelude types used by the catalog and observation APIs.
 pub use prelude_launch as prelude;
 pub use prelude_launch::Snapshot;
+pub use profile::{Edit, SettingsPlan};
 pub use release::{Artifact, Release};
 pub use store::{Deployment, Installation, Status};
 pub use transaction::{Inspection, Occupant, Report};
@@ -36,6 +45,9 @@ pub use transaction::{Inspection, Occupant, Report};
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
+    /// The caller stopped at a verified file boundary.
+    #[error("operation cancelled")]
+    Cancelled,
     /// A concurrent operation holds the store.
     #[error("another operation is in progress")]
     Busy,
@@ -78,6 +90,7 @@ impl Error {
     /// Stable machine-readable category. Human text can change.
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Cancelled => "cancelled",
             Self::Busy => "busy",
             Self::Held(Activity::Unknown) => "activity_unknown",
             Self::Held(_) => "active",
@@ -94,6 +107,17 @@ impl Error {
             Self::Io(_) => "io",
         }
     }
+}
+
+/// Progress before starting a file. Return false to cancel. Never reenter Backline from the callback.
+#[derive(Clone, Copy, Debug)]
+pub struct Progress<'a> {
+    /// Fixed destination or source basename.
+    pub name: &'a str,
+    /// Number of completed or already present files.
+    pub completed: usize,
+    /// Number of files in the operation.
+    pub total: usize,
 }
 
 /// Outcomes of Backline operations.
