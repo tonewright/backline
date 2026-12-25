@@ -89,12 +89,19 @@ filesystem has not been qualified.
 
 ## Recover a launch
 
-A prepared token can be cancelled before dispatch. Once consumed, the session starts in an uncertain state
-until there is process evidence. `observe` records actual client visibility and releases only after the client
-was observed and all protected images subsequently disappear. A wrapper alone cannot prove a client ran.
+A prepared token can be cancelled before dispatch. Prelude interprets the live evidence. Backline persists
+the client observation for one specific dispatch, checks its identity and clears the hold on confirmed idle.
+An older hold with only a `seen` flag keeps its original meaning and revision.
+
+- A bound Prelude session can prove a direct Windows client exited between polls. The session ID, game,
+  installation and prefix must match. A failed scan or a visible matching process still prevents release.
+- An external dispatch, or a restored session ID after loss of the handle, requires a distinct client
+  sighting followed by a successful empty scan. A wrapper alone cannot prove that the client ran.
+- After a restart, use the saved dispatch ID with `observe`. Persisted sightings count. A missing handle
+  cannot be recreated from a PID, and external dispatch IDs cannot confer local handle authority.
 
 If the owner crashes, loses its response or misses a short-lived client, first stop or cancel all outstanding
-launch requests. If you cannot establish that they are gone, leave the hold in place. Only after explicit
+launch requests, including unused bound requests. If you cannot establish that they are gone, leave the hold in place. Only after explicit
 operator confirmation, read `hold_revision` from `status` on the owning registration and send
 `reconcile_cancelled` with that revision and `owner_stopped` set to true. A fresh idle observation is still
 required. Another handoff changes the revision. No timeout clears a hold.

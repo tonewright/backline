@@ -1,6 +1,6 @@
 # Moving deployment to Backline
 
-**Status:** partly built, 2026-12-25. Compared with Overtone `178969508` and Prelude `e12f4bd`. Production cutover still needs product and runtime testing.
+**Status:** partly built, 2026-12-25. Compared with Overtone `178969508` and Prelude `2df64c7`. Production cutover still needs product and runtime testing.
 
 The standalone library and CLI can be exercised on disposable installations. Keep the existing installer
 as the sole writer on live targets until their owner has completed the checks below. A successful file

@@ -30,6 +30,20 @@ You should see a `create` step for `backline-example.txt`, then `Installed gener
 `Restored the original installation.` The example works in a temporary directory, cancels the proposed
 start and cleans up. No runtime, game account or neighboring repository is needed.
 
+## Run the full Play flow
+
+```sh
+cargo run --locked --example play
+```
+
+The [combined example](examples/play.rs) deploys a text fixture, authorizes a single start, launches
+a copy of itself through Prelude and verifies that Backline refuses removal while the client runs.
+When the client exits, Backline clears the hold and restores the original installation.
+
+On Windows the example runs the copied program directly. On Linux it uses a disposable prefix and a
+stand-in for `umu-run`. The client runs natively on each host. Use an executable local temporary
+directory and run the examples one at a time. No game, Proton installation or runtime DLL is needed.
+
 ## Add deployment to a Rust application
 
 Add `overtone-deploy = { path = "../backline" }` to your dependencies, adjusting the path to your checkout.
@@ -57,7 +71,8 @@ Show `plan.steps` to explain a refusal or ask for approval. `plan.apply` recheck
 revision under a lock. A repeat deployment of an unchanged release rewrites neither its files nor its receipt.
 Before Play, check `target.settings(Edit::Paths)` and show any changes for separate approval. Validate
 the effective game arguments with `target.preflight(&arguments)`. Keep a `target.read_guard()?` alive
-while reading game files and drop it before a write or start. The [integration guide](docs/INTEGRATION.md)
+while reading game files and drop it before a write or start. For a Prelude launch, pass the reviewed request to `install.begin_launch`, call `start` on the
+returned request, then poll `install.observe_session`. The [integration guide](docs/INTEGRATION.md)
 covers the full sequence, including multiple prefixes and file ownership.
 
 ## Connect another launcher

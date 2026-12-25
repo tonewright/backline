@@ -31,6 +31,7 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo run --locked --example launcher
+      - run: cargo run --locked --example play
       - run: cargo build --locked
       - if: runner.os == 'Linux'
         run: python3 examples/external.py target/debug/overtone-deploy

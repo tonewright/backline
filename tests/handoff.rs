@@ -1,0 +1,126 @@
+// SPDX-FileCopyrightText: 2026 stringwright
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! A real child exits before the first poll. Only a direct client handle proves completion.
+
+use std::{fs, path::Path};
+
+use overtone_deploy::{Activity, Deployment, Environment, Error, Game, Intent, Placement, Snapshot, Target, prelude};
+use prelude::{Activity as Observed, Launch};
+
+#[cfg(target_os = "linux")]
+fn prefix(path: &Path) -> prelude::Prefix {
+    use std::os::unix::fs::symlink;
+    for name in ["Local", "Roaming"] {
+        fs::create_dir_all(path.join("drive_c/users/user/AppData").join(name)).unwrap();
+    }
+    fs::create_dir(path.join("dosdevices")).unwrap();
+    symlink("../drive_c", path.join("dosdevices/c:")).unwrap();
+    symlink(path.parent().unwrap(), path.join("dosdevices/g:")).unwrap();
+    prelude::Prefix::open(path).unwrap()
+}
+
+fn route(base: &Path, install: prelude::Install) -> (Environment, Launch) {
+    #[cfg(windows)]
+    {
+        let _ = base;
+        let launch = Launch::windows(install).arg("--exact").arg("no-tests-selected");
+        (Environment::Windows, launch)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let path = base.join("pfx");
+        let target = prelude::Target::proton(install, prefix(&path));
+        let env = Environment::Proton { prefix: path, guest_user: "user".into() };
+        (env, Launch::via(target, "/bin/true"))
+    }
+}
+
+#[test]
+fn bound_session_needs_the_right_selection_and_fresh_dispatch() {
+    let scratch = tempfile::tempdir().unwrap();
+    let base = scratch.path();
+    let root = base.join("game");
+    let other = base.join("other");
+    let library = base.join("mods");
+    for dir in [&root, &other, &library] {
+        fs::create_dir(dir).unwrap();
+    }
+    fs::copy(std::env::current_exe().unwrap(), root.join("Backline-Example.exe")).unwrap();
+    fs::copy(std::env::current_exe().unwrap(), other.join("Backline-Example.exe")).unwrap();
+    let game = Game::Example;
+    let description = game.description().unwrap();
+    let (environment, launch) = route(base, description.at(&root).unwrap());
+    let store = Deployment::open(base.join("state")).unwrap();
+    let install = store.register(Target {
+        game, root: root.clone(), library, environment, placement: Placement::GameLocal,
+    }).unwrap();
+    store.stage(game, "demo-1", base).unwrap();
+    let plan = install.plan(Intent::Ensure { release: "demo-1".into() }).unwrap();
+    let hold = install.prepare_start("demo-1", &plan.revision).unwrap();
+
+    let other_files = description.at(&other).unwrap();
+    #[cfg(windows)]
+    let wrong = Launch::windows(other_files).arg("--exact").arg("no-tests-selected");
+    #[cfg(target_os = "linux")]
+    let wrong = Launch::via(prelude::Target::proton(other_files, launch.target().prefix().unwrap().clone()), "/bin/true");
+    assert!(matches!(install.begin_launch(&hold.token, wrong.clone()), Err(Error::Stale)));
+    #[cfg(target_os = "linux")]
+    {
+        let wrong = prelude::Target::proton(description.at(&root).unwrap(), prefix(&base.join("other-prefix")));
+        let launch = Launch::via(wrong, "/bin/true");
+        assert!(matches!(install.begin_launch(&hold.token, launch), Err(Error::Stale)));
+    }
+    let unsupported = Launch::new(launch.target().clone(), prelude::Route::External);
+    assert!(matches!(install.begin_launch(&hold.token, unsupported), Err(Error::Setup(_))));
+    assert_eq!(install.status(&Snapshot::capture()).unwrap().activity, Activity::Prepared);
+    let request = install.begin_launch(&hold.token, launch.clone()).unwrap();
+    assert!(matches!(install.begin_dispatch(&hold.token), Err(Error::Stale)));
+    let id = request.binding().to_owned();
+    // Even the correct ID does not authorize handle evidence for another installation.
+    let mut other_session = wrong.bind(id.clone()).start().unwrap();
+    assert!(other_session.wait_dispatcher().unwrap().success());
+    assert!(matches!(install.observe_session(&mut other_session), Err(Error::Stale)));
+    drop(other_session);
+    let mut session = request.start().unwrap();
+    assert!(session.wait_dispatcher().unwrap().success());
+    let reopened = Deployment::open(base.join("state")).unwrap().target(install.id()).unwrap();
+    // The external observer has no handle and never saw a client.
+    assert_eq!(reopened.observe(&id).unwrap(), Activity::Unknown);
+    let (observed, snapshot) = reopened.observe_session(&mut session).unwrap();
+    #[cfg(windows)]
+    {
+        assert_eq!(observed, Observed::Idle);
+        assert_eq!(install.status(&snapshot).unwrap().activity, Activity::Idle);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        assert_eq!(observed, Observed::Unknown);
+        let status = install.status(&snapshot).unwrap();
+        assert_eq!(status.activity, Activity::Unknown);
+        assert!(matches!(install.plan(Intent::Remove), Err(Error::Held(_))));
+        // The entire fixture was /bin/true. It cannot issue a delayed start.
+        install.reconcile_cancelled(&status.hold_revision.unwrap()).unwrap();
+    }
+
+    let second = install.prepare_current("demo-1").unwrap();
+    let pending = install.begin_launch(&second.token, launch.clone()).unwrap();
+    assert_ne!(pending.binding(), id);
+    assert!(matches!(install.observe_session(&mut session), Err(Error::Stale)));
+    assert!(matches!(install.observe(&id), Err(Error::Stale)));
+    drop(pending);
+    let status = install.status(&Snapshot::capture()).unwrap();
+    assert_eq!(status.activity, Activity::Unknown);
+    install.reconcile_cancelled(&status.hold_revision.unwrap()).unwrap();
+    // An ID issued for an external owner cannot be converted into a direct client receipt.
+    let third = install.prepare_current("demo-1").unwrap();
+    let external = install.begin_dispatch(&third.token).unwrap();
+    let mut unapproved = launch.bind(external.session).start().unwrap();
+    assert!(unapproved.wait_dispatcher().unwrap().success());
+    assert!(matches!(install.observe_session(&mut unapproved), Err(Error::Stale)));
+    let status = install.status(&Snapshot::capture()).unwrap();
+    assert_eq!(status.activity, Activity::Unknown);
+    install.reconcile_cancelled(&status.hold_revision.unwrap()).unwrap();
+    install.plan(Intent::Remove).unwrap().apply(&install).unwrap();
+    install.unregister().unwrap();
+}

@@ -28,8 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Installed generation {}", report.generation);
 
     let reservation = install.prepare_current("demo-1")?;
-    // A real owner calls begin_dispatch once, starts the client and polls observe.
-    // The example has no game to start, so it withdraws before dispatch.
+    // See play.rs for the full Prelude route. Here the owner withdraws before dispatch.
     install.cancel(&reservation.token)?;
     let remove = install.plan(Intent::Remove)?;
     remove.apply(&install)?;

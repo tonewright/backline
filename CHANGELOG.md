@@ -20,3 +20,6 @@
 - List missing imports, cancel between files, evict unpinned release objects and delegate placement explicitly.
 - Publish the v1 request schema and expose the last committed deployment revision.
 - Exercise signed releases and forced process loss on disposable installations.
+- Use Prelude's shared handoff observer for local and external launches. Bind a request to the selected
+  installation and prefix. Accept direct Windows client exit evidence even between process polls.
+- Exercise the entire Play flow with a disposable client in the Rust example.

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use cap_fs_ext::{DirExt, MetadataExt};
 use cap_std::fs::Dir;
@@ -50,6 +51,22 @@ impl Game {
             },
             Game::Example => Requirements { graphics: &[], incompatible: &[], tiers: &[] },
         }
+    }
+
+    pub(crate) fn observer(self) -> Result<&'static prelude_launch::Game> {
+        static WUWA: OnceLock<prelude_launch::Game> = OnceLock::new();
+        static ZZZ: OnceLock<prelude_launch::Game> = OnceLock::new();
+        static EXAMPLE: OnceLock<prelude_launch::Game> = OnceLock::new();
+        let entry = match self {
+            Self::Wuwa => &WUWA,
+            Self::Zzz => &ZZZ,
+            Self::Example => &EXAMPLE,
+        };
+        if let Some(game) = entry.get() {
+            return Ok(game);
+        }
+        let game = self.description()?;
+        Ok(entry.get_or_init(|| game))
     }
 
     /// Build a Prelude description without touching the installation.

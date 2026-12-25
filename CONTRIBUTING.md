@@ -11,11 +11,15 @@ python tools/checks.py
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo run --locked --example launcher
+cargo run --locked --example play
 cargo build --locked
 python examples/external.py target/debug/overtone-deploy.exe
 cargo doc --locked --no-deps
 cargo bench --locked --bench plan --no-run
 ```
+
+Run the examples sequentially. They share a disposable client name. On Linux, set `TMPDIR` to
+an executable local filesystem supporting symlinks and colon characters.
 
 Use a clean independent checkout to verify the locked build. The source distribution is a Git archive
 including Prelude. Registry packaging is disabled while that dependency is unpublished.

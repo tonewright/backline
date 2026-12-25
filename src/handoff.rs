@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use prelude_launch::{Activity as Observed, BoundLaunch, Handoff, Launch, Session};
 use serde::{Deserialize, Serialize};
 
 use crate::{Deployment, Error, Game, Installation, Intent, Report, Result, Snapshot, files};
@@ -39,7 +40,23 @@ pub struct Dispatch {
 #[serde(tag = "state", rename_all = "snake_case")]
 enum Hold {
     Prepared { target: String, token: String, revision: String },
-    Sent { target: String, session: String, seen: bool },
+    Sent {
+        target: String,
+        session: String,
+        seen: bool,
+        // Existing and external holds have no local handle authority. Keep their exact wire form.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selection: Option<String>,
+    },
+}
+
+enum Source<'a> {
+    External(&'a str),
+    Local(&'a mut Session),
+}
+
+fn selection_id(target: &prelude_launch::Target) -> Result<String> {
+    files::fingerprint(&(target.install().root(), target.prefix().map(|p| p.root())))
 }
 
 fn name(game: Game) -> &'static str {
@@ -50,12 +67,16 @@ fn name(game: Game) -> &'static str {
     }
 }
 
-fn live(game: Game, snapshot: &Snapshot) -> Activity {
-    match snapshot.activity_for_names(&game.images()) {
-        prelude_launch::Activity::Idle => Activity::Idle,
-        prelude_launch::Activity::Running => Activity::Running,
+fn access_state(activity: Observed) -> Activity {
+    match activity {
+        Observed::Idle => Activity::Idle,
+        Observed::Running => Activity::Running,
         _ => Activity::Unknown,
     }
+}
+
+fn live(game: Game, snapshot: &Snapshot) -> Result<Activity> {
+    Ok(access_state(snapshot.activity(game.observer()?)))
 }
 
 impl Deployment {
@@ -66,7 +87,7 @@ impl Deployment {
     pub(crate) fn activity(&self, game: Game, snapshot: &Snapshot) -> Result<(Activity, Option<String>)> {
         let hold = self.hold(game)?;
         let revision = hold.as_ref().map(files::fingerprint).transpose()?;
-        let activity = live(game, snapshot);
+        let activity = live(game, snapshot)?;
         if activity != Activity::Idle {
             return Ok((activity, revision));
         }
@@ -130,6 +151,16 @@ impl Installation {
 
     /// Consume the reservation. A duplicate request cannot authorize another start.
     pub fn begin_dispatch(&self, token: &str) -> Result<Dispatch> {
+        self.authorize(token, None)
+    }
+
+    /// Check a Prelude route against this reservation and bind one attempt. The caller starts it.
+    pub fn begin_launch(&self, token: &str, launch: Launch) -> Result<BoundLaunch> {
+        let dispatch = self.authorize(token, Some(&launch))?;
+        Ok(launch.bind(dispatch.session))
+    }
+
+    fn authorize(&self, token: &str, launch: Option<&Launch>) -> Result<Dispatch> {
         let (_lock, record) = self.access(true, true)?;
         let game = record.target.game;
         let Some(Hold::Prepared { target, token: expected, revision }) = self.store.hold(game)? else {
@@ -138,7 +169,7 @@ impl Installation {
         if target != self.id || expected != token || record.pending.is_some() {
             return Err(Error::Stale);
         }
-        let active = live(game, &Snapshot::capture());
+        let active = live(game, &Snapshot::capture())?;
         if active != Activity::Idle {
             return Err(Error::Held(active));
         }
@@ -146,17 +177,33 @@ impl Installation {
         if record.identity != opened.identity || record.view != opened.view {
             return Err(Error::Stale);
         }
+        let selection = if let Some(launch) = launch {
+            let selected = launch.target();
+            let prefix = match &record.target.environment {
+                crate::Environment::Windows => None,
+                crate::Environment::Proton { prefix, .. } => Some(files::absolute(prefix)?),
+            };
+            if selected.install().game() != game.observer()?
+                || selected.install().root() != files::absolute(&record.target.root)?
+                || selected.prefix().map(|p| p.root()) != prefix.as_deref() {
+                return Err(Error::Stale);
+            }
+            launch.prepare().map_err(|_| Error::Setup("invalid Prelude launch route"))?;
+            Some(selection_id(selected)?)
+        } else {
+            None
+        };
         crate::profile::check(&record)?;
         let plan = self.inspect_opened(&record, Intent::Repair, &opened, true)?;
         if !plan.ready() || plan.changed() || plan.revision != revision {
             return Err(Error::Stale);
         }
-        let active = live(game, &Snapshot::capture());
+        let active = live(game, &Snapshot::capture())?;
         if active != Activity::Idle {
             return Err(Error::Held(active));
         }
         let session = files::token()?;
-        let hold = Hold::Sent { target, session: session.clone(), seen: false };
+        let hold = Hold::Sent { target, session: session.clone(), seen: false, selection };
         files::save(&self.store.base, name(game), &hold)?;
         Ok(Dispatch { session })
     }
@@ -185,7 +232,7 @@ impl Installation {
         if owner != self.id() || files::fingerprint(&hold)? != revision {
             return Err(Error::Stale);
         }
-        match live(game, &Snapshot::capture()) {
+        match live(game, &Snapshot::capture())? {
             Activity::Idle => self.store.clear(game),
             held => Err(Error::Held(held)),
         }
@@ -196,27 +243,55 @@ impl Installation {
         self.observe_with_snapshot(session).map(|(activity, _)| activity)
     }
 
-    /// Reuse this poll's evidence for Prelude and status displays on the same refresh.
+    /// Follow an external dispatch or resume a lost session. Reuse this snapshot for status.
     pub fn observe_with_snapshot(&self, session: &str) -> Result<(Activity, Snapshot)> {
+        let (activity, snapshot) = self.poll(Source::External(session))?;
+        Ok((access_state(activity), snapshot))
+    }
+
+    /// Poll the session from [Self::begin_launch] once. Reuse the returned snapshot for status.
+    pub fn observe_session(&self, session: &mut Session) -> Result<(Observed, Snapshot)> {
+        self.poll(Source::Local(session))
+    }
+
+    fn poll(&self, source: Source<'_>) -> Result<(Observed, Snapshot)> {
         let (_lock, record) = self.access(true, true)?;
         let game = record.target.game;
-        let Some(Hold::Sent { target, session: expected, seen }) = self.store.hold(game)? else {
+        let Some(Hold::Sent { target, session: expected, seen, selection }) = self.store.hold(game)? else {
             return Err(Error::Stale);
         };
-        if session != expected || target != self.id {
+        let id = match &source {
+            Source::External(id) => *id,
+            Source::Local(session) => session.binding().ok_or(Error::Stale)?,
+        };
+        if id != expected || target != self.id {
             return Err(Error::Stale);
         }
-        let snapshot = Snapshot::capture();
-        let activity = live(game, &snapshot);
-        if seen && activity == Activity::Idle {
-            self.store.clear(game)?;
-            return Ok((Activity::Idle, snapshot));
+        let observer = game.observer()?;
+        if let Source::Local(client) = &source
+            && (client.game() != observer || selection.as_deref() != Some(&selection_id(client.target())?)) {
+            return Err(Error::Stale);
         }
-        if !seen && snapshot.activity_for_names(&[game.images()[1]]) == prelude_launch::Activity::Running {
-            let hold = Hold::Sent { target, session: expected, seen: true };
+        let mut handoff = Handoff::resume(seen);
+        let snapshot = Snapshot::capture();
+        let activity = match source {
+            Source::Local(client) => handoff.observe_session(client, &snapshot),
+            Source::External(_) => handoff.observe(observer, &snapshot),
+        };
+        if activity == Observed::Idle {
+            self.store.clear(game)?;
+        } else if handoff.seen_client() != seen {
+            let hold = Hold::Sent { target, session: expected, seen: handoff.seen_client(), selection };
             files::save(&self.store.base, name(game), &hold)?;
         }
-        let activity = if activity == Activity::Idle { Activity::Unknown } else { activity };
         Ok((activity, snapshot))
     }
+}
+
+#[test]
+fn older_sent_holds_preserve_evidence_and_revision() {
+    let saved = r#"{"state":"sent","target":"target","session":"dispatch","seen":true}"#;
+    let hold: Hold = serde_json::from_str(saved).unwrap();
+    assert!(matches!(hold, Hold::Sent { seen: true, selection: None, .. }));
+    assert_eq!(serde_json::to_string(&hold).unwrap(), saved);
 }

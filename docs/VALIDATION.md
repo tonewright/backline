@@ -30,7 +30,8 @@ Small file reads still cost more on this Windows host. A reservation flushes per
 In-memory hashing was comparable. These measurements do not identify a particular antivirus,
 filesystem filter or compiler setting as the cause.
 
-Reuse one `Snapshot` per refresh and `observe_with_snapshot` when tracking a session. Keep survey and
+Reuse the `Snapshot` returned by `observe_session` for a local launch or `observe_with_snapshot` for
+an external one. Keep survey and
 file inspection out of the paint path. Never reuse a presentation snapshot to authorize a write. The
 benchmark excludes CLI process startup, real release parsing and real DLL sizes. The last row hashes a
 changed file and refuses a plan. It does not measure a successful large upgrade.
@@ -43,6 +44,10 @@ changed file and refuses a plan. It does not measure a successful large upgrade.
   Linux temporary directory supporting symlinks, executable files and colon names.
 - Unit tests cover the two placement recipes, detached signature rejection, incompatible releases,
   restoration order, lock contention, partial writes and explicit replay of interrupted journals.
+- The [combined launcher](../examples/play.rs) exercises the shared observer through the entire
+  deployment lifecycle. It launches a real native stand-in on both hosts. Linux uses synthetic prefix
+  mappings and a local UMU stand-in. [Handoff tests](../tests/handoff.rs) cover stale and mismatched
+  IDs, wrong installations, unavailable routes, restart, and a client exiting before the first poll.
 - The [independent client](../examples/external.py) runs a local stand-in, using one CLI process per transition.
   The Windows example uses the system ping utility on loopback. Linux uses sleep.
 

@@ -110,10 +110,33 @@ batches to catch starts outside the store. A CLI status reply cannot hold an OS 
 Drain application readers first. Use `prepare_current` for an unchanged release. For a
 reviewed ensure use `prepare_start` with the revision instead of `apply`. Keep the reservation private.
 
-Call `cancel` if the user backs out before dispatch. Otherwise consume the token with `begin_dispatch` and
-start exactly once. Keep the returned session ID and poll `observe` from a worker. Respect pending and active
-holds across the whole application. If a wrapper exits before a client appears, keep observing. A timeout
-cannot establish that another tool will never submit the launch.
+### Start through Prelude
+
+The [complete Play example](../examples/play.rs) runs this sequence with disposable files. Use the
+Prelude types re-exported by `overtone_deploy::prelude` so the launch and deployment types agree.
+
+1. With a read guard, build the selected `Launch`. Drop the guard before preparing a reservation.
+   Call `prepare_start` for a reviewed installation or `prepare_current` for an unchanged one.
+2. Call `install.begin_launch(&reservation.token, launch)`. Backline checks the title, canonical
+   installation, prefix and command before consuming the token. If validation fails before consumption,
+   cancel the prepared reservation with `install.cancel(&reservation.token)`. For an uncertain write,
+   inspect status before proceeding.
+3. Save `bound.binding()` privately for crash recovery. Call `bound.start()` immediately and only once.
+   The application controls the actual dispatch. A consumed token cannot be cancelled. Losing the bound
+   request or getting an uncertain launch error leaves the hold intact.
+4. Poll `install.observe_session(&mut session)` on a worker. It returns Prelude activity and the fresh
+   snapshot used to decide it. Reuse that snapshot for status. Let this call own observation throughout.
+   Calling `session.observe` separately would maintain a different history and poll the dispatcher twice.
+5. On `Idle` the durable hold has cleared. Keep watching through `Starting`, `Running` and `Unknown`.
+   Retain the session to reap the dispatcher. A wrapper can exit before the game starts, and a persistent
+   launcher can outlive it. Use [recovery](PLACEMENT.md) for a lost session.
+
+### Start through another launcher
+
+Use `begin_dispatch` for an independent owner. Store the returned session ID before dispatching once.
+Poll `observe` or `observe_with_snapshot` with that ID. A launcher with a private command protocol owns
+the mapping of its arguments to the selected game. The ID-only path has no direct client handle.
+The JSON CLI supports this flow unchanged. It never accepts a caller's claim that the game exited.
 
 | Owner | Dispatch choice |
 | --- | --- |
@@ -123,8 +146,7 @@ cannot establish that another tool will never submit the launch.
 | Independent launcher | Use your own start routine. The example uses a stand-in. No Prelude API or second start is required in the external process. |
 
 The [pinned Prelude guide](../vendor/prelude-launch/docs/INTEGRATIONS.md) explains the Rust routes.
-Rust callers can use `overtone_deploy::prelude` to share the exact same types. Use
-`observe_with_snapshot` to reuse the poll for Prelude and all status displays in one refresh. An equally valid split is to use the JSON protocol and keep your own launcher library.
+Both Rust observation paths return a reusable snapshot. An independent launcher can also use the JSON protocol.
 
 ## Own the files yourself
 

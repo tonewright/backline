@@ -5,7 +5,7 @@
 | Subject | Document |
 | --- | --- |
 | Public scope and first run | [Backline](README.md) |
-| Read guards, profile edits, Prelude and external owners | [Integration](docs/INTEGRATION.md) |
+| Read guards, profile edits, bound Prelude sessions and external owners | [Integration](docs/INTEGRATION.md) |
 | Request schema, operations and lost replies | [Protocol](docs/PROTOCOL.md) |
 | Migration, receipt ownership, eviction and recovery | [Placement](docs/PLACEMENT.md) |
 | Launch parity, migration blockers and division of responsibilities | [Compatibility](docs/COMPATIBILITY.md) |
