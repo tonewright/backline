@@ -12,14 +12,20 @@ use serde::{Serialize, de::DeserializeOwned};
 
 use crate::{Error, Result};
 
-const ARTIFACT_LIMIT: u64 = 512 * 1024 * 1024;
+pub(crate) const ARTIFACT_LIMIT: u64 = 512 * 1024 * 1024;
 pub(crate) const INDEX_LIMIT: u64 = 16 * 1024 * 1024;
 
 pub(crate) fn absolute(path: &Path) -> Result<PathBuf> {
-    if !path.is_absolute() || !path.is_dir() {
-        return Err(Error::Setup("expected an absolute existing directory"));
+    let missing = || Error::Setup("expected an absolute existing directory");
+    if !path.is_absolute() {
+        return Err(missing());
     }
-    Ok(path.canonicalize()?)
+    match fs::metadata(path) {
+        Ok(info) if info.is_dir() => Ok(path.canonicalize()?),
+        Ok(_) => Err(missing()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Err(missing()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 pub(crate) fn directory(path: &Path) -> Result<Dir> {
@@ -49,6 +55,10 @@ pub(crate) fn required(dir: &Dir, name: &str) -> Result<File> {
 }
 
 pub(crate) fn open(dir: &Dir, name: &str) -> Result<Option<File>> {
+    open_bounded(dir, name, u64::MAX)
+}
+
+fn open_bounded(dir: &Dir, name: &str, limit: u64) -> Result<Option<File>> {
     match dir.symlink_metadata(name) {
         Ok(info) if !info.is_file() => return Err(Error::UnsafePath(name.into())),
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -59,6 +69,9 @@ pub(crate) fn open(dir: &Dir, name: &str) -> Result<Option<File>> {
     let info = file.metadata()?;
     if !info.is_file() || info.nlink() != 1 {
         return Err(Error::UnsafePath(name.into()));
+    }
+    if info.len() > limit {
+        return Err(Error::Release("file exceeds the size limit"));
     }
     Ok(Some(file.into_std()))
 }
@@ -91,16 +104,22 @@ pub(crate) fn transfer(mut source: impl Read, mut output: impl Write) -> Result<
 }
 
 pub(crate) fn digest(dir: &Dir, name: &str) -> Result<Option<String>> {
-    open(dir, name)?.map(|f| transfer(f, io::sink()).map(|p| p.0)).transpose()
+    Ok(content(dir, name)?.map(|(hash, _)| hash))
+}
+
+pub(crate) fn content(dir: &Dir, name: &str) -> Result<Option<(String, u64)>> {
+    open_bounded(dir, name, ARTIFACT_LIMIT)?.map(|f| transfer(f, io::sink())).transpose()
 }
 
 pub(crate) fn record<T: DeserializeOwned>(base: &Path, name: &str) -> Result<Option<T>> {
     let dir = directory(base)?;
     let Some(file) = open(&dir, name)? else { return Ok(None) };
-    if file.metadata()?.len() > 1024 * 1024 {
+    let mut bytes = Vec::new();
+    file.take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > 1024 * 1024 {
         return Err(Error::Record);
     }
-    serde_json::from_reader(io::BufReader::new(file)).map(Some).map_err(|_| Error::Record)
+    serde_json::from_slice(&bytes).map(Some).map_err(|_| Error::Record)
 }
 
 pub(crate) fn save(base: &Path, name: &str, value: &impl Serialize) -> Result<()> {
@@ -112,7 +131,15 @@ pub(crate) fn save(base: &Path, name: &str, value: &impl Serialize) -> Result<()
     file.write_all(&bytes)?;
     file.as_file().sync_all()?;
     file.persist(base.join(name)).map_err(|e| e.error)?;
-    sync(&directory(base)?)
+    sync_path(base)
+}
+
+pub(crate) fn sync_path(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    sync(&directory(path)?)?;
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
 }
 
 pub(crate) fn sync(dir: &Dir) -> Result<()> {
@@ -135,7 +162,7 @@ pub(crate) fn cache(base: &Path, source: impl Read, expected: &str, size: Option
     }
     file.as_file().sync_all()?;
     file.persist(base.join(expected)).map_err(|e| e.error)?;
-    sync(&directory(base)?)
+    sync_path(base)
 }
 
 pub(crate) fn state(path: &Path) -> Result<PathBuf> {

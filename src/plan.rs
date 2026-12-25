@@ -79,9 +79,14 @@ impl Plan {
         !self.steps.iter().any(|s| s.action == Action::Block)
     }
 
-    /// Whether this plan would change files or the ownership record.
+    /// Recheck and commit this reviewed plan on its original installation.
+    pub fn apply(&self, install: &crate::Installation) -> Result<crate::Report> {
+        install.apply(self.intent.clone(), &self.revision)
+    }
+
+    /// Whether committing this ready plan would change files or the ownership record.
     pub fn changed(&self) -> bool {
-        self.next.generation != self.generation
+        self.ready() && self.next.generation != self.generation
     }
 }
 
@@ -109,13 +114,14 @@ pub(crate) struct Change {
 #[derive(Default, Serialize)]
 pub(crate) struct Observation {
     pub files: BTreeMap<Slot, String>,
+    pub sizes: BTreeMap<Slot, u64>,
     pub conflicts: Vec<&'static str>,
 }
 
 pub(crate) fn build(
     game: Game, id: &str, intent: Intent, old: &Receipt, release: Option<&Release>, seen: Observation,
 ) -> Result<Plan> {
-    let desired = |slot| release?.artifacts.iter().find(|a| a.slot == slot).map(|a| &a.sha256);
+    let desired = |slot| release?.artifact(slot).map(|a| &a.sha256);
     let mut next = Receipt {
         version: release.map(|r| r.version.clone()),
         generation: old.generation,
@@ -123,72 +129,41 @@ pub(crate) fn build(
     };
     let mut changes = Vec::new();
     let mut steps = Vec::new();
-    let mut slots = Slot::all(game).to_vec();
     // Retire old activation in reverse dependency order before installing replacements.
-    slots.sort_by_key(|s| (desired(*s).is_some(), if desired(*s).is_some() { *s as i32 } else { -(*s as i32) }));
-    for slot in slots {
+    let slots = Slot::all(game);
+    let retiring = slots.iter().rev().filter(|&&slot| desired(slot).is_none());
+    let installing = slots.iter().filter(|&&slot| desired(slot).is_some());
+    for &slot in retiring.chain(installing) {
         let before = seen.files.get(&slot);
         let ours = old.slots.get(&slot);
-        let wanted = desired(slot);
-        let mut reason = None;
-        let mut after = before.cloned();
-        let action = if let Some(entry) = ours
-            && before.is_some_and(|b| b != &entry.digest) {
-            reason = Some("occupant_changed");
-            Action::Block
-        } else if let Some(digest) = wanted {
-            let mut ownership = ours.cloned().unwrap_or_else(|| Ownership {
-                digest: digest.clone(), original: None, borrowed: false,
-            });
-            ownership.digest = digest.clone();
-            let action = if before == Some(digest) {
-                if ours.is_none() {
-                    ownership.borrowed = true;
-                    Action::Borrow
-                } else {
-                    Action::Keep
-                }
-            } else if before.is_none() {
-                ownership.borrowed = false;
-                after = Some(digest.clone());
-                Action::Create
-            } else if ours.is_some_and(|o| !o.borrowed) {
-                after = Some(digest.clone());
-                Action::Update
-            } else if slot == Slot::Compiler && ours.is_none() && matches!(intent, Intent::Ensure { .. }) {
-                ownership.original = before.cloned();
-                after = Some(digest.clone());
-                Action::Preserve
-            } else if slot == Slot::Startup && ours.is_none() {
-                steps.push(Step { name: slot.name().into(), action: Action::Keep, reason: Some("optional_slot_occupied") });
-                continue;
-            } else {
-                reason = Some("foreign_occupant");
-                Action::Block
-            };
-            next.slots.insert(slot, ownership);
-            action
-        } else if let Some(entry) = ours {
-            if entry.borrowed {
-                Action::Keep
-            } else {
-                after.clone_from(&entry.original);
-                match (&after, before) {
-                    (Some(_), _) => Action::Restore,
-                    (None, Some(_)) => Action::Remove,
-                    _ => Action::Keep,
-                }
-            }
-        } else if slot == Slot::Dxgi && game == Game::Zzz && before.is_some() && release.is_some() {
-            reason = Some("incompatible_dxgi");
-            Action::Block
-        } else {
+        let artifact = release.and_then(|r| r.artifact(slot));
+        let wanted = artifact.map(|a| &a.sha256);
+        if let (Some(artifact), Some(size)) = (artifact, seen.sizes.get(&slot))
+            && wanted == before {
+            artifact.check_size(*size)?;
+        }
+        let Some((action, reason)) = decide(game, slot, &intent, before, ours, wanted) else {
             continue;
         };
         steps.push(Step { name: slot.name().into(), action, reason });
-        if before != after.as_ref() {
-            changes.push(Change { slot, before: before.cloned(), after });
+        if action == Action::Block || (action == Action::Keep && ours.is_none()) {
+            continue;
         }
+        if let Some(digest) = wanted {
+            let original = match action {
+                Action::Preserve => before.cloned(),
+                _ => ours.and_then(|o| o.original.clone()),
+            };
+            let borrowed = action == Action::Borrow || (action == Action::Keep && ours.is_some_and(|o| o.borrowed));
+            next.slots.insert(slot, Ownership { digest: digest.clone(), original, borrowed });
+        }
+        let after = match action {
+            Action::Create | Action::Preserve | Action::Update => wanted.cloned(),
+            Action::Remove => None,
+            Action::Restore => ours.and_then(|o| o.original.clone()),
+            Action::Keep | Action::Borrow | Action::Block => continue,
+        };
+        changes.push(Change { slot, before: before.cloned(), after });
     }
     for &name in &seen.conflicts {
         steps.push(Step { name: name.into(), action: Action::Block, reason: Some("existing_addon") });
@@ -198,6 +173,47 @@ pub(crate) fn build(
     }
     let revision = files::fingerprint(&(1, id, &intent, old, release, &seen, &steps))?;
     Ok(Plan { steps, revision, intent, generation: old.generation, changes, next })
+}
+
+fn decide(
+    game: Game, slot: Slot, intent: &Intent, before: Option<&String>, ours: Option<&Ownership>,
+    wanted: Option<&String>,
+) -> Option<(Action, Option<&'static str>)> {
+    use Action::*;
+    let module = matches!(slot, Slot::Dxgi | Slot::D3d12 | Slot::Startup);
+    if module && before.is_some() && (ours.is_some_and(|o| o.borrowed) || (wanted == before && ours.is_none())) {
+        // An unowned active module could outlive our compiler or another dependency on removal.
+        return Some((Block, Some("external_activation")));
+    }
+    if intent == &Intent::Remove && ours.is_some_and(|o| o.borrowed) {
+        return Some((Keep, Some("borrowed")));
+    }
+    if let (Some(entry), Some(found)) = (ours, before) && found != &entry.digest {
+        return Some((Block, Some("occupant_changed")));
+    }
+    if wanted.is_some() {
+        return Some(match (before, ours) {
+            (None, _) => (Create, None),
+            (_, None) if before == wanted => (Borrow, None),
+            (_, Some(_)) if before == wanted => (Keep, None),
+            (_, Some(entry)) if !entry.borrowed => (Update, None),
+            (_, None) if slot == Slot::Compiler && matches!(intent, Intent::Ensure { .. }) => (Preserve, None),
+            (_, None) if slot == Slot::Startup => (Keep, Some("optional_slot_occupied")),
+            _ => (Block, Some("foreign_occupant")),
+        });
+    }
+    if let Some(entry) = ours {
+        return Some(match (entry.borrowed, &entry.original, before) {
+            (true, _, _) => (Keep, None),
+            (_, Some(_), _) => (Restore, None),
+            (_, None, Some(_)) => (Remove, None),
+            _ => (Keep, None),
+        });
+    }
+    if slot == Slot::Dxgi && game == Game::Zzz && before.is_some() && intent != &Intent::Remove {
+        return Some((Block, Some("incompatible_dxgi")));
+    }
+    None
 }
 
 #[cfg(test)]

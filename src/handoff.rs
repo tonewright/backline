@@ -87,7 +87,7 @@ impl Deployment {
 
     fn clear(&self, game: Game) -> Result<()> {
         std::fs::remove_file(self.base.join(name(game)))?;
-        files::sync(&files::directory(&self.base)?)
+        files::sync_path(&self.base)
     }
 }
 
@@ -194,6 +194,11 @@ impl Installation {
 
     /// Reconcile a handoff with independent client evidence. Wrapper exit alone never clears a hold.
     pub fn observe(&self, session: &str) -> Result<Activity> {
+        self.observe_with_snapshot(session).map(|(activity, _)| activity)
+    }
+
+    /// Reuse this poll's evidence for Prelude and status displays on the same refresh.
+    pub fn observe_with_snapshot(&self, session: &str) -> Result<(Activity, Snapshot)> {
         let _lock = self.store.lock()?;
         let game = self.record()?.target.game;
         let Some(Hold::Sent { target, session: expected, seen }) = self.store.hold(game)? else {
@@ -206,12 +211,13 @@ impl Installation {
         let activity = live(game, &snapshot);
         if seen && activity == Activity::Idle {
             self.store.clear(game)?;
-            return Ok(Activity::Idle);
+            return Ok((Activity::Idle, snapshot));
         }
         if !seen && snapshot.activity_for_names(&[game.images()[1]]) == prelude_launch::Activity::Running {
             let hold = Hold::Sent { target, session: expected, seen: true };
             files::save(&self.store.base, name(game), &hold)?;
         }
-        Ok(if activity == Activity::Idle { Activity::Unknown } else { activity })
+        let activity = if activity == Activity::Idle { Activity::Unknown } else { activity };
+        Ok((activity, snapshot))
     }
 }

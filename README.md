@@ -1,27 +1,66 @@
 # Backline
 
-**Status:** partly built, 2026-12-25. Native Windows and Linux deployment library and command line. Tested with disposable files and controlled processes.
+**Status:** partly built, 2026-12-25. Unreleased Rust library and native CLI for Windows and Linux x64. Live game validation is pending.
 
-Backline manages the files a Windows game needs to run Overtone. A launcher can preview a change, install
-an exact signed release, repair a missing file and restore a displaced compiler. The launcher keeps control
-of Play. Backline never starts a game, downloads a release or requests administrator rights.
+Backline prepares a Windows game for Overtone and puts the original files back when the player removes it.
+Use it behind **Install**, **Repair** and **Play** in your launcher. On Linux your launcher and Backline run
+natively while the game runs through Proton.
 
-Use the Rust crate `overtone-deploy` in a native application or run `overtone-deploy rpc` from any language.
-Both use the same planner, receipt and recovery logic. The repository builds on its own with Rust 1.95 and
-a native linker. It includes a pinned copy of [Prelude](NOTICES.md) for process observation and Proton paths.
-No game, proprietary runtime, account or sibling checkout is required.
+- **Preview a change.** See which files would be created, preserved, replaced or restored. A conflict
+  blocks the whole installation. If the files change after approval, Backline asks for a fresh plan.
+- **Keep an existing setup intact.** Backline saves the game's original shader compiler, leaves borrowed
+  support files alone and can undo interrupted work.
+- **Start from your own launcher.** Reserve a start, dispatch the game once and follow the client after
+  the wrapper exits. A second cooperating launcher cannot deploy during the handoff.
 
-## Try it in a temporary directory
+Your application chooses the installation and release, downloads the required files, configures the
+runtime and starts the game. Backline checks the signed release index and file contents. It runs no
+service, requests no administrator rights and has no dependency on a specific Proton distribution.
+
+## Try it without a game
+
+From this checkout with Rust 1.95 and a native linker, run the [Rust example](examples/launcher.rs).
 
 ```sh
 cargo run --locked --example launcher
 ```
 
-The [Rust example](examples/launcher.rs) prints a preview, commits a harmless text file, reserves a start,
-cancels it and removes the installation. The temporary directory goes away when the example exits.
+You should see a `create` step for `backline-example.txt`, then `Installed generation 1` and
+`Restored the original installation.` The example works in a temporary directory, cancels the proposed
+start and cleans up. No runtime, game account or neighboring repository is needed.
 
-For a real process handoff, build the CLI and run the [Python launcher](examples/external.py) with Python 3.10
-or newer. It uses a fresh process for every request and a local stand-in for the client.
+## Add deployment to a Rust application
+
+Add `overtone-deploy = { path = "../backline" }` to your dependencies, adjusting the path to your checkout.
+The package is unpublished. With a registered installation and a staged release, a reviewed change takes
+one plan and one commit.
+
+```rust
+use overtone_deploy::{Error, Installation, Intent, Plan, Report, Result};
+
+fn install(target: &Installation, version: String, confirm: impl FnOnce(&Plan) -> bool)
+    -> Result<Option<Report>>
+{
+    let plan = target.plan(Intent::Ensure { release: version })?;
+    if !plan.ready() {
+        return Err(Error::Blocked);
+    }
+    if !confirm(&plan) {
+        return Ok(None);
+    }
+    plan.apply(target).map(Some)
+}
+```
+
+Show `plan.steps` to explain a refusal or ask for approval. `plan.apply` rechecks that exact selection and
+revision under a lock. A repeat deployment of an unchanged release rewrites neither its files nor its receipt.
+The [integration guide](docs/INTEGRATION.md) covers registration, release selection, staging and Play.
+
+## Connect another launcher
+
+Use `overtone-deploy rpc` for a single JSON request over stdin and stdout. The [Python example](examples/external.py)
+makes a fresh call at each step. It starts a harmless stand-in, watches the client run and exit, then removes
+the example installation. Replace its start command with your own launcher's entry point.
 
 ```sh
 cargo build --locked
@@ -31,46 +70,29 @@ python3 examples/external.py target/debug/overtone-deploy
 python examples/external.py target/debug/overtone-deploy.exe
 ```
 
-Expect `Observed the client, released the hold and restored the installation.` The example terminates only
-its own stand-in. It uses a temporary state directory and never starts a game.
+Expect `Observed the client, released the hold and restored the installation.` See the
+[JSON reference](docs/PROTOCOL.md) for all operations. If your application already manages its own
+runtime directory, `export` returns a verified bundle and manifest. You own activation and removal.
 
-## Choose an integration
+## What works today
 
-| Goal | Use |
+| Target | Current behavior |
 | --- | --- |
-| Display many installed games | Capture one `Snapshot` per refresh and call `Installation::status` for each. |
-| Examine existing files offline | `inspect` checks the known slots and reports ownership and drift. No release required. |
-| Install or update | `resolve` verifies a signed index. Supply files to `stage`. Review `plan` and pass its revision to `apply`. |
-| Start from an existing launcher | Use `prepare_current` or `prepare_start`, then `begin_dispatch` once. Dispatch yourself and call `observe` until idle. |
-| Use your own storage and activation | `export` returns a separate verified bundle and manifest. You own its complete lifecycle. |
-| Restore an installation | Preview `remove` and apply the revision. Use `recover` after an interrupted transaction. |
+| Wuthering Waves | Inspect a nested client directory and manage the proxy, D3D12 stub, compiler and eligible startup library. |
+| Zenless Zone Zero | Manage the single D3D12 runtime layout. A conflicting DXGI library blocks placement. |
+| Linux with Proton | Resolve the existing prefix, user, install root, starter, client and library in the guest. The caller chooses Steam, UMU or another launcher. |
+| Manual installations and add-ons | Refuse unowned runtime modules, loose ReShade files and legacy chains. Automatic migration is pending. |
+| Prefix-only activation | Refused without a game-local fallback until verified in a real game. |
 
-The default workflow gives the operator a chance to see every affected slot. A blocked plan writes nothing
-to the game. A changed file invalidates an approval. Repeated deployment of a current release rewrites
-neither its files nor its receipt.
+**Before using a real installation**, read the [compatibility review](docs/COMPATIBILITY.md). The examples
+and tests use disposable files. Overtone and Timbre do not yet share Backline's lock. Never let independent
+installers manage the same directory.
 
-## Compatibility
+## Reference
 
-| Environment | Scope in this checkout |
-| --- | --- |
-| Windows x64 | Game-local placement for the WuWa proxy and ZZZ single-module layouts. Writable local installations only. |
-| Native Linux x64 | Same Windows layouts in an existing Proton prefix. Explicit user and verified drive mappings. The owner selects the runner. |
-| Other launchers | The JSON interface requires no Rust bindings, service or launcher-specific package. |
-| Existing add-ons | Occupied runtime slots and legacy chains are preserved. Unsupported combinations block placement. |
-| Prefix-only activation | Explicitly refused. No fallback to game-local writes. |
+- [Placement and recovery](docs/PLACEMENT.md) explains how to restore a file or release an abandoned start.
+- [Performance and validation](docs/VALIDATION.md) separates process, file and hashing costs.
+- [Security](SECURITY.md) defines the trust boundary. [Contributing](CONTRIBUTING.md) lists the checks.
 
-This is a pre-integration release. Test a disposable copy before considering a real installation. Live game
-compatibility, automatic add-on migration, elevated placement, editing runtime settings and product-wide
-read guards remain outside this build. Existing Overtone and Timbre installations do not yet share Backline's
-lock. Never run two deployment owners against one installation.
-
-## Guides
-
-- [Integrate a launcher](docs/INTEGRATION.md) covers Rust, Steam, UMU and independent launchers.
-- [JSON reference](docs/PROTOCOL.md) describes every request and the rules for retries.
-- [Placement and recovery](docs/PLACEMENT.md) covers ownership, refusals and interrupted operations.
-- [Validation and cost](docs/VALIDATION.md) lists measured costs and outstanding platform checks.
-- [Contributing](CONTRIBUTING.md) explains the checks. [Security](SECURITY.md) defines the trust boundary.
-
-The tooling is licensed under [GPL-3.0-or-later](LICENSE). Runtime binaries are distributed separately
-under their own terms. This repository includes no game files or proprietary runtime.
+Backline includes a [pinned Prelude revision](NOTICES.md). The tooling is licensed under
+[GPL-3.0-or-later](LICENSE). Runtime binaries are distributed separately under their own terms.

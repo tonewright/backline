@@ -30,7 +30,7 @@ revisions as opaque strings. A `release` is an exact version string.
 | `capabilities` | none | Version, games and available placement strategies. |
 | `register` | `selection` | `target`. An identical registration returns the same ID. |
 | `unregister` | `target` | Empty result. Requires a clean, inactive binding. |
-| `status` | `target` | Last release, generation, recovery flag, cached view, current activity and optional hold revision. |
+| `status` | `target` | Last release, generation, recovery flag, cached `view`, launch `requirements`, current activity and optional hold revision. |
 | `inspect` | `target` | Slots with basename, optional SHA-256, ownership and drift, plus add-on conflicts. Reads the installation while idle. |
 | `resolve` | `game`, `release`, `directory` | Verified sequence, version and required artifacts. Persists accepted signed metadata. |
 | `stage` | `game`, `release`, `directory` | Verified staged release. Source names are fixed by the catalog. |
@@ -59,6 +59,13 @@ missing library does not prevent reviewing or undoing an existing placement.
 {"v":1,"id":"2","request":{"op":"inspect","target":"TARGET"}}
 ```
 
+The cached `view` contains runtime-visible `root`, `starter`, `client` and `library`, plus host paths and
+directory identities. Older pre-release records can lack the new fields. Empty values require a fresh
+registration. `requirements.graphics` lists supported alternatives, `incompatible` lists conflicting
+options, and `tiers` lists alternatives when a texture tier is required. Validate these against the actual
+launcher profile before preparing. `dispatch_once` authorizes one handoff. It cannot certify arguments,
+tier freshness, settings or options owned by a different program.
+
 ## Submit a reviewed change
 
 `intent` supports `{"action":"ensure","release":"VERSION"}`, `{"action":"repair"}` and `{"action":"remove"}`.
@@ -75,7 +82,7 @@ restoration. A plan with `ready:false` is a successful inspection with blockers.
 
 Preview rows identify `name`, `action` and optional `reason`. Actions are `keep`, `borrow`, `create`,
 `preserve`, `update`, `remove`, `restore` and `block`. A no-op keeps the generation. A changed receipt
-can advance the generation without changing a file, for example when adopting a borrowed reference.
+can advance the generation without changing a file, for example when recording a borrowed support file.
 
 ## Refusals and interrupted calls
 

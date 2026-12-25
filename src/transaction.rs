@@ -82,14 +82,6 @@ impl Installation {
         }
         let opened = self.opened(record, intent == Intent::Remove)?;
         let plan = self.inspect_opened(record, intent, &opened, false)?;
-        if plan.ready() && !plan.changes.is_empty() {
-            let cache = files::directory(&self.store.objects())?;
-            for item in &plan.changes {
-                if let Some(after) = &item.after {
-                    verify(&cache, after, item.before.is_some() && plan.intent == Intent::Remove)?;
-                }
-            }
-        }
         Ok((opened, plan))
     }
 
@@ -105,6 +97,15 @@ impl Installation {
         };
         let seen = observe(&opened.dir, game, release.is_some())?;
         let plan = plan::build(game, self.id(), intent, &record.current, release.as_ref(), seen)?;
+        if !installed && plan.ready() && !plan.changes.is_empty() {
+            let cache = files::directory(&self.store.objects())?;
+            for item in &plan.changes {
+                if let Some(after) = &item.after {
+                    let artifact = release.as_ref().and_then(|r| r.artifact(item.slot));
+                    verify(&cache, after, artifact)?;
+                }
+            }
+        }
         Ok(plan)
     }
 
@@ -136,10 +137,13 @@ impl Installation {
 
         let game = record.target.game;
         let cache = files::directory(&self.store.objects())?;
-        self.store.idle(game)?;
+        if plan.changes.is_empty() {
+            self.store.idle(game)?;
+        }
         for change in &plan.changes {
             if let Some(before) = &change.before
                 && files::digest(&cache, before)?.as_ref() != Some(before) {
+                self.store.idle(game)?;
                 let input = files::required(dir, change.slot.name())?;
                 files::cache(&self.store.objects(), input, before, None)?;
             }
@@ -238,24 +242,38 @@ impl Installation {
     }
 }
 
-fn verify(cache: &Dir, hash: &str, restore: bool) -> Result<()> {
-    if !files::valid(hash, 64) || files::digest(cache, hash)?.as_deref() != Some(hash) {
-        return Err(if restore { Error::RecoveryRequired } else { Error::Release("missing or damaged staged file") });
+fn verify(cache: &Dir, hash: &str, artifact: Option<&crate::Artifact>) -> Result<()> {
+    if !files::valid(hash, 64) {
+        return Err(Error::Record);
+    }
+    let failure = || match artifact {
+        None => Error::MissingOriginal,
+        Some(_) => Error::Release("missing or damaged staged file"),
+    };
+    let (found, size) = files::content(cache, hash)?.ok_or_else(failure)?;
+    if found != hash {
+        return Err(failure());
+    }
+    if let Some(item) = artifact {
+        item.check_size(size)?;
     }
     Ok(())
 }
+
+const ADDONS: [&str; 4] = ["d3d11.dll", "overtone-chain", "dxgi.reshade.dll", "d3d12.reshade.dll"];
 
 fn observe(dir: &Dir, game: Game, activation: bool) -> Result<Observation> {
     check_aliases(dir, game)?;
     let mut seen = Observation::default();
     for &slot in Slot::all(game) {
-        if let Some(digest) = files::digest(dir, slot.name())? {
+        if let Some((digest, size)) = files::content(dir, slot.name())? {
+            seen.sizes.insert(slot, size);
             seen.files.insert(slot, digest);
         }
     }
     if game != Game::Example && activation {
         // Unreviewed legacy chains can activate extra code even when both slots are free.
-        for name in ["d3d11.dll", "overtone-chain"] {
+        for name in ADDONS {
             match dir.symlink_metadata(name) {
                 Ok(_) => seen.conflicts.push(name),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -271,7 +289,7 @@ fn check_aliases(dir: &Dir, game: Game) -> Result<()> {
         let os = entry?.file_name();
         let Some(name) = os.to_str() else { continue };
         let normalized = name.trim_end_matches([' ', '.']);
-        let reserved = Slot::all(game).iter().map(|s| s.name()).chain(["d3d11.dll", "overtone-chain"]);
+        let reserved = Slot::all(game).iter().map(|s| s.name()).chain(ADDONS);
         if reserved.into_iter().any(|slot| name != slot && normalized.eq_ignore_ascii_case(slot)) {
             return Err(Error::UnsafePath(name.into()));
         }

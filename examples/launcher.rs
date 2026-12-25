@@ -22,9 +22,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     store.stage(Game::Example, "demo-1", scratch.path())?;
     let intent = Intent::Ensure { release: "demo-1".into() };
-    let preview = install.plan(intent.clone())?;
+    let preview = install.plan(intent)?;
     println!("{}", serde_json::to_string_pretty(&preview)?);
-    let report = install.apply(intent, &preview.revision)?;
+    let report = preview.apply(&install)?;
     println!("Installed generation {}", report.generation);
 
     let reservation = install.prepare_current("demo-1")?;
@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The example has no game to start, so it withdraws before dispatch.
     install.cancel(&reservation.token)?;
     let remove = install.plan(Intent::Remove)?;
-    install.apply(Intent::Remove, &remove.revision)?;
+    remove.apply(&install)?;
     install.unregister()?;
     println!("Restored the original installation.");
     Ok(())

@@ -38,6 +38,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let plan = install.plan(intent.clone())?;
     install.apply(intent, &plan.revision)?;
     let snapshot = Snapshot::capture();
+    assert!(snapshot.problem().is_none());
+    measure("live process snapshot", 50, || {
+        let captured = Snapshot::capture();
+        assert!(captured.problem().is_none());
+        black_box(captured);
+    });
+    let names = (0..500).map(|id| format!("Task{id}.exe")).collect::<Vec<_>>();
+    measure("build index from 500 names", 100, || {
+        black_box(Snapshot::from_names(&names));
+    });
+    let small = root.join("backline-example.txt");
+    measure("open and read six bytes", 100, || {
+        black_box(fs::read(&small).unwrap());
+    });
     measure("status, reused snapshot", 100, || {
         black_box(install.status(&snapshot).unwrap());
     });
@@ -48,7 +62,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let prepared = install.prepare_current("demo-1").unwrap();
         install.cancel(&prepared.token).unwrap();
     });
-    fs::write(root.join("backline-example.txt"), vec![7; 64 * 1024 * 1024])?;
+    for id in 0..1000 {
+        fs::write(root.join(format!("unrelated-{id}")), "")?;
+    }
+    measure("preview with 1,000 neighbors", 30, || {
+        assert!(!install.plan(Intent::Repair).unwrap().changed());
+    });
+    for id in 0..1000 {
+        fs::remove_file(root.join(format!("unrelated-{id}")))?;
+    }
+    let bytes = vec![7; 64 * 1024 * 1024];
+    measure("SHA-256 of 64 MiB in memory", 30, || {
+        black_box(ring::digest::digest(&ring::digest::SHA256, black_box(&bytes)));
+    });
+    fs::write(&small, bytes)?;
     measure("detect 64 MiB changed occupant", 30, || {
         assert!(!install.plan(Intent::Repair).unwrap().ready());
     });

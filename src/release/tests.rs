@@ -28,10 +28,10 @@ contracts = { settings = 3 }
 [[release.file]]
 name = "{name}"
 url = "https://example.invalid"
-size = 1
+size = {}
 sha256 = "{}"
 machine = "windows-x86_64"
-"#, files::hash(name.as_bytes())));
+"#, name.len(), files::hash(name.as_bytes())));
     }
     body
 }

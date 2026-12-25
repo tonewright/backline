@@ -4,7 +4,15 @@
 //! Backline manages Overtone installations.
 //!
 //! Open a [Deployment], register a [Target], then preview changes with [Installation::plan].
-//! Only a matching revision can commit. See the `examples/launcher.rs`.
+//! Only a matching revision can commit. See `examples/launcher.rs`.
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
+
+#[cfg(doctest)]
+#[doc = include_str!("../docs/INTEGRATION.md")]
+struct Integration;
 
 mod catalog;
 mod files;
@@ -14,9 +22,11 @@ mod release;
 mod store;
 mod transaction;
 
-pub use catalog::{Environment, Game, Placement, Target, View};
+pub use catalog::{Environment, Game, Placement, Requirements, Target, View};
 pub use handoff::{Activity, Dispatch, Reservation};
 pub use plan::{Action, Intent, Plan, Step};
+/// The same Prelude types used by the catalog and observation APIs.
+pub use prelude_launch as prelude;
 pub use prelude_launch::Snapshot;
 pub use release::{Artifact, Release};
 pub use store::{Deployment, Installation, Status};
@@ -47,6 +57,9 @@ pub enum Error {
     /// A preview has blockers.
     #[error("resolve deployment conflicts first")]
     Blocked,
+    /// A displaced original cannot be safely reinstated. Keep the receipt and recover the backup.
+    #[error("the saved original is missing or damaged")]
+    MissingOriginal,
     /// An earlier transaction did not finish.
     #[error("explicit recovery is required")]
     RecoveryRequired,
@@ -72,6 +85,7 @@ impl Error {
             Self::Setup(_) => "setup_required",
             Self::LayoutUnverified => "layout_unverified",
             Self::UnsafePath(_) => "unsafe_path",
+            Self::MissingOriginal => "missing_original",
             Self::Blocked => "conflict",
             Self::RecoveryRequired => "recovery_required",
             Self::Stale => "stale_plan",

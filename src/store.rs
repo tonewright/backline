@@ -52,6 +52,8 @@ pub struct Status {
     pub activity: Activity,
     /// Specific pending handoff identity for explicit reconciliation after a crash.
     pub hold_revision: Option<String>,
+    /// Launch options the owner must check against the actual profile.
+    pub requirements: crate::Requirements,
     /// Last validated guest path selection.
     pub view: View,
 }
@@ -166,7 +168,9 @@ impl Deployment {
         let release = self.release(game, version, false)?;
         let cache = files::directory(&self.objects())?;
         for entry in &release.artifacts {
-            if files::digest(&cache, &entry.sha256)?.as_ref() == Some(&entry.sha256) {
+            if let Some((hash, size)) = files::content(&cache, &entry.sha256)?
+                && hash == entry.sha256 {
+                entry.check_size(size)?;
                 continue;
             }
             if game == Game::Example {
@@ -253,6 +257,7 @@ impl Installation {
             generation: record.current.generation,
             recovery_required: record.pending.is_some(),
             activity, hold_revision,
+            requirements: record.target.game.requirements(),
             view: record.view,
         })
     }
@@ -266,6 +271,6 @@ impl Installation {
             return Err(Error::Blocked);
         }
         std::fs::remove_file(self.store.base.join(self.name()))?;
-        files::sync(&files::directory(&self.store.base)?)
+        files::sync_path(&self.store.base)
     }
 }

@@ -82,7 +82,7 @@ fn overlapping_operations_return_busy() {
 fn both_real_layouts_reject_case_aliases() {
     let root = tempfile::tempdir().unwrap();
     let dir = files::directory(root.path()).unwrap();
-    for name in ["DxGi.dll", "D3D12.DLL", "Overtone-Chain", "D3D11.dll"] {
+    for name in ["DxGi.dll", "D3D12.DLL", "Overtone-Chain", "D3D11.dll", "Dxgi.ReShade.dll", "D3D12.ReShade.DLL"] {
         fs::write(root.path().join(name), "foreign").unwrap();
         for game in [Game::Wuwa, Game::Zzz] {
             assert!(check_aliases(&dir, game).is_err());
@@ -121,4 +121,38 @@ fn multi_file_failure_restores_the_original_compiler() {
     assert_eq!(fs::read(game.join("dxgi.dll")).unwrap(), b"other");
     assert!(!game.join("d3d12.dll").exists());
     assert!(install.record().unwrap().pending.is_none());
+}
+
+#[test]
+fn loose_chains_block_even_with_unoccupied_runtime_slots() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = files::directory(root.path()).unwrap();
+    for name in ["dxgi.reshade.dll", "d3d12.reshade.dll"] {
+        fs::write(root.path().join(name), "loose").unwrap();
+        let seen = observe(&dir, Game::Wuwa, true).unwrap();
+        assert_eq!(seen.conflicts, [name]);
+        assert!(observe(&dir, Game::Wuwa, false).unwrap().conflicts.is_empty());
+        fs::remove_file(root.path().join(name)).unwrap();
+    }
+}
+
+#[test]
+fn an_unavailable_original_is_not_an_unfinished_transaction() {
+    let root = tempfile::tempdir().unwrap();
+    let cache = files::directory(root.path()).unwrap();
+    let hash = files::hash(b"lost original");
+    assert!(matches!(verify(&cache, &hash, None), Err(Error::MissingOriginal)));
+    fs::write(root.path().join(&hash), "damaged").unwrap();
+    assert!(matches!(verify(&cache, &hash, None), Err(Error::MissingOriginal)));
+}
+
+#[test]
+fn cached_payload_must_also_match_the_signed_length() {
+    let root = tempfile::tempdir().unwrap();
+    let cache = files::directory(root.path()).unwrap();
+    let item = crate::Release::example("demo-1").unwrap().artifacts.remove(0);
+    fs::write(root.path().join(&item.sha256), "demo-1").unwrap();
+    verify(&cache, &item.sha256, Some(&item)).unwrap();
+    let wrong = crate::Artifact { size: Some(5), ..item };
+    assert!(matches!(verify(&cache, &wrong.sha256, Some(&wrong)), Err(Error::Release(_))));
 }

@@ -38,6 +38,20 @@ impl Game {
         }
     }
 
+    /// Arguments the launch owner must reconcile with the chosen route before preparing.
+    pub fn requirements(self) -> Requirements {
+        match self {
+            Game::Wuwa => Requirements {
+                graphics: &["-dx12", "-d3d12"], incompatible: &["-dx11", "-d3d11"],
+                tiers: &["-krqlv=sd", "-krqlv=hd", "-krqlv=uhd"],
+            },
+            Game::Zzz => Requirements {
+                graphics: &["-force-d3d12"], incompatible: &["-force-d3d11"], tiers: &[],
+            },
+            Game::Example => Requirements { graphics: &[], incompatible: &[], tiers: &[] },
+        }
+    }
+
     /// Build a Prelude description without touching the installation.
     pub fn description(self) -> Result<prelude_launch::Game> {
         let [starter, client] = self.images();
@@ -48,6 +62,17 @@ impl Game {
         };
         Ok(prelude_launch::Game::new(starter, &path)?)
     }
+}
+
+/// Caller obligations. Backline cannot inspect options held by another launcher.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct Requirements {
+    /// Accepted graphics options in preference order. Supply one when nonempty.
+    pub graphics: &'static [&'static str],
+    /// Graphics options that prevent activation.
+    pub incompatible: &'static [&'static str],
+    /// Select exactly one installed and current texture tier when nonempty.
+    pub tiers: &'static [&'static str],
 }
 
 /// Where a Windows runtime observes its paths.
@@ -96,10 +121,22 @@ pub struct Target {
 /// The effective path mapping an integration should verify against its profile.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct View {
+    /// Runtime-visible install root for the profile's Install field.
+    #[serde(default)]
+    pub root: String,
+    /// Runtime-visible default executable.
+    #[serde(default)]
+    pub starter: String,
     /// Absolute runtime-visible client path.
     pub client: String,
     /// Absolute runtime-visible library path.
     pub library: String,
+    /// Canonical host directory behind the runtime's library path.
+    #[serde(default)]
+    pub library_host: PathBuf,
+    /// Physical identity detects replacement at the same path.
+    #[serde(default)]
+    pub library_identity: [u64; 2],
     /// Host path to roaming guest data, when using Proton.
     pub roaming: Option<PathBuf>,
     /// Host path to local guest data, when using Proton.
@@ -120,7 +157,10 @@ fn overlaps(a: &Path, b: &Path) -> bool {
 
 impl Target {
     pub(crate) fn destination(&self) -> Result<(Dir, [u64; 2])> {
-        let mut dir = files::directory(&files::absolute(&self.root)?)?;
+        self.binaries(files::directory(&files::absolute(&self.root)?)?)
+    }
+
+    fn binaries(&self, mut dir: Dir) -> Result<(Dir, [u64; 2])> {
         for part in Path::new(self.game.directory()).components() {
             dir = dir.open_dir_nofollow(part.as_os_str())?;
         }
@@ -138,9 +178,15 @@ impl Target {
             return Err(Error::Setup("choose distinct game, library and state directories"));
         }
         let [starter, client] = self.game.images();
-        files::required(&files::directory(&root)?, starter)?;
-        let (dir, identity) = self.destination()?;
-        files::required(&dir, client)?;
+        let parent = files::directory(&root)?;
+        files::required(&parent, starter)?;
+        let (dir, identity) = self.binaries(parent)?;
+        if starter != client || !self.game.directory().is_empty() {
+            files::required(&dir, client)?;
+        }
+        let info = files::directory(&library)?.dir_metadata()?;
+        let library_identity = [info.dev(), info.ino()];
+        let starter = root.join(starter);
         let client = root.join(self.game.directory()).join(client);
         let view = match &self.environment {
             Environment::Windows => {
@@ -148,8 +194,12 @@ impl Target {
                     return Err(Error::Setup("select a Proton prefix on Linux"));
                 }
                 View {
+                    root: visible(&root)?,
+                    starter: visible(&starter)?,
                     client: visible(&client)?,
                     library: visible(&library)?,
+                    library_host: library,
+                    library_identity,
                     roaming: None,
                     local: None,
                     prefix_identity: None,
@@ -169,8 +219,12 @@ impl Target {
                     Ok(mapped.to_string())
                 };
                 View {
+                    root: guest(&root)?,
+                    starter: guest(&starter)?,
                     client: guest(&client)?,
                     library: guest(&library)?,
+                    library_host: library,
+                    library_identity,
                     roaming: Some(prefix.roaming(guest_user)?),
                     local: Some(prefix.local(guest_user)?),
                     prefix_identity: Some([identity.dev(), identity.ino()]),

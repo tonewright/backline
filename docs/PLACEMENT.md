@@ -17,14 +17,15 @@ The runtime catalog and contract pins are reviewed source data. The caller canno
 
 | Observation | Outcome |
 | --- | --- |
-| Desired bytes already present and unowned | Borrow. Removal leaves the file in place. |
+| Matching unowned support file | Borrow. Even if its owner changes it, removal leaves it alone. |
+| Matching unowned activation module | Block managing the installation. A borrowed startup library or runtime can remain active after removal of its dependencies. |
 | Absent file | Create or repair from the staged object. |
 | Original game compiler | Preview preservation, save verified bytes and restore them on removal. |
 | Changed owned file, including a game patch | Refuse replacement. Preserve the current file and original. Review manually before continuing. |
 | Obsolete owned slot | Retire unchanged managed content in reverse order. |
 | Foreign module, ambiguous case, hard link, symlink or occupied legacy chain | Refuse the unsafe operation. No automatic migration or takeover. |
 
-Installation checks `d3d11.dll` and `overtone-chain` conservatively. It does not edit ReShade or OptiScaler
+Installation checks `d3d11.dll`, `dxgi.reshade.dll`, `d3d12.reshade.dll` and `overtone-chain` conservatively. It does not edit ReShade or OptiScaler
 settings, migrate add-ons, modify game INI files or toggle another tool. Manual installations with uncertain
 ownership may need the original installer to remove them first. Matching borrowed files never become safe
 to delete merely because a later release changes their names.
@@ -58,7 +59,10 @@ Backline attempts to undo only the started prefix, in reverse order.
    Obtain assistance before moving anything. Never erase the journal or reinstall to hide a conflict.
 4. Inspect the result. Repeating successful recovery is safe. Request fresh approval for future changes.
 
-Restoration covers file content, not original filesystem timestamps, ACLs or alternate streams. Multiple
+If `missing_original` appears during preview, the saved original needs to be restored from a trusted backup.
+There may be no transaction in progress. Keep the receipt and current placement until the original is available.
+
+Restoration covers file content. Original filesystem timestamps, ACLs and alternate streams are outside its scope. Multiple
 file replacements are observable independently. Linux flushes the containing directory after publication.
 Process interruption and power loss have different failure modes. Sudden power-loss durability on a given
 filesystem has not been qualified.

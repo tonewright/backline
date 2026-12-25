@@ -67,6 +67,15 @@ pub struct Artifact {
     pub(crate) slot: Slot,
 }
 
+impl Artifact {
+    pub(crate) fn check_size(&self, size: u64) -> Result<()> {
+        if self.size.is_some_and(|expected| size != expected) {
+            return Err(Error::Release("wrong artifact length"));
+        }
+        Ok(())
+    }
+}
+
 /// A selected compatible runtime. Obtained through [crate::Deployment::resolve].
 #[derive(Clone, Debug, Serialize)]
 pub struct Release {
@@ -84,6 +93,10 @@ impl Release {
     /// The files required for this layout.
     pub fn artifacts(&self) -> &[Artifact] {
         &self.artifacts
+    }
+
+    pub(crate) fn artifact(&self, slot: Slot) -> Option<&Artifact> {
+        self.artifacts.iter().find(|item| item.slot == slot)
     }
 
     pub(crate) fn example(version: &str) -> Result<Self> {
@@ -104,7 +117,6 @@ impl Release {
             }],
         })
     }
-
 }
 
 #[derive(Deserialize)]
@@ -212,7 +224,7 @@ pub(crate) fn select(index: &Index, game: Game, version: &str) -> Result<Release
             }
             return Err(Error::Release("runtime lacks a required module"));
         };
-        if files.next().is_some() || !files::valid(&asset.sha256, 64) || asset.size == 0
+        if files.next().is_some() || !files::valid(&asset.sha256, 64) || asset.size == 0 || asset.size > files::ARTIFACT_LIMIT
             || asset.machine.as_deref().is_some_and(|m| m != "windows-x86_64") {
             return Err(Error::Release("invalid or incompatible artifact"));
         }

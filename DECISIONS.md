@@ -8,6 +8,7 @@
 | Profiles, Prelude and external owners | [Integration](docs/INTEGRATION.md) |
 | Command contract and compatibility | [Protocol](docs/PROTOCOL.md) |
 | Placement, ownership and recovery | [Placement](docs/PLACEMENT.md) |
+| Launch parity, migration blockers and division of responsibilities | [Compatibility](docs/COMPATIBILITY.md) |
 | Platform checks and performance | [Validation](docs/VALIDATION.md) |
 | Trust model and reporting | [Security](SECURITY.md) |
 | Provenance and Prelude revision | [Notices](NOTICES.md) |

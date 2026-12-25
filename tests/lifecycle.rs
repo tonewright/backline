@@ -90,7 +90,7 @@ fn stale_and_blocked_plans_never_touch_the_foreign_occupant() {
     fs::write(&f.slot, "foreign").unwrap();
     assert!(matches!(f.install.apply(review.intent, &review.revision), Err(Error::Stale)));
     let blocked = f.install.plan(ensure("demo-1")).unwrap();
-    assert!(!blocked.ready());
+    assert!(!blocked.ready() && !blocked.changed());
     assert!(matches!(f.install.apply(blocked.intent, &blocked.revision), Err(Error::Blocked)));
     assert_eq!(fs::read(f.slot).unwrap(), b"foreign");
 }
@@ -142,7 +142,9 @@ fn pending_handoff_survives_reopen_and_never_grants_two_starts() {
     let sent = reopened.begin_dispatch(&hold.token).unwrap();
     assert!(f.install.begin_dispatch(&hold.token).is_err());
     assert!(f.install.cancel(&hold.token).is_err());
-    assert_eq!(f.install.observe(&sent.session).unwrap(), Activity::Unknown);
+    let (observed, snapshot) = f.install.observe_with_snapshot(&sent.session).unwrap();
+    assert_eq!(observed, Activity::Unknown);
+    assert_eq!(f.install.status(&snapshot).unwrap().activity, Activity::Unknown);
     assert!(reopened.reconcile_cancelled(&status.hold_revision.unwrap()).is_err());
     let sent = reopened.status(&Snapshot::capture()).unwrap().hold_revision.unwrap();
     reopened.reconcile_cancelled(&sent).unwrap();
@@ -206,4 +208,65 @@ fn proton_maps_existing_guest_paths_and_rejects_links() {
     assert_eq!(view.client, r"G:\ゲーム folder\Backline-Example.exe");
     symlink("missing", f.slot).unwrap();
     assert!(matches!(install.plan(ensure("demo-1")), Err(Error::UnsafePath(_))));
+}
+
+#[test]
+fn replacing_a_library_invalidates_approval_but_preserves_removal() {
+    let f = fixture();
+    let plan = f.install.plan(ensure("demo-1")).unwrap();
+    let previous = f.target.library.with_file_name("previous");
+    fs::rename(&f.target.library, &previous).unwrap();
+    fs::create_dir(&f.target.library).unwrap();
+    assert!(matches!(plan.apply(&f.install), Err(Error::Stale)));
+    assert!(!f.slot.exists());
+    fs::remove_dir(&f.target.library).unwrap();
+    fs::rename(previous, &f.target.library).unwrap();
+    plan.apply(&f.install).unwrap();
+    let reservation = f.install.prepare_current("demo-1").unwrap();
+    fs::rename(&f.target.library, f.target.library.with_file_name("moved")).unwrap();
+    fs::create_dir(&f.target.library).unwrap();
+    assert!(matches!(f.install.begin_dispatch(&reservation.token), Err(Error::Stale)));
+    f.install.cancel(&reservation.token).unwrap();
+    apply(&f.install, Intent::Remove);
+}
+
+#[test]
+fn oversized_occupant_is_refused_before_hashing() {
+    let f = fixture();
+    fs::File::create_new(&f.slot).unwrap().set_len(512 * 1024 * 1024 + 1).unwrap();
+    assert!(matches!(f.install.inspect(), Err(Error::Release(_))));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_mapped_client_alone_cannot_authorize_the_default_wrapper() {
+    use std::os::unix::fs::symlink;
+    let f = fixture();
+    let root = f._scratch.path();
+    let prefix = root.join("pfx");
+    let game = root.join("title");
+    let binaries = game.join("Client/Binaries/Win64");
+    fs::create_dir_all(&binaries).unwrap();
+    fs::write(game.join("Wuthering Waves.exe"), "starter").unwrap();
+    fs::write(binaries.join("Client-Win64-Shipping.exe"), "client").unwrap();
+    for folder in ["Roaming", "Local"] {
+        fs::create_dir_all(prefix.join("drive_c/users/user/AppData").join(folder)).unwrap();
+    }
+    fs::create_dir(prefix.join("dosdevices")).unwrap();
+    symlink("../drive_c", prefix.join("dosdevices/c:")).unwrap();
+    symlink(&binaries, prefix.join("dosdevices/b:")).unwrap();
+    symlink(&f.target.library, prefix.join("dosdevices/l:")).unwrap();
+    let selection = Target {
+        game: Game::Wuwa, root: game.clone(), library: f.target.library,
+        environment: Environment::Proton { prefix: prefix.clone(), guest_user: "user".into() },
+        placement: Placement::GameLocal,
+    };
+    assert!(f.store.register(selection.clone()).is_err());
+    symlink(&game, prefix.join("dosdevices/g:")).unwrap();
+    let registered = f.store.register(selection).unwrap();
+    let status = registered.status(&Snapshot::capture()).unwrap();
+    assert_eq!(status.view.root, r"G:\");
+    assert_eq!(status.view.starter, r"G:\Wuthering Waves.exe");
+    assert_eq!(status.requirements.graphics[0], "-dx12");
+    assert!(status.requirements.tiers.contains(&"-krqlv=hd"));
 }

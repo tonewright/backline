@@ -67,3 +67,62 @@ fn existing_proxies_and_chains_block_new_placements() {
         }
     }
 }
+
+#[test]
+fn matching_modules_never_silently_adopt_a_manual_installation() {
+    for game in [Game::Wuwa, Game::Zzz] {
+        let release = fixture(game);
+        for partial in [true, false] {
+            let mut seen = Observation::default();
+            for entry in &release.artifacts {
+                if !partial || entry.slot == Slot::D3d12 {
+                    seen.files.insert(entry.slot, entry.sha256.clone());
+                }
+            }
+            let intent = Intent::Ensure { release: "1".into() };
+            let plan = build(game, "id", intent, &Receipt::default(), Some(&release), seen).unwrap();
+            assert!(!plan.ready());
+            assert!(plan.steps.iter().any(|s| s.reason == Some("external_activation")));
+        }
+    }
+}
+
+#[test]
+fn removing_leaves_an_updated_borrowed_compiler_in_place() {
+    let release = fixture(Game::Zzz);
+    let intent = Intent::Ensure { release: "1".into() };
+    let mut seen = Observation::default();
+    seen.files.insert(Slot::Compiler, release.artifact(Slot::Compiler).unwrap().sha256.clone());
+    let install = build(Game::Zzz, "id", intent, &Receipt::default(), Some(&release), seen).unwrap();
+    let mut seen = Observation::default();
+    seen.files.insert(Slot::Compiler, files::hash(b"patched"));
+    seen.files.insert(Slot::D3d12, release.artifact(Slot::D3d12).unwrap().sha256.clone());
+    let plan = build(Game::Zzz, "id", Intent::Remove, &install.next, None, seen).unwrap();
+    assert!(plan.ready());
+    assert_eq!(plan.changes.len(), 1);
+    assert_eq!(plan.changes[0].slot, Slot::D3d12);
+    assert!(plan.next.slots.is_empty());
+}
+
+#[test]
+fn an_occupied_optional_slot_is_never_claimed_or_retired() {
+    let release = fixture(Game::Wuwa);
+    let intent = Intent::Ensure { release: "1".into() };
+    let mut seen = Observation::default();
+    seen.files.insert(Slot::Startup, files::hash(b"foreign"));
+    let plan = build(Game::Wuwa, "id", intent, &Receipt::default(), Some(&release), seen).unwrap();
+    assert!(plan.ready());
+    assert!(!plan.next.slots.contains_key(&Slot::Startup));
+    assert!(plan.changes.iter().all(|c| c.slot != Slot::Startup));
+}
+
+#[test]
+fn a_matching_hash_does_not_override_an_inconsistent_signed_length() {
+    let release = fixture(Game::Zzz);
+    let mut seen = Observation::default();
+    seen.files.insert(Slot::Schema, release.artifact(Slot::Schema).unwrap().sha256.clone());
+    seen.sizes.insert(Slot::Schema, 100);
+    let intent = Intent::Ensure { release: "1".into() };
+    let result = build(Game::Zzz, "id", intent, &Receipt::default(), Some(&release), seen);
+    assert!(matches!(result, Err(crate::Error::Release(_))));
+}
