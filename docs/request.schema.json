@@ -14,6 +14,57 @@
         {
           "type": "object",
           "properties": {
+            "op": { "const": "collection" },
+            "game": { "enum": ["example", "wuwa", "zzz"] }
+          },
+          "required": [ "op", "game" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "collect" },
+            "game": { "enum": ["example", "wuwa", "zzz"] },
+            "revision": { "pattern": "^[a-f0-9]{64 }$", "type": "string"}
+          },
+          "required": [ "op", "game", "revision" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "conflicts" },
+            "game": { "enum": ["example", "wuwa", "zzz"] },
+            "profile": { "$ref": "#/$defs/profile" }
+          },
+          "required": [ "op", "game", "profile" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "prepare_activation" },
+            "target": { "pattern": "^[a-f0-9]{112 }$", "type": "string"},
+            "release": { "type": "string" },
+            "profile": { "$ref": "#/$defs/profile" }
+          },
+          "required": [ "op", "target", "release", "profile" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "begin_activation" },
+            "target": { "pattern": "^[a-f0-9]{112 }$", "type": "string"},
+            "token": { "type": "string" },
+            "profile": { "$ref": "#/$defs/profile" }
+          },
+          "required": [ "op", "target", "token", "profile" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
             "op": { "const": "capabilities" }
           },
           "required": [ "op" ],
@@ -344,7 +395,7 @@
         "root": { "type": "string" },
         "library": { "type": "string" },
         "placement": {
-          "enum": [ "game_local", "prefix_only" ]
+          "enum": [ "game_local", "managed_external", "prefix_only" ]
         },
         "environment": {
           "oneOf": [
@@ -413,8 +464,39 @@
         }
       ]
     },
+    "profile": {
+      "type": "object",
+      "required": [ "arguments", "tools" ],
+      "additionalProperties": false,
+      "properties": {
+        "arguments": { "type": "array", "items": { "type": "string" } },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [ "id", "claims" ],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,128}$", "not": { "const": "runtime" } },
+              "api": { "enum": [ "d3d11", "d3d12", null ] },
+              "claims": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": { "enum": [ "dxgi", "d3d11", "d3d12", "version", "winmm", "dbghelp", "winhttp", "wininet", "user_engine_ini" ] }
+              }
+            }
+          }
+        }
+      }
+    },
     "intent": {
       "oneOf": [
+        {
+          "type": "object",
+          "properties": { "action": { "const": "disable" } },
+          "required": [ "action" ],
+          "additionalProperties": false
+        },
         {
           "type": "object",
           "properties": {

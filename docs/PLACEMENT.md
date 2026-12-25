@@ -1,6 +1,10 @@
 # Placement and recovery
 
-**Status:** partly built, 2026-12-25. Managed game-local files, receipts, journal and pending starts.
+**Status:** partly built, 2026-12-25. Game-local files, receipts, journal and pending starts.
+
+For a runtime in Backline's private store, use [managed external placement](ACTIVATION.md).
+It switches the receipt after verifying the complete copy and never runs the game-local file journal.
+Both placements use the same release catalog, registration locks and launch holds.
 
 ## What changes
 

@@ -11,6 +11,8 @@ natively while the game runs through Proton.
 - **Keep an existing setup intact.** Backline saves the game's original shader compiler, leaves borrowed
   support files alone and can undo interrupted work. Explicit migration previews cover matching releases,
   selected ReShade and OptiScaler placements and a compiler changed by a game patch.
+- **Keep the runtime outside the game.** A compatible launcher can use a managed directory, review
+  graphics conflicts and switch versions without editing game files.
 - **Start from your own launcher.** Reserve a start, dispatch the game once and follow the client after
   the wrapper exits. A second cooperating launcher cannot deploy during the handoff.
 
@@ -77,21 +79,29 @@ covers the full sequence, including multiple prefixes and file ownership.
 
 ## Connect another launcher
 
-Use `overtone-deploy rpc` for a single JSON request over stdin and stdout. The [Python example](examples/external.py)
-makes a fresh call at each step. It starts a harmless stand-in, watches the client run and exit, then removes
-the example installation. Replace its start command with your own launcher's entry point.
+Any launcher can use `overtone-deploy rpc` through stdin and stdout. Choose who owns the files.
+
+| Your launcher needs to… | Start here |
+| --- | --- |
+| Start an existing game-local deployment | [Dispatch a game and observe it](examples/external.py) |
+| Keep a runtime outside the game, switch versions and check competing tools | [Consume a managed runtime](examples/managed.py) and [implement activation v1](docs/ACTIVATION.md) |
+| Take full responsibility for placement and removal | [Export a verified copy and coordinate ownership](docs/INTEGRATION.md#own-the-files-yourself) |
+
+Try the managed example with Python 3.10 or later. It shows a graphics conflict, stages an inert
+runtime, verifies the activation manifest, starts a stand-in client and collects the unused copy.
+Linux uses a disposable prefix with a real drive mapping. No game, Proton installation or network
+connection is needed to run the example after building.
 
 ```sh
 cargo build --locked
 # Linux
-python3 examples/external.py target/debug/overtone-deploy
+python3 examples/managed.py target/debug/overtone-deploy
 # Windows
-python examples/external.py target/debug/overtone-deploy.exe
+python examples/managed.py target/debug/overtone-deploy.exe
 ```
 
-Expect `Observed the client, released the hold and restored the installation.` See the
-[JSON reference](docs/PROTOCOL.md) for all operations. If your application already manages its own
-runtime directory, `export` returns a verified bundle and manifest. Use `delegate` to record your ownership before activation and `reclaim` after restoration.
+Expect `Observed the client and collected the unpinned runtime.` See the [JSON reference](docs/PROTOCOL.md)
+for all operations and [Linux packaging](CONTRIBUTING.md#linux-cli-archive) for the standalone CLI archive.
 
 ## What works today
 
@@ -101,6 +111,7 @@ runtime directory, `export` returns a verified bundle and manifest. Use `delegat
 | Zenless Zone Zero | Manage the single D3D12 runtime layout. A conflicting DXGI library blocks placement. |
 | Linux with Proton | Share a deployment across existing prefixes and configure the guest paths separately. The caller chooses Steam, UMU or another launcher. |
 | Manual installations and add-ons | Adopt exact signed proxies on approval. Move or park confirmed WuWa tools. Unknown active chains block installation. |
+| Managed external activation | Backline prepares a verified directory and handoff. A compatible adapter must activate the runtime. Live game qualification is pending. |
 | Prefix-only activation | Refused without a game-local fallback until verified in a real game. |
 
 **Before using a real installation**, read the [compatibility review](docs/COMPATIBILITY.md). The examples

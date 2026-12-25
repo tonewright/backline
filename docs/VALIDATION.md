@@ -36,6 +36,30 @@ file inspection out of the paint path. Never reuse a presentation snapshot to au
 benchmark excludes CLI process startup, real release parsing and real DLL sizes. The last row hashes a
 changed file and refuses a plan. It does not measure a successful large upgrade.
 
+## Managed placement comparison
+
+We also alternated binaries built from `7eb3f5e` and the managed implementation on each host.
+The table reports the median of three run medians per binary, with the same warmup and trial counts
+as above. Use the paired columns for comparisons. Other builds were active during this run.
+
+| Operation | Windows before / after | WSL before / after |
+| --- | ---: | ---: |
+| Shared-snapshot status | 404 / 384 µs | 12.26 / 12.30 µs |
+| Current preview | 3.17 / 3.16 ms | 185 / 168 µs |
+| Reserve current and cancel | 27.91 / 20.06 ms | 31.57 / 28.91 ms |
+| Managed external preview | new / 4.29 ms | new / 153 µs |
+| Managed external reserve and cancel | new / 36.21 ms | new / 23.62 ms |
+| Managed external reservation blocked by a proxy | new / 8.19 ms | new / 172 µs |
+
+The original path showed no consistent slowdown in these samples. The Windows baseline for reserving
+and cancelling varied from 17.97 to 38.98 ms between runs. Even the unchanged in-memory hash varied
+substantially. These data cannot establish a speedup or a bound on tail latency.
+
+Managed external activation reads a separate inventory and manifest. Each authorization boundary
+verifies the selected files again. A known graphics occupant rejects a start before hashing the runtime.
+The existing game-local status path performs no additional filesystem reads. The example uses a six-byte
+artifact. Actual game costs depend on the files verified, storage and process population.
+
 ## Automated coverage
 
 - Windows and Linux integration tests use public APIs for install, current update, changed update, repair,
@@ -48,6 +72,9 @@ changed file and refuses a plan. It does not measure a successful large upgrade.
   deployment lifecycle. It launches a real native stand-in on both hosts. Linux uses synthetic prefix
   mappings and a local UMU stand-in. [Handoff tests](../tests/handoff.rs) cover stale and mismatched
   IDs, wrong installations, unavailable routes, restart, and a client exiting before the first poll.
+- [Managed tests](../tests/lifecycle/managed.rs) exercise shared selections, disable, rollback, interrupted
+  publication, collection pins, changed files, profile substitution and competing tools. The
+  [external activation example](../examples/managed.py) consumes the manifest before dispatch.
 - The [independent client](../examples/external.py) runs a local stand-in, using one CLI process per transition.
   The Windows example uses the system ping utility on loopback. Linux uses sleep.
 
@@ -64,7 +91,10 @@ python3 tools/check_release.py target/release/overtone-deploy /path/to/import VE
 On Windows use `python` and append `.exe` to the executable. The rehearsal ran on Windows and WSL
 with publisher index sequence 68 and version `26.1224.0`. Both layouts passed resolution, staging,
 profile configuration, hard interruption of a worker during a temporary write, repeated recovery,
-repair, compiler replacement, reservation and cancellation, legacy adoption and removal. WuWa also
+repair, compiler replacement, reservation and cancellation, legacy adoption and removal. Managed
+external checks verified every artifact, the manifest and prefix mapping where applicable, then
+disabled and removed the selection, collected the directory and compared game files byte for byte.
+WuWa also
 exercised tagged configuration and synthetic active and parked add-ons. The executable placeholders
 were inert. No runtime was loaded. The source checkout contains no publisher payloads.
 

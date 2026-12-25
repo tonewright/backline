@@ -103,9 +103,10 @@ impl Installation {
             file.write_all(&doc.after)?;
             file.sync_all()?;
             drop(file);
-            self.store.idle(game)?;
             if edit.runtime() {
                 self.profile_idle()?;
+            } else {
+                self.store.idle(game)?;
             }
             if read(&dir, doc.file)? != doc.before {
                 return Err(Error::Stale);
@@ -123,8 +124,9 @@ impl Installation {
     }
 
     fn profile_idle(&self) -> Result<()> {
-        self.store.idle(Game::Wuwa)?;
-        self.store.idle(Game::Zzz)
+        let snapshot = crate::Snapshot::capture();
+        self.store.check_idle(Game::Wuwa, &snapshot)?;
+        self.store.check_idle(Game::Zzz, &snapshot)
     }
 
     fn document(&self, edit: Edit) -> Result<(SettingsPlan, Document)> {
@@ -180,6 +182,9 @@ fn read(dir: &Dir, name: &str) -> Result<Option<Vec<u8>>> {
 }
 
 fn document(record: &Record, edit: Edit) -> Result<Document> {
+    if !edit.runtime() && record.target.placement != crate::Placement::GameLocal {
+        return Err(Error::Blocked);
+    }
     let section = match record.target.game {
         Game::Wuwa => "Game.wuwa",
         Game::Zzz => "Game.zzz",

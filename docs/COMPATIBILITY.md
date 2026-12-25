@@ -16,7 +16,7 @@ test provides no evidence that a game loaded a module.
 | Releases | Signed index, staged hashes, missing files, repair, rollback, export and explicit eviction. | Enforce user consent, distribution terms, download policy and version preferences. Keep developer overrides separate from signed releases. |
 | Protected directories | `permission_refused` is distinct. The capability response reports `elevation:false`. | Leave protected installs on the existing path. The current helper cannot establish a Backline receipt. |
 | Proton | Multiple existing prefixes can share one physical deployment and original. Each gets its own runtime-visible paths. | Run actual Steam and UMU sessions on native Linux. Verify process visibility, settings, runtime version, logs and shader compilation. |
-| Independent launchers | The JSON interface supports single-use dispatch, verified exports and explicit placement ownership. | Confirm effective Steam or runner settings. A token authorizes one dispatch only. The caller must track failures and drain its own readers. |
+| Independent launchers | The JSON interface supports single-use dispatch, [external activation](ACTIVATION.md), graphics conflicts, verified exports and explicit placement ownership. | Confirm effective Steam or runner settings. A token authorizes one dispatch only. The caller must track failures and drain its own readers. |
 
 ## Boundaries for shipping
 
@@ -31,7 +31,10 @@ test provides no evidence that a game loaded a module.
    publisher data and preimages, check activity, journal each change and return verifiable results before
    the user process records success. A zero exit code, caller-supplied path list or unsigned receipt is
    insufficient. Never elevate the RPC executable.
-4. Qualify new layouts independently. Prefix-only needs a real client test proving zero game writes,
+4. For managed external placement, verify that the launcher's adapter actually uses the selected
+   bundle, handles its companion files and preserves the game directory on both success and failure.
+   Exercise a runtime update, rollback, graphics conflict and removal with each supported runner.
+5. Qualify new layouts independently. Prefix-only needs a real client test proving zero game writes,
    including temporary files, configuration, activation and failed starts. Backline refuses it explicitly.
    Existing manual game-local Proton use is useful evidence for that route only.
 

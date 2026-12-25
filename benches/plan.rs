@@ -30,7 +30,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir(&library)?;
     fs::write(root.join("Backline-Example.exe"), "fixture")?;
     let install = store.register(Target {
-        game: Game::Example, root: root.clone(), library,
+        game: Game::Example, root: root.clone(), library: library.clone(),
         placement: Placement::GameLocal, environment: Environment::Windows,
     })?;
     store.stage(Game::Example, "demo-1", scratch.path())?;
@@ -78,6 +78,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::write(&small, bytes)?;
     measure("detect 64 MiB changed occupant", 30, || {
         assert!(!install.plan(Intent::Repair).unwrap().ready());
+    });
+    let root = scratch.path().join("managed");
+    fs::create_dir(&root)?;
+    fs::write(root.join("Backline-Example.exe"), "fixture")?;
+    let managed = store.register(Target {
+        game: Game::Example, root: root.clone(), library,
+        placement: Placement::ManagedExternal, environment: Environment::Windows,
+    })?;
+    managed.plan(Intent::Ensure { release: "demo-1".into() })?.apply(&managed)?;
+    let profile = overtone_deploy::LaunchProfile::default();
+    measure("managed current preview", 30, || {
+        assert!(!managed.plan(Intent::Repair).unwrap().changed());
+    });
+    measure("managed reserve and cancel", 30, || {
+        let hold = managed.prepare_activation("demo-1", &profile).unwrap();
+        managed.cancel(&hold.token).unwrap();
+    });
+    fs::write(root.join("dxgi.dll"), "other tool")?;
+    measure("managed blocked reservation", 30, || {
+        assert!(managed.prepare_activation("demo-1", &profile).is_err());
     });
     Ok(())
 }

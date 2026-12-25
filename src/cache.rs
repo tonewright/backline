@@ -42,22 +42,12 @@ impl Deployment {
     fn evictable(&self, game: Game, version: &str) -> Result<Eviction> {
         let release = self.release(game, version, false)?;
         let mut pinned = BTreeSet::new();
-        for entry in std::fs::read_dir(&self.base)? {
-            let name = entry?.file_name();
-            let Some(name) = name.to_str() else { continue };
-            let Some(key) = name.strip_suffix(".json").filter(|s| files::valid(s, 64)) else { continue };
-            let record: crate::store::Record = files::record(&self.base, name)?.ok_or(Error::Record)?;
-            if record.format != 1 || files::fingerprint(&record.identity)? != key {
-                return Err(Error::Record);
-            }
-            if record.pending.is_some() {
-                return Err(Error::RecoveryRequired);
-            }
-            for item in record.current.slots.into_values() {
+        self.receipts(|receipt| {
+            for item in receipt.slots.into_values() {
                 pinned.insert(item.digest);
                 pinned.extend(item.original);
             }
-        }
+        })?;
         let cache = files::directory(&self.objects())?;
         let mut objects = Vec::new();
         let mut bytes = 0;
@@ -73,5 +63,23 @@ impl Deployment {
         }
         let revision = files::fingerprint(&(&self.base, game, &release, &objects, bytes))?;
         Ok(Eviction { objects, bytes, revision })
+    }
+
+    pub(crate) fn receipts(&self, mut visit: impl FnMut(crate::plan::Receipt)) -> Result<()> {
+        for entry in std::fs::read_dir(&self.base)? {
+            let name = entry?.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let Some(key) = name.strip_suffix(".json").filter(|s| files::valid(s, 64)) else { continue };
+            let record: crate::store::Record = files::record(&self.base, name)?.ok_or(Error::Record)?;
+            if record.format != 1 || files::fingerprint(&record.identity)? != key {
+                return Err(Error::Record);
+            }
+            if record.pending.is_some() {
+                return Err(Error::RecoveryRequired);
+            }
+            record.validate_placement()?;
+            visit(record.current);
+        }
+        Ok(())
     }
 }

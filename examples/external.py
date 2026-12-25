@@ -24,7 +24,7 @@ def call(binary, env, op, **args):
     return body["result"]
 
 
-def run(binary, scratch):
+def fixture(binary, scratch):
     root, mods = scratch / "game", scratch / "mods"
     root.mkdir()
     mods.mkdir()
@@ -33,27 +33,18 @@ def run(binary, scratch):
     client = root / "Backline-Example.exe"
     if os.name == "nt":
         shutil.copy2(Path(os.environ["SystemRoot"]) / "System32" / "ping.exe", client)
-        command = [client, "-t", "127.0.0.1"]
+        arguments = ["-t", "127.0.0.1"]
     else:
         shutil.copy2("/bin/sleep", client)
-        command = [client, "30"]
+        arguments = ["30"]
 
     def rpc(op, **args):
         return call(binary, env, op, **args)
 
-    if "example" not in rpc("capabilities")["games"]:
-        raise RuntimeError("The installed Backline lacks the disposable example layout")
-    target = rpc("register", selection={
-        "game": "example", "root": str(root), "library": str(mods),
-        "environment": {"kind": "windows"}, "placement": "game_local",
-    })["target"]
-    rpc("stage", game="example", release="demo-1", directory=str(scratch))
-    intent = {"action": "ensure", "release": "demo-1"}
-    plan = rpc("plan", target=target, intent=intent)
-    if not plan["ready"]:
-        raise RuntimeError(plan)
-    hold = rpc("prepare_start", target=target, release="demo-1", revision=plan["preview"]["revision"])
-    sent = rpc("begin_dispatch", target=target, token=hold["token"])
+    return rpc, env, root, mods, client, arguments
+
+
+def dispatch(rpc, target, sent, command, env):
     if sent.get("dispatch_once") is not True:
         raise RuntimeError("No start authorization")
     with subprocess.Popen(command, stdout=subprocess.DEVNULL, env=env) as process:
@@ -70,6 +61,24 @@ def run(binary, scratch):
 
     if rpc("observe", target=target, session=sent["session"])["activity"] != "idle":
         raise RuntimeError("Handoff is unresolved")
+
+
+def run(binary, scratch):
+    rpc, env, root, mods, client, arguments = fixture(binary, scratch)
+    if "example" not in rpc("capabilities")["games"]:
+        raise RuntimeError("The installed Backline lacks the disposable example layout")
+    target = rpc("register", selection={
+        "game": "example", "root": str(root), "library": str(mods),
+        "environment": {"kind": "windows"}, "placement": "game_local",
+    })["target"]
+    rpc("stage", game="example", release="demo-1", directory=str(scratch))
+    intent = {"action": "ensure", "release": "demo-1"}
+    plan = rpc("plan", target=target, intent=intent)
+    if not plan["ready"]:
+        raise RuntimeError(plan)
+    hold = rpc("prepare_start", target=target, release="demo-1", revision=plan["preview"]["revision"])
+    sent = rpc("begin_dispatch", target=target, token=hold["token"])
+    dispatch(rpc, target, sent, [client, *arguments], env)
     intent = {"action": "remove"}
     plan = rpc("plan", target=target, intent=intent)
     rpc("apply", target=target, intent=intent, revision=plan["preview"]["revision"])

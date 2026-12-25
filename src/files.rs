@@ -87,8 +87,12 @@ fn open_bounded(dir: &Dir, name: &str, limit: u64) -> Result<Option<File>> {
 }
 
 pub(crate) fn read(dir: &Dir, name: &str, limit: u64) -> Result<Vec<u8>> {
+    read_bounded(required(dir, name)?, limit)
+}
+
+pub(crate) fn read_bounded(file: File, limit: u64) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    required(dir, name)?.take(limit + 1).read_to_end(&mut bytes)?;
+    file.take(limit + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
         return Err(Error::Record);
     }
@@ -124,11 +128,7 @@ pub(crate) fn content(dir: &Dir, name: &str) -> Result<Option<(String, u64)>> {
 pub(crate) fn record<T: DeserializeOwned>(base: &Path, name: &str) -> Result<Option<T>> {
     let dir = directory(base)?;
     let Some(file) = open(&dir, name)? else { return Ok(None) };
-    let mut bytes = Vec::new();
-    file.take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
-    if bytes.len() > 1024 * 1024 {
-        return Err(Error::Record);
-    }
+    let bytes = read_bounded(file, 1024 * 1024)?;
     serde_json::from_slice(&bytes).map(Some).map_err(|_| Error::Record)
 }
 

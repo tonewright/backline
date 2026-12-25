@@ -41,6 +41,8 @@ pub enum Intent {
         /// Same identifier used during delegation.
         owner: String,
     },
+    /// Suspend a managed external runtime without releasing its files. Ensure enables it again.
+    Disable,
     /// Reconcile the current managed version.
     Repair,
     /// Restore originals and remove unchanged owned files.
@@ -51,6 +53,8 @@ pub enum Intent {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
+    /// Change the selected runtime or its enabled state.
+    Select,
     /// Change which application owns deployment.
     Transfer,
     /// No file mutation.
@@ -102,6 +106,8 @@ pub struct Plan {
     /// Generation inspected.
     pub generation: u64,
     #[serde(skip)]
+    pub(crate) bundle: Option<crate::bundle::Selection>,
+    #[serde(skip)]
     pub(crate) changes: Vec<Change>,
     #[serde(skip)]
     pub(crate) next: Receipt,
@@ -136,6 +142,8 @@ pub(crate) struct Receipt {
     pub generation: u64,
     #[serde(default)]
     pub external: Option<External>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<crate::Runtime>,
     pub version: Option<String>,
     pub slots: BTreeMap<Slot, Ownership>,
     #[serde(default)]
@@ -215,7 +223,7 @@ pub(crate) fn build(
             Action::Create | Action::Preserve | Action::Update => wanted.cloned(),
             Action::Remove => None,
             Action::Restore => ours.and_then(|o| o.original.clone()),
-            Action::Keep | Action::Borrow | Action::Block | Action::Adopt | Action::Relocate | Action::Transfer => continue,
+            Action::Select | Action::Keep | Action::Borrow | Action::Block | Action::Adopt | Action::Relocate | Action::Transfer => continue,
         };
         changes.push(Change { slot, before: before.cloned(), after });
     }
@@ -243,6 +251,7 @@ pub(crate) fn build(
     let revision = files::fingerprint(&(1, id, &intent, old, release, &seen, &steps))?;
     let original_compiler = next.slots.get(&Slot::Compiler).and_then(|item| item.original.clone());
     Ok(Plan {
+        bundle: None,
         bindings: vec![id.into()], original_compiler, steps, revision, intent,
         generation: old.generation, changes, next,
     })
@@ -305,6 +314,11 @@ pub(crate) struct External {
     baseline: String,
 }
 
+pub(crate) fn valid_owner(owner: &str) -> bool {
+    !owner.is_empty() && owner.len() <= 128
+        && owner.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+}
+
 fn transfer(id: &str, intent: Intent, old: &Receipt, seen: &Observation) -> Result<Plan> {
     if !seen.conflicts.is_empty() {
         return Err(crate::Error::Blocked);
@@ -313,8 +327,7 @@ fn transfer(id: &str, intent: Intent, old: &Receipt, seen: &Observation) -> Resu
     let external = match &intent {
         Intent::Delegate { owner } if old.external.is_none() && old.version.is_none()
             && old.slots.is_empty() && old.addons.is_empty()
-            && !owner.is_empty() && owner.len() <= 128
-            && owner.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)) => {
+            && valid_owner(owner) => {
                 Some(External { owner: owner.clone(), baseline })
             }
         Intent::Reclaim { owner } if old.external.as_ref().is_some_and(|x| {
@@ -327,6 +340,7 @@ fn transfer(id: &str, intent: Intent, old: &Receipt, seen: &Observation) -> Resu
     let next = Receipt { generation, external, ..Receipt::default() };
     let steps = vec![Step { name: "ownership".into(), action: Action::Transfer, reason: None }];
     Ok(Plan {
+        bundle: None,
         bindings: vec![id.to_owned()], original_compiler: None, steps, revision, intent, generation: old.generation,
         changes: Vec::new(), next,
     })

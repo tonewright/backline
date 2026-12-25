@@ -40,18 +40,22 @@ impl Installation {
         }
         self.opened(&record, false)?;
         crate::profile::check(&record)?;
-        record.target.game.requirements().validate(arguments)?;
-        if record.target.game == Game::Wuwa {
-            let root = files::directory(&files::absolute(&record.target.root)?)?;
-            for folder in ["HD", "UHD"] {
-                let flag = format!("-krqlv={folder}");
-                if arguments.iter().any(|arg| arg.eq_ignore_ascii_case(&flag)) {
-                    tier(&root, folder)?;
-                }
+        check_arguments(&record, arguments)
+    }
+}
+
+pub(crate) fn check_arguments(record: &crate::store::Record, arguments: &[String]) -> Result<()> {
+    record.target.game.requirements().validate(arguments)?;
+    if record.target.game == Game::Wuwa {
+        for folder in ["HD", "UHD"] {
+            let flag = format!("-krqlv={folder}");
+            if arguments.iter().any(|arg| arg.eq_ignore_ascii_case(&flag)) {
+                let root = files::directory(&files::absolute(&record.target.root)?)?;
+                return tier(&root, folder);
             }
         }
-        Ok(())
     }
+    Ok(())
 }
 
 fn tier(root: &Dir, folder: &str) -> Result<()> {
@@ -59,10 +63,8 @@ fn tier(root: &Dir, folder: &str) -> Result<()> {
         .and_then(|dir| dir.open_dir_nofollow(folder))
         .map_err(|_| Error::Setup("selected texture tier is unavailable"))?;
     let name = "launcherDownloadConfig.json";
-    if files::open(root, name)?.is_none() {
-        return Ok(());
-    }
-    let bytes = files::read(root, name, 1024 * 1024)?;
+    let Some(file) = files::open(root, name)? else { return Ok(()) };
+    let bytes = files::read_bounded(file, 1024 * 1024)?;
     let listing: serde_json::Value = serde_json::from_slice(&bytes)
         .map_err(|_| Error::Setup("cannot read the launcher's texture versions"))?;
     let version = |key: &str| -> Option<[u32; 3]> {

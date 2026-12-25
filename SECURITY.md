@@ -17,6 +17,11 @@ Do not accept records from another account. Corruption, malicious same-user chan
 writers, remote filesystems, bind-mount aliases and hostile sandboxes are outside the trust model. A receipt
 is a rollback record, never a grant of elevated privileges. Both recovery and installation can change files.
 
+External activation assumes a cooperative launcher. Only consume verified files within the selected hold.
+Never run commands supplied by a manifest. Never add, rewrite or remove files in a managed directory.
+Review graphics tool declarations and runner capabilities independently. A mapped guest path may be
+unavailable inside a container. Activation v1 authorizes dispatch and cannot attest to a loaded module.
+
 Observation uses process basenames in Prelude's visible scope. On Linux this covers processes of the current
 user in the visible namespace. Unknown activity blocks access. Ensure game processes are visible before
 enabling writes. File checks narrow races with unrelated launchers but cannot prevent a game starting between

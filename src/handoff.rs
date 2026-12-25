@@ -27,6 +27,9 @@ pub struct Reservation {
     pub token: String,
     /// Committed receipt information.
     pub report: Report,
+    /// Verified external runtime inputs, only for [Installation::prepare_activation].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activation: Option<crate::Activation>,
 }
 
 /// The caller may now start exactly once and use [Installation::observe] to follow it.
@@ -100,7 +103,11 @@ impl Deployment {
     }
 
     pub(crate) fn idle(&self, game: Game) -> Result<()> {
-        match self.activity(game, &Snapshot::capture())?.0 {
+        self.check_idle(game, &Snapshot::capture())
+    }
+
+    pub(crate) fn check_idle(&self, game: Game, snapshot: &Snapshot) -> Result<()> {
+        match self.activity(game, snapshot)?.0 {
             Activity::Idle => Ok(()),
             held => Err(Error::Held(held)),
         }
@@ -116,51 +123,80 @@ impl Installation {
     /// Commit an approved ensure and publish the start reservation under the same lock.
     pub fn prepare_start(&self, release: &str, revision: &str) -> Result<Reservation> {
         let (_lock, mut record) = self.access(true, true)?;
+        if record.target.placement != crate::Placement::GameLocal {
+            return Err(Error::Blocked);
+        }
         let intent = Intent::Ensure { release: release.into() };
         let report = self.commit(&mut record, intent, revision, true, |_| true)?;
-        self.reserve(&record, report)
+        self.reserve(&record, report, None)
     }
 
     /// Prepare a managed installation only if the release and all files are already current.
     pub fn prepare_current(&self, release: &str) -> Result<Reservation> {
+        self.current(release, None)
+    }
+
+    /// Reserve an already selected managed runtime for a launcher implementing activation v1.
+    pub fn prepare_activation(&self, release: &str, profile: &crate::LaunchProfile) -> Result<Reservation> {
+        self.current(release, Some(profile))
+    }
+
+    fn current(&self, release: &str, profile: Option<&crate::LaunchProfile>) -> Result<Reservation> {
         let (_lock, record) = self.access(true, true)?;
+        if record.current.runtime.as_ref().is_some_and(|r| !r.enabled)
+            || profile.is_some() != (record.target.placement == crate::Placement::ManagedExternal) {
+            return Err(Error::Blocked);
+        }
         if record.current.version.as_deref() != Some(release) {
             return Err(Error::Stale);
         }
         let report = Report { generation: record.current.generation, changed: Vec::new() };
-        self.reserve(&record, report)
+        self.reserve(&record, report, profile)
     }
 
-    fn reserve(&self, record: &crate::store::Record, report: Report) -> Result<Reservation> {
+    fn reserve(
+        &self, record: &crate::store::Record, report: Report, profile: Option<&crate::LaunchProfile>,
+    ) -> Result<Reservation> {
         if record.pending.is_some() {
             return Err(Error::RecoveryRequired);
         }
         let opened = self.opened(record, false)?;
-        crate::profile::check(record)?;
-        let plan = self.inspect_opened(record, Intent::Repair, &opened, true)?;
-        if !plan.ready() || plan.changed() {
-            return Err(Error::Stale);
-        }
+        let (revision, activation) = self.authorization(record, &opened, profile)?;
         let token = files::token()?;
         let hold = Hold::Prepared {
-            token: token.clone(), target: self.id.clone(), revision: plan.revision,
+            token: token.clone(), target: self.id.clone(), revision,
         };
         files::save(&self.store.base, name(record.target.game), &hold)?;
-        Ok(Reservation { token, report })
+        Ok(Reservation { token, report, activation })
     }
 
     /// Consume the reservation. A duplicate request cannot authorize another start.
     pub fn begin_dispatch(&self, token: &str) -> Result<Dispatch> {
-        self.authorize(token, None)
+        self.authorize(token, None, None)
+    }
+
+    /// Revalidate the exact activation profile and consume its single-use reservation.
+    pub fn begin_activation(&self, token: &str, profile: &crate::LaunchProfile) -> Result<Dispatch> {
+        self.authorize(token, None, Some(profile))
     }
 
     /// Check a Prelude route against this reservation and bind one attempt. The caller starts it.
     pub fn begin_launch(&self, token: &str, launch: Launch) -> Result<BoundLaunch> {
-        let dispatch = self.authorize(token, Some(&launch))?;
+        let dispatch = self.authorize(token, Some(&launch), None)?;
         Ok(launch.bind(dispatch.session))
     }
 
-    fn authorize(&self, token: &str, launch: Option<&Launch>) -> Result<Dispatch> {
+    /// Bind an activation-aware Prelude adapter to the same checked route and profile.
+    pub fn begin_activation_launch(
+        &self, token: &str, profile: &crate::LaunchProfile, launch: Launch,
+    ) -> Result<BoundLaunch> {
+        let dispatch = self.authorize(token, Some(&launch), Some(profile))?;
+        Ok(launch.bind(dispatch.session))
+    }
+
+    fn authorize(
+        &self, token: &str, launch: Option<&Launch>, profile: Option<&crate::LaunchProfile>,
+    ) -> Result<Dispatch> {
         let (_lock, record) = self.access(true, true)?;
         let game = record.target.game;
         let Some(Hold::Prepared { target, token: expected, revision }) = self.store.hold(game)? else {
@@ -168,6 +204,9 @@ impl Installation {
         };
         if target != self.id || expected != token || record.pending.is_some() {
             return Err(Error::Stale);
+        }
+        if profile.is_some() != (record.target.placement == crate::Placement::ManagedExternal) {
+            return Err(Error::Blocked);
         }
         let active = live(game, &Snapshot::capture())?;
         if active != Activity::Idle {
@@ -193,9 +232,7 @@ impl Installation {
         } else {
             None
         };
-        crate::profile::check(&record)?;
-        let plan = self.inspect_opened(&record, Intent::Repair, &opened, true)?;
-        if !plan.ready() || plan.changed() || plan.revision != revision {
+        if self.authorization(&record, &opened, profile)?.0 != revision {
             return Err(Error::Stale);
         }
         let active = live(game, &Snapshot::capture())?;

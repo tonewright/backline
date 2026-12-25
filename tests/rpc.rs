@@ -19,7 +19,8 @@ fn handshake_requires_no_installation() {
     let (exit, reply) = exchange(br#"{"v":1,"id":"a","request":{"op":"capabilities"}}"#);
     assert_eq!(exit, 0);
     assert_eq!(reply["id"], "a");
-    assert_eq!(reply["result"]["placements"], serde_json::json!(["game_local"]));
+    assert_eq!(reply["result"]["placements"], serde_json::json!(["game_local", "managed_external"]));
+    assert_eq!(reply["result"]["activation"], serde_json::json!([1]));
 }
 
 #[test]

@@ -11,7 +11,7 @@ Diagnostics go to stderr. Use `--help` or `--version` for a person.
 ```
 
 ```json
-{"v":1,"id":"check","status":"ok","result":{"version":"0.1.0","games":["wuwa","zzz","example"],"placements":["game_local"],"external_dispatch":true,"network":false,"elevation":false,"export":true}}
+{"v":1,"id":"check","status":"ok","result":{"version":"0.1.0","games":["wuwa","zzz","example"],"placements":["game_local","managed_external"],"activation":[1],"conflicts":true,"collection":true,"external_dispatch":true,"network":false,"elevation":false,"export":true}}
 ```
 
 `v` selects the protocol. `id` is a nonempty correlation string of at most 128 Unicode scalar values. Generate a
@@ -34,13 +34,16 @@ revisions as opaque strings. A `release` is an exact version string.
 | `register` | `selection` | `target`. An identical registration returns the same ID. |
 | `attach` | `target`, `selection` | New `target` for another existing Proton prefix at this root. |
 | `unregister` | `target` | Detach one idle binding. The last requires a clean receipt. |
-| `status` | `target` | Shared `bindings`, `addons`, `external_owner`, `last_revision`, release, generation, recovery flag, cached `view`, launch `requirements`, current activity and optional hold revision. |
+| `status` | `target` | `placement`, optional `runtime` with ID, sequence and enabled flag, shared `bindings`, `addons`, `external_owner`, `last_revision`, release, generation, recovery flag, cached `view`, launch `requirements`, current activity and optional hold revision. |
 | `inspect` | `target` | Slots with basename, optional SHA-256, ownership and drift, plus add-on conflicts. Reads the installation while idle. |
 | `resolve` | `game`, `release`, `directory` | Verified sequence, version and required artifacts. Persists accepted signed metadata. |
 | `missing` | `game`, `release` | Only absent or damaged `artifacts` from the accepted release. |
 | `stage` | `game`, `release`, `directory` | Verified staged release. Source names are fixed by the catalog. |
 | `eviction` | `game`, `release` | Reclaimable `objects`, `bytes` and `revision`. |
 | `evict` | `game`, `release`, `revision` | Empty result. Rechecks all pins. |
+| `conflicts` | `game`, `profile` | `conflicts` with typed API and exclusive resource disagreements. No store or installation access. |
+| `collection` | `game` | `removable` runtime IDs mapped to remaining basenames, `preserved` IDs and a `revision`. |
+| `collect` | `game`, `revision` | Empty result. Rechecks activity, references and file contents. |
 | `export` | `game`, `release` | New caller-owned `directory` and manifest on disk. |
 | `settings` | `target`, `edit` | File basename, affected bindings, requested edit, changed flag and revision. |
 | `configure` | `target`, `edit`, `revision` | `changed` after rechecking the reviewed edit. |
@@ -48,12 +51,18 @@ revisions as opaque strings. A `release` is an exact version string.
 | `plan` | `target`, `intent` | `ready`, `changed` and `preview` with revision, intent, generation and ordered steps. |
 | `apply` | `target`, `intent`, `revision` | Receipt generation and changed basenames. Never launches. |
 | `recover` | `target` | Empty result after undo or when nothing is pending. |
-| `prepare_start` | `target`, `release`, `revision` | Commits a matching ensure and returns a single-use `token` and `report`. |
-| `prepare_current` | `target`, `release` | Same reservation, only for unchanged managed content. |
+| `prepare_start` | `target`, `release`, `revision` | Game-local only. Commits a matching ensure and returns a single-use `token` and `report`. |
+| `prepare_current` | `target`, `release` | Same reservation, only for unchanged game-local content. |
+| `prepare_activation` | `target`, `release`, `profile` | Managed external only. Returns `token`, `report` and [`activation`](ACTIVATION.md). |
+| `begin_activation` | `target`, `token`, `profile` | Rechecks the same profile. Returns `dispatch_once` and `session`. |
 | `cancel` | `target`, `token` | Empty result after invalidating an unused reservation. |
 | `begin_dispatch` | `target`, `token` | `dispatch_once` and `session`. Only a fresh success permits one start. |
 | `observe` | `target`, `session` | `activity`. After observing the client and confirming idle, clears the hold. |
 | `reconcile_cancelled` | `target`, `hold_revision`, `owner_stopped` | Releases only that abandoned handoff. Requires explicit confirmation and independently observed idle. |
+
+For `managed_external`, read [the activation contract](ACTIVATION.md) before registering. A `profile`
+contains the tokenized `arguments` array and a `tools` array. Each tool supplies a unique `id`, optional
+`api` and exclusive `claims`. The schema lists the accepted values.
 
 ## Register and inspect
 
@@ -97,7 +106,8 @@ restoration. A plan with `ready:false` is a successful inspection with blockers.
 {"v":1,"id":"4","request":{"op":"apply","target":"TARGET","intent":{"action":"remove"},"revision":"REVISION"}}
 ```
 
-Additional intents use the same plan and apply sequence.
+Additional intents use the same plan and apply sequence. For `managed_external`, `{"action":"disable"}`
+retains a selection without allowing launches. Ensure enables it again. The following actions are game-local.
 
 - `{"action":"migrate","release":"VERSION","addons":[]}` explicitly adopts eligible signed modules.
   Each entry in `addons` is an object such as `{"tool":"reshade","proxy":"dxgi","sha256":"DIGEST"}`.
@@ -107,7 +117,7 @@ Additional intents use the same plan and apply sequence.
   `{"action":"reclaim","owner":"my.launcher"}` requires the initial slots restored. Names use up to 128
   ASCII letters, numbers, dots, underscores or hyphens. Dispatch-only clients need neither operation.
 
-`preview.original_compiler` gives the planned restoration digest when present. Preview rows identify `name`, `action` and optional `reason`. Actions are `keep`, `borrow`, `create`,
+`preview.original_compiler` gives the planned restoration digest when present. Preview rows identify `name`, `action` and optional `reason`. Actions are `select`, `keep`, `borrow`, `create`,
 `transfer`, `adopt`, `relocate`, `preserve`, `update`, `remove`, `restore` and `block`. A no-op keeps the generation. A changed receipt
 can advance the generation without changing a file, for example when recording a borrowed support file.
 
@@ -123,6 +133,7 @@ a diagnostic `message`. Never branch on translated or OS error text.
 | `busy`, `active`, `activity_unknown` | Wait for the operation or game. No writes or automatic retries of a start. |
 | `stale_plan`, `conflict` | Reinspect and ask for fresh approval. A consumed token is stale too. |
 | `setup_required`, `layout_unverified`, `unsafe_path` | Correct the profile or report an unsupported layout. Never switch placement automatically. |
+| `cancelled`, `missing_original` | Check committed state after cancellation. Preserve the receipt and recover the original if missing. |
 | `release_rejected` | Check provenance, expiry, version, compatibility and staged content. |
 | `permission_refused`, `io` | Check local access and disk state. Backline never elevates. |
 | `record_invalid`, `recovery_required` | Preserve state, inspect the registration and follow [recovery](PLACEMENT.md). |

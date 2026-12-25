@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use overtone_deploy::{Deployment, Edit, Error, Game, Intent, Result, Snapshot, Target};
+use overtone_deploy::{Deployment, Edit, Error, Game, Intent, LaunchProfile, Result, Snapshot, Target};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -35,6 +35,9 @@ enum Operation {
     Stage { game: Game, release: String, directory: PathBuf },
     Eviction { game: Game, release: String },
     Evict { game: Game, release: String, revision: String },
+    Collection { game: Game },
+    Collect { game: Game, revision: String },
+    Conflicts { game: Game, profile: LaunchProfile },
     Export { game: Game, release: String },
     Settings { target: String, edit: Edit },
     Configure { target: String, edit: Edit, revision: String },
@@ -44,6 +47,8 @@ enum Operation {
     Preflight { target: String, arguments: Vec<String> },
     PrepareStart { target: String, release: String, revision: String },
     PrepareCurrent { target: String, release: String },
+    PrepareActivation { target: String, release: String, profile: LaunchProfile },
+    BeginActivation { target: String, token: String, profile: LaunchProfile },
     BeginDispatch { target: String, token: String },
     Cancel { target: String, token: String },
     ReconcileCancelled { target: String, hold_revision: String, owner_stopped: bool },
@@ -55,15 +60,24 @@ fn execute(op: Operation) -> Result<Value> {
     if matches!(op, Capabilities) {
         return Ok(json!({
             "version": env!("CARGO_PKG_VERSION"), "games": ["wuwa","zzz","example"],
-            "placements": ["game_local"], "external_dispatch": true,
+            "placements": ["game_local", "managed_external"], "activation": [1],
+            "collection": true, "conflicts": true, "external_dispatch": true,
             "preflight": true, "missing": true, "settings": true, "attach": true, "migration": true,
             "eviction": true, "external_owner": true,
             "network": false, "elevation": false, "export": true,
         }));
     }
+    if let Conflicts { game, profile } = op {
+        return Ok(json!({"conflicts":profile.conflicts(game)?}));
+    }
     let store = Deployment::open_user()?;
     Ok(match op {
-        Capabilities => unreachable!(),
+        Capabilities | Conflicts { .. } => unreachable!(),
+        Collection { game } => json!(store.collection(game)?),
+        Collect { game, revision } => {
+            store.collect(game, &revision)?;
+            json!({})
+        }
         Attach { target, selection } => json!({"target":store.target(&target)?.attach(selection)?.id()}),
         Register { selection } => json!({"target": store.register(selection)?.id()}),
         Unregister { target } => {
@@ -102,10 +116,11 @@ fn execute(op: Operation) -> Result<Value> {
             json!(store.target(&target)?.prepare_start(&release, &revision)?)
         }
         PrepareCurrent { target, release } => json!(store.target(&target)?.prepare_current(&release)?),
-        BeginDispatch { target, token } => {
-            let sent = store.target(&target)?.begin_dispatch(&token)?;
-            json!({"dispatch_once":true, "session":sent.session})
+        PrepareActivation { target, release, profile } => {
+            json!(store.target(&target)?.prepare_activation(&release, &profile)?)
         }
+        BeginActivation { target, token, profile } => dispatch(store.target(&target)?.begin_activation(&token, &profile)?),
+        BeginDispatch { target, token } => dispatch(store.target(&target)?.begin_dispatch(&token)?),
         Cancel { target, token } => {
             store.target(&target)?.cancel(&token)?;
             json!({})
@@ -119,6 +134,10 @@ fn execute(op: Operation) -> Result<Value> {
         }
         Observe { target, session } => json!({"activity":store.target(&target)?.observe(&session)?}),
     })
+}
+
+fn dispatch(sent: overtone_deploy::Dispatch) -> Value {
+    json!({"dispatch_once":true, "session":sent.session})
 }
 
 fn exchange(bytes: &[u8]) -> (u8, Value) {
@@ -188,6 +207,7 @@ fn published_operations_deserialize_with_their_documented_fields() {
                 "owner_stopped" => json!(true),
                 "intent" => json!({"action":"remove"}),
                 "arguments" => json!([]),
+                "profile" => json!({"arguments":[], "tools":[]}),
                 "selection" => json!({"game":"example","root":"/game","library":"/mods","environment":{"kind":"windows"}}),
                 "edit" => json!("paths"),
                 "game" => json!("example"),

@@ -56,6 +56,9 @@ impl Installation {
         let (_lock, record) = self.access(false, false)?;
         let opened = self.opened(&record, true)?;
         let game = record.target.game;
+        if record.target.placement == crate::Placement::ManagedExternal {
+            return self.inspect_bundle(&record, &opened.dir);
+        }
         let mut observed = observe(&opened.dir, game, true)?;
         crate::addons::inspect(&opened.dir, &mut observed, &Intent::Repair, &record.current)?;
         observed.conflicts.retain(|name| !record.current.addons.values().any(|item| {
@@ -91,13 +94,19 @@ impl Installation {
         Ok(self.preview(&record, intent)?.1)
     }
 
-    pub(crate) fn preview(&self, record: &Record, intent: Intent) -> Result<(Opened, Plan)> {
+    fn preview(&self, record: &Record, intent: Intent) -> Result<(Option<Dir>, Plan)> {
         if record.pending.is_some() {
             return Err(Error::RecoveryRequired);
         }
+        // Releasing a private selection must work even after the game has been uninstalled.
+        if record.target.placement == crate::Placement::ManagedExternal && matches!(intent, Intent::Disable | Intent::Remove) {
+            self.store.idle(record.target.game)?;
+            let plan = self.bundle_plan(record, None, intent, None, false)?;
+            return Ok((None, self.bind_plan(record, plan)?));
+        }
         let opened = self.opened(record, matches!(intent, Intent::Remove | Intent::Reclaim { .. }))?;
         let plan = self.inspect_opened(record, intent, &opened, false)?;
-        Ok((opened, plan))
+        Ok((Some(opened.dir), plan))
     }
 
     pub(crate) fn inspect_opened(&self, record: &Record, intent: Intent, opened: &Opened, installed: bool) -> Result<Plan> {
@@ -112,8 +121,15 @@ impl Installation {
                 let version = record.current.version.as_ref().ok_or(Error::Setup("nothing to repair"))?;
                 Some(self.store.release(game, version, installed)?)
             }
-            Intent::Remove | Intent::Delegate { .. } | Intent::Reclaim { .. } => None,
+            Intent::Disable | Intent::Remove | Intent::Delegate { .. } | Intent::Reclaim { .. } => None,
         };
+        if record.target.placement == crate::Placement::ManagedExternal {
+            let plan = self.bundle_plan(record, Some(&opened.dir), intent, release, installed)?;
+            return self.bind_plan(record, plan);
+        }
+        if intent == Intent::Disable {
+            return Err(Error::Blocked);
+        }
         let mut seen = observe(&opened.dir, game, release.is_some() || transfer)?;
         if game != Game::Example {
             crate::addons::inspect(&opened.dir, &mut seen, &intent, &record.current)?;
@@ -126,14 +142,7 @@ impl Installation {
                     .map(|file| files::transfer(file, io::sink()).map(|pair| pair.0)).transpose()?;
             }
         }
-        let mut plan = plan::build(game, self.id(), intent, &record.current, release.as_ref(), seen)?;
-        plan.bindings = record.bindings(self.id());
-        plan.revision = files::fingerprint(&(&plan.revision, &plan.bindings))?;
-        if plan.intent == Intent::Remove && !record.others.is_empty() {
-            plan.steps.push(crate::Step {
-                name: "profiles".into(), action: crate::Action::Block, reason: Some("shared_installation"),
-            });
-        }
+        let plan = self.bind_plan(record, plan::build(game, self.id(), intent, &record.current, release.as_ref(), seen)?)?;
         if !installed && plan.ready() && !plan.changes.is_empty() {
             let cache = files::directory(&self.store.objects())?;
             for item in &plan.changes {
@@ -146,6 +155,17 @@ impl Installation {
                     verify(&cache, after, artifact)?;
                 }
             }
+        }
+        Ok(plan)
+    }
+
+    fn bind_plan(&self, record: &Record, mut plan: Plan) -> Result<Plan> {
+        plan.bindings = record.bindings(self.id());
+        plan.revision = files::fingerprint(&(&plan.revision, &plan.bindings))?;
+        if plan.intent == Intent::Remove && !record.others.is_empty() {
+            plan.steps.push(crate::Step {
+                name: "profiles".into(), action: crate::Action::Block, reason: Some("shared_installation"),
+            });
         }
         Ok(plan)
     }
@@ -167,7 +187,7 @@ impl Installation {
         &self, record: &mut Record, intent: Intent, revision: &str, starting: bool,
         proceed: impl FnMut(crate::Progress<'_>) -> bool,
     ) -> Result<Report> {
-        let (opened, plan) = self.preview(record, intent)?;
+        let (dir, plan) = self.preview(record, intent)?;
         if revision != plan.revision {
             return Err(Error::Stale);
         }
@@ -177,14 +197,14 @@ impl Installation {
         if starting {
             crate::profile::check(record)?;
         }
-        self.execute(record, &opened.dir, plan, proceed)
+        self.execute(record, dir.as_ref(), plan, proceed)
     }
 
     fn execute(
-        &self, record: &mut Record, dir: &Dir, plan: Plan,
+        &self, record: &mut Record, dir: Option<&Dir>, plan: Plan,
         mut proceed: impl FnMut(crate::Progress<'_>) -> bool,
     ) -> Result<Report> {
-        let report = Report {
+        let mut report = Report {
             generation: plan.next.generation,
             changed: plan.changes.iter().map(|c| c.slot.name().into()).collect(),
         };
@@ -192,6 +212,12 @@ impl Installation {
             return Ok(report);
         }
 
+        if record.target.placement == crate::Placement::ManagedExternal {
+            self.publish(record, &plan, &mut report, proceed)?;
+            return self.finish(record, plan.revision, plan.next, report);
+        }
+
+        let dir = dir.ok_or(Error::Record)?;
         let game = record.target.game;
         let cache = files::directory(&self.store.objects())?;
         if plan.changes.is_empty() {
@@ -239,9 +265,13 @@ impl Installation {
             return Err(failure);
         }
 
+        self.finish(record, plan.revision, plan.next, report)
+    }
+
+    fn finish(&self, record: &mut Record, revision: String, next: plan::Receipt, report: Report) -> Result<Report> {
         // Replacing a single record commits the receipt and clears the undo log together.
-        record.last_revision = Some(plan.revision);
-        record.current = plan.next;
+        record.last_revision = Some(revision);
+        record.current = next;
         record.pending = None;
         self.save(record).map_err(|_| Error::RecoveryRequired)?;
         Ok(report)
@@ -322,7 +352,7 @@ impl Installation {
     }
 }
 
-fn verify(cache: &Dir, hash: &str, artifact: Option<&crate::Artifact>) -> Result<()> {
+pub(crate) fn verify(cache: &Dir, hash: &str, artifact: Option<&crate::Artifact>) -> Result<()> {
     if !files::valid(hash, 64) {
         return Err(Error::Record);
     }
@@ -340,7 +370,11 @@ fn verify(cache: &Dir, hash: &str, artifact: Option<&crate::Artifact>) -> Result
     Ok(())
 }
 
-const ADDONS: [&str; 4] = ["d3d11.dll", "overtone-chain", "dxgi.reshade.dll", "d3d12.reshade.dll"];
+pub(crate) const CHAINS: [&str; 3] = ["overtone-chain", "dxgi.reshade.dll", "d3d12.reshade.dll"];
+
+fn addons() -> impl Iterator<Item = &'static str> {
+    std::iter::once("d3d11.dll").chain(CHAINS)
+}
 
 fn observe(dir: &Dir, game: Game, activation: bool) -> Result<Observation> {
     check_aliases(dir, game)?;
@@ -353,7 +387,7 @@ fn observe(dir: &Dir, game: Game, activation: bool) -> Result<Observation> {
     }
     if game != Game::Example && activation {
         // Unreviewed legacy chains can activate extra code even when both slots are free.
-        for name in ADDONS {
+        for name in addons() {
             match dir.symlink_metadata(name) {
                 Ok(_) if name == "overtone-chain" && crate::addons::inactive_chain(dir)? => {}
                 Ok(_) => seen.conflicts.push(name),
@@ -370,7 +404,7 @@ fn check_aliases(dir: &Dir, game: Game) -> Result<()> {
         let os = entry?.file_name();
         let Some(name) = os.to_str() else { continue };
         let normalized = name.trim_end_matches([' ', '.']);
-        let reserved = Slot::all(game).iter().chain(&crate::addons::EXTRA).map(|s| s.name()).chain(ADDONS);
+        let reserved = Slot::all(game).iter().chain(&crate::addons::EXTRA).map(|s| s.name()).chain(addons());
         if reserved.into_iter().any(|slot| name != slot && normalized.eq_ignore_ascii_case(slot)) {
             return Err(Error::UnsafePath(name.into()));
         }

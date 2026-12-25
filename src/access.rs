@@ -62,7 +62,9 @@ impl Installation {
         let registry = self.store.lock_file("lock", false)?;
         let destination = self.store.lock_file(&format!("{}.lock", &self.id[..64]), exclusive)?;
         let record = self.record()?;
-        let image = self.store.lock_file(&format!("images-{:?}.lock", record.target.game), starting)?;
+        // Publishing a content-addressed runtime may affect multiple destinations for one game.
+        let publishing = exclusive && record.target.placement == crate::Placement::ManagedExternal;
+        let image = self.store.lock_file(&format!("images-{:?}.lock", record.target.game), starting || publishing)?;
         let prefix = record.view.prefix_identity
             .map(|[volume, index]| self.store.lock_file(&format!("prefix-{volume}-{index}.lock"), exclusive))
             .transpose()?;

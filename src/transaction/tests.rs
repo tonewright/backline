@@ -114,13 +114,13 @@ fn multi_file_failure_restores_the_original_compiler() {
     let intent = Intent::Ensure { release: "fixture".into() };
     let seen = observe(&dir, Game::Wuwa, true).unwrap();
     let plan = plan::build(Game::Wuwa, install.id(), intent, &record.current, Some(&release), seen).unwrap();
-    let cancelled = install.execute(&mut record, &dir, plan.clone(), |file| file.completed == 0);
+    let cancelled = install.execute(&mut record, Some(&dir), plan.clone(), |file| file.completed == 0);
     assert!(matches!(cancelled, Err(Error::Cancelled)));
     assert_eq!(fs::read(&compiler).unwrap(), b"original");
     assert!(record.pending.is_none());
     // Simulate a conflicting file appearing after approval, before its turn.
     fs::write(game.join("dxgi.dll"), "other").unwrap();
-    assert!(matches!(install.execute(&mut record, &dir, plan, |_| true), Err(Error::Stale)));
+    assert!(matches!(install.execute(&mut record, Some(&dir), plan, |_| true), Err(Error::Stale)));
     assert_eq!(fs::read(compiler).unwrap(), b"original");
     assert_eq!(fs::read(game.join("dxgi.dll")).unwrap(), b"other");
     assert!(!game.join("d3d12.dll").exists());

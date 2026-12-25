@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -83,6 +82,10 @@ pub struct Status {
     pub external_owner: Option<String>,
     /// Approval of the most recent state-changing deployment, for lost response reconciliation.
     pub last_revision: Option<String>,
+    /// Registered deployment strategy.
+    pub placement: crate::Placement,
+    /// Managed bundle reference, including disabled selections.
+    pub runtime: Option<crate::Runtime>,
     /// Last committed version.
     pub release: Option<String>,
     /// Last committed generation.
@@ -249,17 +252,7 @@ impl Deployment {
         self.idle(game)?;
         let release = self.release(game, version, false)?;
         let dir = tempfile::Builder::new().prefix("export-").tempdir_in(&self.base)?;
-        let cache = files::directory(&self.objects())?;
-        for item in &release.artifacts {
-            let input = files::required(&cache, &item.sha256)?;
-            let mut output = File::create_new(dir.path().join(&item.destination))?;
-            let (digest, size) = files::transfer(input, &mut output)?;
-            if digest != item.sha256 || item.size.is_some_and(|s| s != size) {
-                return Err(Error::Release("damaged staged artifact"));
-            }
-            output.sync_all()?;
-        }
-        files::save(dir.path(), "manifest.json", &release)?;
+        self.write_bundle(dir.path(), &files::token()?, &release, |_| true)?;
         Ok(dir.keep())
     }
 }
@@ -281,6 +274,7 @@ impl Installation {
                 return Err(Error::Record);
             }
             record.select(&self.id[64..])?;
+            record.validate_placement()?;
         }
         Ok(record)
     }
@@ -317,6 +311,8 @@ impl Installation {
             addons: record.current.addons.into_values().collect(),
             external_owner: record.current.external.map(|x| x.owner),
             last_revision: record.last_revision,
+            placement: record.target.placement,
+            runtime: record.current.runtime,
             release: record.current.version,
             generation: record.current.generation,
             recovery_required: record.pending.is_some(),
@@ -336,7 +332,7 @@ impl Installation {
         if record.pending.is_some() {
             return Err(Error::RecoveryRequired);
         }
-        if target.game != record.target.game || target.root != record.target.root {
+        if target.game != record.target.game || target.root != record.target.root || target.placement != record.target.placement {
             return Err(Error::Setup("select the same installation"));
         }
         self.store.idle(target.game)?;

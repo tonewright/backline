@@ -148,12 +148,19 @@ The JSON CLI supports this flow unchanged. It never accepts a caller's claim tha
 The [pinned Prelude guide](../vendor/prelude-launch/docs/INTEGRATIONS.md) explains the Rust routes.
 Both Rust observation paths return a reusable snapshot. An independent launcher can also use the JSON protocol.
 
+## Let Backline manage a runtime outside the game
+
+Use [external activation v1](ACTIVATION.md) for a launcher that can consume a private directory.
+`prepare_activation` and `begin_activation` replace the game-local reservation and dispatch calls.
+Existing process observation and recovery still apply. The [launcher example](../examples/managed.py)
+runs the exchange end to end.
+
 ## Own the files yourself
 
 After staging, call `export`. The result is a separate directory under Backline state containing verified
 copies under their runtime basenames and `manifest.json`. Keep it private. The caller owns that directory,
 must remove it when finished, and handles activation, settings, updates, conflicts and restoration itself.
-Never combine managed placement and external activation for the same target. Export conveys no right to
+Never combine provider-owned placement and Backline-managed placement for the same target. Export conveys no right to
 redistribute a runtime and no evidence that a particular runner can activate it outside the game.
 
 If your launcher owns placement, review and apply `Intent::Delegate { owner }` on a single clean

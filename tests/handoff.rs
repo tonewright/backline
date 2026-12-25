@@ -52,9 +52,8 @@ fn bound_session_needs_the_right_selection_and_fresh_dispatch() {
     let description = game.description().unwrap();
     let (environment, launch) = route(base, description.at(&root).unwrap());
     let store = Deployment::open(base.join("state")).unwrap();
-    let install = store.register(Target {
-        game, root: root.clone(), library, environment, placement: Placement::GameLocal,
-    }).unwrap();
+    let target = Target { game, root: root.clone(), library, environment, placement: Placement::GameLocal };
+    let install = store.register(target.clone()).unwrap();
     store.stage(game, "demo-1", base).unwrap();
     let plan = install.plan(Intent::Ensure { release: "demo-1".into() }).unwrap();
     let hold = install.prepare_start("demo-1", &plan.revision).unwrap();
@@ -115,7 +114,7 @@ fn bound_session_needs_the_right_selection_and_fresh_dispatch() {
     // An ID issued for an external owner cannot be converted into a direct client receipt.
     let third = install.prepare_current("demo-1").unwrap();
     let external = install.begin_dispatch(&third.token).unwrap();
-    let mut unapproved = launch.bind(external.session).start().unwrap();
+    let mut unapproved = launch.clone().bind(external.session).start().unwrap();
     assert!(unapproved.wait_dispatcher().unwrap().success());
     assert!(matches!(install.observe_session(&mut unapproved), Err(Error::Stale)));
     let status = install.status(&Snapshot::capture()).unwrap();
@@ -123,4 +122,21 @@ fn bound_session_needs_the_right_selection_and_fresh_dispatch() {
     install.reconcile_cancelled(&status.hold_revision.unwrap()).unwrap();
     install.plan(Intent::Remove).unwrap().apply(&install).unwrap();
     install.unregister().unwrap();
+
+    let install = store.register(Target { placement: Placement::ManagedExternal, ..target }).unwrap();
+    install.plan(Intent::Ensure { release: "demo-1".into() }).unwrap().apply(&install).unwrap();
+    let profile = overtone_deploy::LaunchProfile::default();
+    let hold = install.prepare_activation("demo-1", &profile).unwrap();
+    assert!(matches!(install.begin_launch(&hold.token, launch.clone()), Err(Error::Blocked)));
+    let request = install.begin_activation_launch(&hold.token, &profile, launch).unwrap();
+    let mut managed = request.start().unwrap();
+    assert!(managed.wait_dispatcher().unwrap().success());
+    let (observed, snapshot) = install.observe_session(&mut managed).unwrap();
+    if cfg!(windows) {
+        assert_eq!(observed, Observed::Idle);
+    } else {
+        assert_eq!(observed, Observed::Unknown);
+        let status = install.status(&snapshot).unwrap();
+        install.reconcile_cancelled(&status.hold_revision.unwrap()).unwrap();
+    }
 }

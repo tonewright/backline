@@ -116,6 +116,34 @@ def check(base, exe, source, version):
         rpc("cancel", target=target, token=hold["token"])
         commit("remove")
         assert compiler.read_bytes() == original
+        rpc("unregister", target=target)
+        binding = dict(game=game, root=str(root), environment=environment, library=str(library))
+        target = rpc("register", selection=dict(binding, placement="managed_external"))["target"]
+        before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        profile = dict(arguments=args, tools=[])
+        commit(**ensure)
+        hold = rpc("prepare_activation", target=target, release=version, profile=profile)
+        contract = hold["activation"]
+        assert contract["release"] == release
+        manifest = Path(contract["manifest"]).read_bytes()
+        assert hashlib.sha256(manifest).hexdigest() == contract["manifest_sha256"]
+        assert json.loads(manifest) == release
+        if os.name != "nt":
+            assert contract["guest_directory"].lower().startswith("g:\\")
+        for item in release["artifacts"]:
+            path = Path(contract["directory"]) / item["destination"]
+            assert hashlib.sha256(path.read_bytes()).hexdigest() == item["sha256"]
+        rpc("cancel", target=target, token=hold["token"])
+        commit("disable")
+        commit("remove")
+        cleanup = rpc("collection", game=game)
+        assert len(cleanup["removable"]) == 1
+        rpc("collect", game=game, revision=cleanup["revision"])
+        assert not Path(contract["directory"]).exists()
+        assert before == {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        rpc("unregister", target=target)
+        target = rpc("register", selection=binding)["target"]
+
         # A previous installer left a pinned compiler, its backup and exact signed proxies.
         legacy = dest / "overtone-chain/kept/game"
         legacy.mkdir(parents=True)

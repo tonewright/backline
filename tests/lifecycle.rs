@@ -7,6 +7,9 @@ use std::{fs, path::PathBuf};
 
 use overtone_deploy::{Action, Activity, Deployment, Environment, Error, Game, Installation, Intent, Placement, Snapshot, Target};
 
+#[path = "lifecycle/managed.rs"]
+mod managed;
+
 struct Fixture {
     _scratch: tempfile::TempDir,
     state: PathBuf,
@@ -17,6 +20,10 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
+    with_placement(Placement::GameLocal)
+}
+
+fn with_placement(placement: Placement) -> Fixture {
     let scratch = tempfile::tempdir().unwrap();
     let state = scratch.path().join("state");
     let store = Deployment::open(&state).unwrap();
@@ -28,7 +35,7 @@ fn fixture() -> Fixture {
     let slot = root.join("backline-example.txt");
     let target = Target {
         game: Game::Example, root, library,
-        placement: Placement::GameLocal, environment: Environment::Windows,
+        placement, environment: Environment::Windows,
     };
     let install = store.register(target.clone()).unwrap();
     for release in ["demo-1", "demo-2"] {
@@ -293,8 +300,15 @@ fn shared_readers_exclude_writers_and_pending_starts() {
 #[cfg(unix)]
 #[test]
 fn two_prefixes_share_a_receipt_and_require_joint_approval() {
+    for placement in [Placement::GameLocal, Placement::ManagedExternal] {
+        shared(placement);
+    }
+}
+
+#[cfg(unix)]
+fn shared(placement: Placement) {
     use std::os::unix::fs::symlink;
-    let f = fixture();
+    let f = with_placement(placement);
     f.install.unregister().unwrap();
     let selection = |folder: &str| {
         let prefix = f._scratch.path().join(folder);
@@ -310,12 +324,20 @@ fn two_prefixes_share_a_receipt_and_require_joint_approval() {
     let a = f.store.register(selection("steam")).unwrap();
     let before = a.plan(ensure("demo-1")).unwrap();
     let other = selection("umu");
+    if placement == Placement::ManagedExternal {
+        assert!(a.attach(Target { placement: Placement::GameLocal, ..other.clone() }).is_err());
+    }
     let b = a.attach(other.clone()).unwrap();
     assert_eq!(b.id(), f.store.register(other).unwrap().id());
     assert!(matches!(before.apply(&a), Err(Error::Stale)));
     apply(&b, ensure("demo-1"));
     assert_eq!(a.status(&Snapshot::capture()).unwrap().bindings.len(), 2);
     assert!(!b.plan(Intent::Remove).unwrap().ready());
+    if placement == Placement::ManagedExternal {
+        let hold = a.prepare_activation("demo-1", &Default::default()).unwrap();
+        assert!(hold.activation.unwrap().guest_directory.to_ascii_lowercase().starts_with("g:"));
+        a.cancel(&hold.token).unwrap();
+    }
     a.unregister().unwrap();
     assert!(f.store.target(a.id()).is_err());
     apply(&b, Intent::Remove);

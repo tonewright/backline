@@ -34,8 +34,23 @@ jobs:
       - run: cargo run --locked --example play
       - run: cargo build --locked
       - if: runner.os == 'Linux'
-        run: python3 examples/external.py target/debug/overtone-deploy
+        run: |
+          python3 examples/external.py target/debug/overtone-deploy
+          python3 examples/managed.py target/debug/overtone-deploy
       - if: runner.os == 'Windows'
-        run: python examples/external.py target/debug/overtone-deploy.exe
+        run: |
+          python examples/external.py target/debug/overtone-deploy.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python examples/managed.py target/debug/overtone-deploy.exe
       - run: cargo doc --locked --no-deps
       - run: cargo bench --locked --bench plan --no-run
+      - if: runner.os == 'Linux'
+        run: bash tools/package_linux.sh
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backline-linux-x86_64
+          path: |
+            target/dist/*.tar.gz
+            target/dist/*.sha256
+          if-no-files-found: error

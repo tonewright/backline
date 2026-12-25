@@ -15,10 +15,13 @@ struct Readme;
 struct Integration;
 
 mod access;
+mod activation;
 mod addons;
+mod bundle;
 mod cache;
 mod catalog;
 mod files;
+mod graphics;
 mod handoff;
 mod plan;
 mod profile;
@@ -27,6 +30,9 @@ mod route;
 mod store;
 mod transaction;
 
+pub use activation::Activation;
+pub use bundle::{Collection, Runtime};
+pub use graphics::{Conflict, GraphicsApi, GraphicsTool, LaunchProfile, Resource};
 pub use addons::{Addon, Proxy, Relocation, Tool};
 pub use access::ReadGuard;
 pub use cache::Eviction;

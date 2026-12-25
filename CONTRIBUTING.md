@@ -14,6 +14,7 @@ cargo run --locked --example launcher
 cargo run --locked --example play
 cargo build --locked
 python examples/external.py target/debug/overtone-deploy.exe
+python examples/managed.py target/debug/overtone-deploy.exe
 cargo doc --locked --no-deps
 cargo bench --locked --bench plan --no-run
 ```
@@ -32,3 +33,14 @@ and run output out of source control. Explain compatibility changes and how olde
 Use a Conventional Commit subject up to 72 characters. State the reason and checks in the body and include
 `Release-note:` and `Reviewed:` trailers. Record only completed reviews. Contributions are under the
 [project license](LICENSE) and the [Developer Certificate of Origin](https://developercertificate.org).
+
+## Linux CLI archive
+
+Run `bash tools/package_linux.sh` on Linux x86_64 in a Git checkout. It builds the committed revision
+with the lockfile, includes the matching source and notices, checks the SHA-256 file and exercises
+the unpacked CLI with the managed launcher. CI builds on Ubuntu 24.04 and retains the archive as a
+workflow artifact. No runtime payloads or game files are included. The binary uses the build host's
+system ABI. Build from source for older distributions.
+
+From `target/dist`, run `sha256sum --check backline-linux-x86_64.sha256` before extracting the
+archive. A checksum can detect transfer errors. Verify the origin separately.

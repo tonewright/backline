@@ -114,6 +114,8 @@ pub enum Placement {
     /// Manage selected slots in the client's directory.
     #[default]
     GameLocal,
+    /// Keep a private, versioned runtime for an activation-aware launcher.
+    ManagedExternal,
     /// Forbid all game writes. Reserved until a runtime proves compatibility.
     PrefixOnly,
 }
@@ -228,13 +230,10 @@ impl Target {
                     return Err(Error::Setup("store must be outside the prefix"));
                 }
                 let identity = files::directory(prefix.root())?.dir_metadata()?;
-                let guest = |path: &Path| -> Result<String> {
-                    let mapped = prefix.guest(path)?;
-                    if prefix.host(&mapped)? != path {
-                        return Err(Error::Setup("guest drive does not round trip"));
-                    }
-                    Ok(mapped.to_string())
-                };
+                let guest = |path: &Path| mapped(&prefix, path);
+                if self.placement == Placement::ManagedExternal {
+                    guest(store)?;
+                }
                 View {
                     root: guest(&root)?,
                     starter: guest(&starter)?,
@@ -250,6 +249,23 @@ impl Target {
         };
         Ok(Opened { dir, identity, view })
     }
+}
+
+impl Environment {
+    pub(crate) fn runtime_path(&self, path: &Path) -> Result<String> {
+        match self {
+            Self::Windows => visible(path),
+            Self::Proton { prefix, .. } => mapped(&Prefix::open(files::absolute(prefix)?)?, path),
+        }
+    }
+}
+
+fn mapped(prefix: &Prefix, path: &Path) -> Result<String> {
+    let guest = prefix.guest(path)?;
+    if prefix.host(&guest)? != path {
+        return Err(Error::Setup("guest drive does not round trip"));
+    }
+    Ok(guest.to_string())
 }
 
 fn visible(path: &Path) -> Result<String> {

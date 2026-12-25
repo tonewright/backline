@@ -4,6 +4,12 @@
 
 ## 0.1.0 · Unreleased
 
+- Select, disable, repair and roll back private runtime copies. Review garbage collection across installations.
+- Check external tool API requirements, proxy slots and competing configuration writers.
+- Bind activation v1 to verified runtime files, the selected prefix and effective launch profile.
+- Exercise a standalone Python launcher with the native Windows and Linux CLI. Package the Linux CLI
+  and corresponding source in CI.
+
 - Plan, install, update, inspect, repair and remove managed game-local layouts.
 - Verify detached release metadata and artifacts and export verified local bundles.
 - Preserve original compiler content, reject occupied slots and recover interrupted transactions.
