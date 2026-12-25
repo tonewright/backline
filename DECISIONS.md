@@ -1,18 +1,16 @@
-# Decision index
+# Backline documentation
 
-**Status:** built, 2026-12-25. Read the relevant subject before changing behavior.
+**Status:** built, 2026-12-25. Guides, project decisions and release records.
 
-| Subject | Document |
+| Task | Guide |
 | --- | --- |
-| Public scope and first run | [Backline](README.md) |
-| Read guards, profile edits, bound Prelude sessions and external owners | [Integration](docs/INTEGRATION.md) |
-| Managed external runtimes, tool conflicts and launcher contract | [External activation](docs/ACTIVATION.md) |
-| Request schema, operations and lost replies | [Protocol](docs/PROTOCOL.md) |
-| Migration, receipt ownership, eviction and recovery | [Placement](docs/PLACEMENT.md) |
-| Launch parity, migration blockers and division of responsibilities | [Compatibility](docs/COMPATIBILITY.md) |
-| Platform checks and performance | [Validation](docs/VALIDATION.md) |
-| Trust model and reporting | [Security](SECURITY.md) |
-| Provenance and Prelude revision | [Notices](NOTICES.md) |
-| Review and commands | [Contributing](CONTRIBUTING.md) |
-| Agent entry point and rules | [Agents](AGENTS.md) and [guide](CLAUDE.md) |
-| Release history | [Changelog](CHANGELOG.md) |
+| Try a local example | [Quickstart](README.md) |
+| Register a game, install a release and start it | [Launcher integration](docs/INTEGRATION.md) |
+| Use a runtime outside the game | [External activation](docs/ACTIVATION.md) |
+| Look up a JSON request or error | [CLI reference](docs/PROTOCOL.md) |
+| Migrate files or recover a failed launch | [Placement and recovery](docs/PLACEMENT.md) |
+| Switch an existing installer to Backline | [Migration checklist](docs/COMPATIBILITY.md) |
+| Check test coverage and performance | [Validation](docs/VALIDATION.md) |
+| Protect user data or report a vulnerability | [Security](SECURITY.md) |
+| Check dependencies or release history | [Notices](NOTICES.md) and [changelog](CHANGELOG.md) |
+| Contribute | [Contributing](CONTRIBUTING.md), [repository guide](CLAUDE.md) and [agent instructions](AGENTS.md) |

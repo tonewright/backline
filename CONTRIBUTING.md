@@ -1,10 +1,14 @@
 # Contributing to Backline
 
-**Status:** built, 2026-12-25. Local checks and review.
+**Status:** built, 2026-12-25. Local checks, commits and Linux packaging.
 
-Use Rust 1.95.0, a native linker and Python 3.10 or later. Work in a normal user account. Run from the
-repository root. On Linux use `python3` and drop the executable's `.exe` suffix. Set `RUSTDOCFLAGS` to
-`-D warnings`.
+Use Rust 1.95.0, a native linker and Python 3.10+ as a normal user.
+Set `RUSTDOCFLAGS` to `-D warnings`. On Linux, use `python3`, omit `.exe` and choose a local
+`TMPDIR` that supports executable files, symlinks and colons in filenames.
+
+## Run the checks
+
+Use a clean checkout. Run examples sequentially because they share a test client name.
 
 ```sh
 python tools/checks.py
@@ -19,28 +23,27 @@ cargo doc --locked --no-deps
 cargo bench --locked --bench plan --no-run
 ```
 
-Run the examples sequentially. They share a disposable client name. On Linux, set `TMPDIR` to
-an executable local filesystem supporting symlinks and colon characters.
+Test file and process changes on both platforms. [Benchmark](docs/VALIDATION.md#measure-local-costs)
+performance changes before and after. Keep private data, binaries and run output out of Git.
 
-Use a clean independent checkout to verify the locked build. The source distribution is a Git archive
-including Prelude. Registry packaging is disabled while that dependency is unpublished.
+## Submit a change
 
-Keep the implementation, tests, relevant subject docs and changelog together. Include a regression for each
-defect. Exercise both supported platforms for filesystem and process changes. For changes to hot paths,
-measure [the benchmark](docs/VALIDATION.md) before and after. Keep private user data, real game binaries
-and run output out of source control. Explain compatibility changes and how older installations recover.
+Include tests, docs and a changelog entry. Add a regression test for each fix.
+Explain compatibility and recovery for older installations.
 
-Use a Conventional Commit subject up to 72 characters. State the reason and checks in the body and include
-`Release-note:` and `Reviewed:` trailers. Record only completed reviews. Contributions are under the
-[project license](LICENSE) and the [Developer Certificate of Origin](https://developercertificate.org).
+Use a Conventional Commit subject of at most 72 characters. State the reason and checks in
+the body. Include `Release-note:` and `Reviewed:` trailers. List only completed reviews.
+Contributions follow the [project license](LICENSE) and
+[Developer Certificate of Origin](https://developercertificate.org).
 
 ## Linux CLI archive
 
-Run `bash tools/package_linux.sh` on Linux x86_64 in a Git checkout. It builds the committed revision
-with the lockfile, includes the matching source and notices, checks the SHA-256 file and exercises
-the unpacked CLI with the managed launcher. CI builds on Ubuntu 24.04 and retains the archive as a
-workflow artifact. No runtime payloads or game files are included. The binary uses the build host's
-system ABI. Build from source for older distributions.
+Run `bash tools/package_linux.sh` on Linux x86_64. It builds the committed revision,
+packages matching source and notices, verifies the checksum and tests the unpacked CLI.
+The source includes Prelude. Registry packaging remains disabled while Prelude is unpublished.
 
-From `target/dist`, run `sha256sum --check backline-linux-x86_64.sha256` before extracting the
-archive. A checksum can detect transfer errors. Verify the origin separately.
+CI builds on Ubuntu 24.04 and saves the archive as a workflow artifact. Build from source
+for older system libraries. The archive excludes runtime and game files.
+
+Verify the source of the archive separately. To check for transfer errors before extraction,
+run `sha256sum --check backline-linux-x86_64.sha256` from `target/dist`.

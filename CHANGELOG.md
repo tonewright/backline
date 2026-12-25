@@ -4,28 +4,27 @@
 
 ## 0.1.0 · Unreleased
 
-- Select, disable, repair and roll back private runtime copies. Review garbage collection across installations.
-- Check external tool API requirements, proxy slots and competing configuration writers.
-- Bind activation v1 to verified runtime files, the selected prefix and effective launch profile.
-- Exercise a standalone Python launcher with the native Windows and Linux CLI. Package the Linux CLI
-  and corresponding source in CI.
+### Deployment
 
-- Plan, install, update, inspect, repair and remove managed game-local layouts.
-- Verify detached release metadata and artifacts and export verified local bundles.
-- Preserve original compiler content, reject occupied slots and recover interrupted transactions.
-- Coordinate external launches through a Rust API or one-request JSON CLI on Windows and Linux.
-- Exercise the lifecycle using inert files and independent stand-in clients.
-- Reject unowned activation modules, loose ReShade files and replaced mod libraries before deployment.
-- Check artifact lengths on cache hits and report a missing original separately from an interrupted operation.
-- Expose the guest root, starter and required launch options. Allow direct commit of a reviewed plan and
-  reuse the session snapshot across status displays.
-- Use Prelude's faster Windows process collector with Tool Help fallback.
-- Hold cooperative reader locks and share one receipt across multiple existing Proton prefixes.
-- Preview runtime paths, build identifiers and tagged console edits. Check effective arguments and texture tiers.
-- Adopt exact signed proxies, restore a kept or newly patched compiler and manage approved loose WuWa tools.
-- List missing imports, cancel between files, evict unpinned release objects and delegate placement explicitly.
-- Publish the v1 request schema and expose the last committed deployment revision.
-- Exercise signed releases and forced process loss on disposable installations.
-- Use Prelude's shared handoff observer for local and external launches. Bind a request to the selected
-  installation and prefix. Accept direct Windows client exit evidence even between process polls.
-- Exercise the entire Play flow with a disposable client in the Rust example.
+- Verify signed releases, list missing artifacts and reuse verified imports. Cancel between files.
+- Preview, install, repair and remove game-local files. Preserve original compilers, reject
+  conflicting files and recover interrupted writes.
+- Migrate matching signed modules, patched compilers and approved WuWa add-ons.
+- Manage external runtime versions, including rollback, disable and cleanup across installations.
+  Export verified bundles or delegate placement to another provider.
+- Review profile paths, build IDs and tagged console edits. Share one receipt across Proton prefixes.
+
+### Launchers
+
+- Coordinate readers and launches through the Rust API and [JSON CLI](docs/PROTOCOL.md).
+  Report the last committed revision for lost replies.
+- Check arguments, texture tiers, graphics tool conflicts and competing settings writers.
+- Bind [activation v1](docs/ACTIVATION.md) to verified files, the selected prefix and launch profile.
+- Use Prelude's shared observer, direct Windows client handles and faster Windows process collector
+  with Tool Help fallback.
+
+### Examples and packaging
+
+- Exercise deployment and launch tracking with disposable Rust and Python clients.
+  Test signed releases and forced interruptions separately.
+- Package the Linux CLI with corresponding source and notices in CI.

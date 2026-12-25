@@ -1,16 +1,17 @@
 # Working on Backline
 
-**Status:** built, 2026-12-25. Guide for changes to this repository.
+**Status:** built, 2026-12-25. Repository guide for contributors and agents.
 
-Read [the index](DECISIONS.md), [trust boundary](SECURITY.md) and [contribution guide](CONTRIBUTING.md).
-Keep one responsible implementation per subject and hand-format files. Stay under 501 lines per Rust file.
-Document public behavior briefly. Keep unsafe code forbidden in first-party Rust and preserve the vendor pin.
+Read the [index](DECISIONS.md), [security guide](SECURITY.md) and [contribution guide](CONTRIBUTING.md).
 
-- Backline owns deployment, receipts and handoff coordination. Prelude owns paths, observation and launch.
-  The product owns selection, preferences, downloads and user consent. Keep vendors and game binaries optional.
-- Bind every change to a fresh validated selection and revision. Preserve originals, call out uncertainty
-  and refuse unsafe changes. No privilege prompts, network requests or game launches in the library.
-- Use disposable fixtures. Update the [decision index](DECISIONS.md) and evidence with behavior changes.
-  Report synthetic and live verification separately. Never test against a user's installation by default.
-- Review substantial changes independently for code, architecture and performance. Publish or push only
-  with the owner's explicit approval.
+- Backline manages deployment, receipts and launch coordination. Prelude handles paths,
+  process observation and startup. The product owns selection, preferences, downloads and consent.
+  Keep vendor integrations and game binaries optional.
+- Keep one implementation per task. Hand-format Rust files and limit each to 500 lines.
+  Document public behavior briefly. Forbid unsafe first-party Rust and preserve the Prelude pin.
+- Recheck the selection and revision before changes. Preserve originals. Explain uncertainty and
+  refuse unsafe changes. The library must never elevate, use the network or launch games.
+- Use disposable fixtures. Never default to a user's installation. Update the index and test
+  evidence when behavior changes. Separate simulated tests from live results.
+- Review substantial changes independently for code, architecture and performance.
+  Get owner approval before pushing or publishing.
