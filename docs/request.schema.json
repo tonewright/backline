@@ -15,7 +15,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "collection" },
-            "game": { "enum": ["example", "wuwa", "zzz"] }
+            "game": { "$ref": "#/$defs/game" }
           },
           "required": [ "op", "game" ],
           "additionalProperties": false
@@ -24,8 +24,8 @@
           "type": "object",
           "properties": {
             "op": { "const": "collect" },
-            "game": { "enum": ["example", "wuwa", "zzz"] },
-            "revision": { "pattern": "^[a-f0-9]{64 }$", "type": "string"}
+            "game": { "$ref": "#/$defs/game" },
+            "revision": { "$ref": "#/$defs/revision" }
           },
           "required": [ "op", "game", "revision" ],
           "additionalProperties": false
@@ -34,7 +34,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "conflicts" },
-            "game": { "enum": ["example", "wuwa", "zzz"] },
+            "game": { "$ref": "#/$defs/game" },
             "profile": { "$ref": "#/$defs/profile" }
           },
           "required": [ "op", "game", "profile" ],
@@ -44,7 +44,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "prepare_activation" },
-            "target": { "pattern": "^[a-f0-9]{112 }$", "type": "string"},
+            "target": { "$ref": "#/$defs/target" },
             "release": { "type": "string" },
             "profile": { "$ref": "#/$defs/profile" }
           },
@@ -55,7 +55,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "begin_activation" },
-            "target": { "pattern": "^[a-f0-9]{112 }$", "type": "string"},
+            "target": { "$ref": "#/$defs/target" },
             "token": { "type": "string" },
             "profile": { "$ref": "#/$defs/profile" }
           },
@@ -83,10 +83,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "attach" },
-            "target": {
-              "pattern": "^[a-f0-9]{112}$",
-              "type": "string"
-            },
+            "target": { "$ref": "#/$defs/target" },
             "selection": { "$ref": "#/$defs/selection" }
           },
           "required": [ "op", "target", "selection" ],
@@ -96,10 +93,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "unregister" },
-            "target": {
-              "pattern": "^[a-f0-9]{112}$",
-              "type": "string"
-            }
+            "target": { "$ref": "#/$defs/target" }
           },
           "required": [ "op", "target" ],
           "additionalProperties": false
@@ -108,10 +102,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "status" },
-            "target": {
-              "pattern": "^[a-f0-9]{112}$",
-              "type": "string"
-            }
+            "target": { "$ref": "#/$defs/target" }
           },
           "required": [ "op", "target" ],
           "additionalProperties": false
@@ -120,10 +111,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "inspect" },
-            "target": {
-              "pattern": "^[a-f0-9]{112}$",
-              "type": "string"
-            }
+            "target": { "$ref": "#/$defs/target" }
           },
           "required": [ "op", "target" ],
           "additionalProperties": false
@@ -132,9 +120,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "resolve" },
-            "game": {
-              "enum": [ "example", "wuwa", "zzz" ]
-            },
+            "game": { "$ref": "#/$defs/game" },
             "release": { "type": "string" },
             "directory": { "type": "string" }
           },
@@ -145,9 +131,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "missing" },
-            "game": {
-              "enum": [ "example", "wuwa", "zzz" ]
-            },
+            "game": { "$ref": "#/$defs/game" },
             "release": { "type": "string" }
           },
           "required": [ "op", "game", "release" ],
@@ -157,9 +141,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "stage" },
-            "game": {
-              "enum": [ "example", "wuwa", "zzz" ]
-            },
+            "game": { "$ref": "#/$defs/game" },
             "release": { "type": "string" },
             "directory": { "type": "string" }
           },
@@ -170,9 +152,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "eviction" },
-            "game": {
-              "enum": [ "example", "wuwa", "zzz" ]
-            },
+            "game": { "$ref": "#/$defs/game" },
             "release": { "type": "string" }
           },
           "required": [ "op", "game", "release" ],
@@ -182,14 +162,9 @@
           "type": "object",
           "properties": {
             "op": { "const": "evict" },
-            "game": {
-              "enum": [ "example", "wuwa", "zzz" ]
-            },
+            "game": { "$ref": "#/$defs/game" },
             "release": { "type": "string" },
-            "revision": {
-              "pattern": "^[a-f0-9]{64}$",
-              "type": "string"
-            }
+            "revision": { "$ref": "#/$defs/revision" }
           },
           "required": [ "op", "game", "release", "revision" ],
           "additionalProperties": false
@@ -198,9 +173,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "export" },
-            "game": {
-              "enum": [ "example", "wuwa", "zzz" ]
-            },
+            "game": { "$ref": "#/$defs/game" },
             "release": { "type": "string" }
           },
           "required": [ "op", "game", "release" ],
@@ -210,10 +183,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "settings" },
-            "target": {
-              "pattern": "^[a-f0-9]{112}$",
-              "type": "string"
-            },
+            "target": { "$ref": "#/$defs/target" },
             "edit": { "$ref": "#/$defs/edit" }
           },
           "required": [ "op", "target", "edit" ],
@@ -223,15 +193,9 @@
           "type": "object",
           "properties": {
             "op": { "const": "configure" },
-            "target": {
-              "pattern": "^[a-f0-9]{112}$",
-              "type": "string"
-            },
+            "target": { "$ref": "#/$defs/target" },
             "edit": { "$ref": "#/$defs/edit" },
-            "revision": {
-              "pattern": "^[a-f0-9]{64}$",
-              "type": "string"
-            }
+            "revision": { "$ref": "#/$defs/revision" }
           },
           "required": [ "op", "target", "edit", "revision" ],
           "additionalProperties": false
@@ -240,10 +204,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "plan" },
-            "target": {
-              "pattern": "^[a-f0-9]{112}$",
-              "type": "string"
-            },
+            "target": { "$ref": "#/$defs/target" },
             "intent": { "$ref": "#/$defs/intent" }
           },
           "required": [ "op", "target", "intent" ],
@@ -253,15 +214,9 @@
           "type": "object",
           "properties": {
             "op": { "const": "apply" },
-            "target": {
-              "pattern": "^[a-f0-9]{112}$",
-              "type": "string"
-            },
+            "target": { "$ref": "#/$defs/target" },
             "intent": { "$ref": "#/$defs/intent" },
-            "revision": {
-              "pattern": "^[a-f0-9]{64}$",
-              "type": "string"
-            }
+            "revision": { "$ref": "#/$defs/revision" }
           },
           "required": [ "op", "target", "intent", "revision" ],
           "additionalProperties": false
@@ -270,10 +225,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "recover" },
-            "target": {
-              "pattern": "^[a-f0-9]{112}$",
-              "type": "string"
-            }
+            "target": { "$ref": "#/$defs/target" }
           },
           "required": [ "op", "target" ],
           "additionalProperties": false
@@ -282,10 +234,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "preflight" },
-            "target": {
-              "pattern": "^[a-f0-9]{112}$",
-              "type": "string"
-            },
+            "target": { "$ref": "#/$defs/target" },
             "arguments": {
               "type": "array",
               "items": { "type": "string" }
@@ -298,15 +247,9 @@
           "type": "object",
           "properties": {
             "op": { "const": "prepare_start" },
-            "target": {
-              "pattern": "^[a-f0-9]{112}$",
-              "type": "string"
-            },
+            "target": { "$ref": "#/$defs/target" },
             "release": { "type": "string" },
-            "revision": {
-              "pattern": "^[a-f0-9]{64}$",
-              "type": "string"
-            }
+            "revision": { "$ref": "#/$defs/revision" }
           },
           "required": [ "op", "target", "release", "revision" ],
           "additionalProperties": false
@@ -315,10 +258,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "prepare_current" },
-            "target": {
-              "pattern": "^[a-f0-9]{112}$",
-              "type": "string"
-            },
+            "target": { "$ref": "#/$defs/target" },
             "release": { "type": "string" }
           },
           "required": [ "op", "target", "release" ],
@@ -328,10 +268,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "begin_dispatch" },
-            "target": {
-              "pattern": "^[a-f0-9]{112}$",
-              "type": "string"
-            },
+            "target": { "$ref": "#/$defs/target" },
             "token": { "type": "string" }
           },
           "required": [ "op", "target", "token" ],
@@ -341,10 +278,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "cancel" },
-            "target": {
-              "pattern": "^[a-f0-9]{112}$",
-              "type": "string"
-            },
+            "target": { "$ref": "#/$defs/target" },
             "token": { "type": "string" }
           },
           "required": [ "op", "target", "token" ],
@@ -354,14 +288,8 @@
           "type": "object",
           "properties": {
             "op": { "const": "reconcile_cancelled" },
-            "target": {
-              "pattern": "^[a-f0-9]{112}$",
-              "type": "string"
-            },
-            "hold_revision": {
-              "pattern": "^[a-f0-9]{64}$",
-              "type": "string"
-            },
+            "target": { "$ref": "#/$defs/target" },
+            "hold_revision": { "$ref": "#/$defs/revision" },
             "owner_stopped": { "type": "boolean" }
           },
           "required": [ "op", "target", "hold_revision", "owner_stopped" ],
@@ -371,10 +299,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "observe" },
-            "target": {
-              "pattern": "^[a-f0-9]{112}$",
-              "type": "string"
-            },
+            "target": { "$ref": "#/$defs/target" },
             "session": { "type": "string" }
           },
           "required": [ "op", "target", "session" ],
@@ -386,12 +311,13 @@
   "required": [ "v", "id", "request" ],
   "additionalProperties": false,
   "$defs": {
+    "game": { "enum": [ "example", "wuwa", "zzz" ] },
+    "target": { "type": "string", "pattern": "^[a-f0-9]{112}$" },
+    "revision": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
     "selection": {
       "type": "object",
       "properties": {
-        "game": {
-          "enum": [ "example", "wuwa", "zzz" ]
-        },
+        "game": { "$ref": "#/$defs/game" },
         "root": { "type": "string" },
         "library": { "type": "string" },
         "placement": {

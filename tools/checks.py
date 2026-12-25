@@ -40,6 +40,19 @@ for folder in ("src", "tests", "examples", "benches"):
         if folder == "src":
             check(path, not re.search(r"\bunsafe\s*\{|allow\(unsafe_code\)", text), "unexpected unsafe code")
 
+schema_path = ROOT / "docs/request.schema.json"
+schema = json.loads(schema_path.read_text(encoding="utf-8"))
+for field, size in (("target", 112), ("revision", 64)):
+    pattern = re.compile(schema["$defs"][field]["pattern"])
+    check(schema_path, pattern.fullmatch("a1" * (size // 2)), f"refuses valid {field}")
+    for invalid in ("0" * (size - 1), "0" * (size + 1), "g" * size):
+        check(schema_path, not pattern.fullmatch(invalid), f"accepts invalid {field}")
+for variant in schema["properties"]["request"]["oneOf"]:
+    for field, spec in variant["properties"].items():
+        if field in {"game", "target", "revision", "hold_revision"}:
+            key = "revision" if field == "hold_revision" else field
+            check(schema_path, spec == {"$ref": f"#/$defs/{key}"}, f"use the shared {key} definition")
+
 index = (ROOT / "DECISIONS.md").read_text(encoding="utf-8")
 for doc in [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md")]:
     text = doc.read_text(encoding="utf-8")
