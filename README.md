@@ -8,9 +8,8 @@ Windows and Linux. On Linux, Backline runs natively while the game runs through 
 Your launcher downloads the selected release, asks for approval and starts the game.
 Runtime DLLs ship separately.
 
-**Unreleased.** Tests use disposable installations. Overtone and Timbre do not yet share
-Backline's locks. Use one installer per game directory and read the
-[migration checklist](docs/COMPATIBILITY.md) before switching a real installation.
+**Use one installer per game directory.** Overtone and Timbre do not yet share Backline's
+locks. Read the [migration checklist](docs/COMPATIBILITY.md) before switching installers.
 
 ## Try it without a game
 
