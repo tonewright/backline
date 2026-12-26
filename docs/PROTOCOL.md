@@ -55,6 +55,21 @@ See [external activation](ACTIVATION.md) for `managed_external`. Backline refuse
 selected profile. Missing identities in old registrations require [migration](COMPATIBILITY.md).
 `status.requirements` lists supported graphics options, incompatible flags and recognized tiers.
 
+## Ownership and recovery
+
+Check `capabilities` for `custody: [1]`, `retirement: [1]` and `pending_deployment: true`.
+Read the [review rules](CUSTODY.md) before applying a revision.
+
+| Operation | Fields | Result |
+| --- | --- | --- |
+| `retirement` | `target` | Old and observed identities, bindings, backups, activity, recovery, eligibility and revision |
+| `retire` | `target`, `revision` | Quarantines the old registration and retains all bindings |
+| `reactivate` | `target`, `revision` | Reopens the original identity after a separate review |
+| `review_registration` | `selection` | `directory_identity`, `prior_bindings`, `revision` |
+| `register_reviewed` | `selection`, `revision` | New `target` ID |
+| `pending_deployment` | `target` | `pending` is null or contains `directory_identity`, `target` and `revision`. Older journals lack the last two values. |
+| `recover_revision` | `target`, `revision` | Undoes only that pending approval |
+
 ## Acquire and clean up files
 
 | Operation | Fields | Result |
@@ -110,8 +125,8 @@ For a ready [explicit WuWa plan](ONE-WAY-IN.md), compare `preview.local.before` 
 `preview.local.after`. Each gives `release`, `layout`, `files` (basename to SHA-256),
 `borrowed` and `original_compiler`. Check `preview.layout` for the resulting selection.
 
-For [migration](PLACEMENT.md#migrate-an-existing-copy), each `addons` entry supplies `tool`
-(`reshade` or `optiscaler`), `proxy` (`dxgi` or `d3d12`) and the inspected lowercase `sha256`.
+For a new WuWa [handoff](CUSTODY.md), send `addons: []`. Only existing tool receipts
+support `set_addon`.
 Check `preview.original_compiler` for the digest Backline would restore.
 
 Steps include `name`, optional `reason` and `action`. Actions are `select`, `keep`, `borrow`,
@@ -152,6 +167,15 @@ input. Malformed requests may lack a response ID. Branch on `code`, never on `me
 | `release_rejected` | Check signature, expiry, version, compatibility and staged files. |
 | `cancelled` | Inspect the committed state. |
 | `missing_original` | Keep the receipt and recover the original from a trusted backup. |
+| `handoff_required` | Request a reviewed Overtone release. |
+| `handoff_unfinished` | Complete Overtone recovery before planning. |
+| `ownership_unknown` | Preserve both stores. Check the custody record, access and identity. |
+| `owned_elsewhere` | Overtone took the directory back. |
+| `files_changed` | Check the released inventory and compiler backup. |
+| `shared_store_required` | Resolve the shared per-user store before retrying. |
+| `replacement_review_required` | Review the obsolete registration and its replacement separately. |
+| `quarantined` | Inspect retirement. Reactivation needs the original directory. |
+| `registration_uncertain` | Check disk state and look up the registration under a guard before retrying. |
 | `permission_refused`, `io` | Check access and disk state. Never elevate the CLI. |
 | `record_invalid`, `recovery_required` | Preserve state and follow [deployment recovery](PLACEMENT.md#recover-a-deployment). |
 

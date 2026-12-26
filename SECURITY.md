@@ -25,6 +25,10 @@ alone cannot establish trust. Never adopt an unknown DLL to clear a conflict.
 All participating applications must share one store. Stop competing writers and keep readers
 out during pending or active starts. Recovery can change files too.
 
+WuWa writers must share the same [custody and receipt directories](docs/CUSTODY.md).
+Check the effective user and environment of each process. Keep the custody record, lock files
+and original backups intact even after removal.
+
 Prelude sees executable names in the caller's process namespace. Linux scans cover the current
 user. Verify visibility before enabling writes. Unknown activity blocks access, but an independent
 launcher could still start a game between checks.

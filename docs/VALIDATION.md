@@ -6,6 +6,8 @@ Tests ran on Windows x64 and Ubuntu x64 under WSL on 2026-12-26. They used no li
 
 | Test | Coverage |
 | --- | --- |
+| [Custody](../tests/fixtures/ownership.rs) | Release validation, approval drift, interruption, recovery, retained originals and replacement quarantine |
+| [Registration](../tests/fixtures/registration.rs) | Independent processes holding the v1 lock in both directions, concurrent registration and alias rejection |
 | [WuWa layouts](../tests/fixtures/one_way.rs) | Test-signed Proxy and Standalone, exact rollback, upgrades, borrowed files, cache protection, tool conflicts and stale approvals |
 | [Interrupted transactions](../tests/fixtures/interruption.rs) | Reopen after each journal mark, temporary file sync or completed file change. Interrupt undo and check retained files before commit. |
 | [Deployment](../tests/lifecycle.rs) | Install, update, repair, remove, export, stale approvals, changed files, aliases and hard links |
@@ -45,8 +47,9 @@ On Windows use `python` and append `.exe` to the executable.
 
 Both hosts passed with index sequence 68 and version `26.1224.0` for WuWa and ZZZ.
 The test covered staging, profile setup, forced interruption, repeated recovery, repair,
-compiler replacement, cancelled starts, migration and removal. WuWa also covered tagged
-settings and active or parked add-ons.
+compiler replacement, cancelled starts and removal. WuWa also checked tagged settings and
+refusal of unapproved adoption. See [Stagehand validation](CUSTODY.md) for signed migration
+and return with Overtone.
 
 For external placement, the test checked each artifact, the manifest and applicable prefix
 mapping. After disabling, removing and collecting the runtime, game files matched byte for byte.

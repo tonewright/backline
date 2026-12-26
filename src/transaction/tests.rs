@@ -30,6 +30,7 @@ fn interrupted_commit_keeps_a_foreign_edit_and_recovers_twice() {
     files::cache(&objects, &b"former"[..], &before, None).unwrap();
     let slot = record.target.root.join(Slot::Example.name());
     record.pending = Some(Journal {
+        approval: None,
         token: files::token().unwrap(),
         started: 1,
         changes: vec![Change {
@@ -39,6 +40,9 @@ fn interrupted_commit_keeps_a_foreign_edit_and_recovers_twice() {
     install.save(&record).unwrap();
     fs::write(&slot, "foreign").unwrap();
     let reopened = Deployment::open(root.path().join("state")).unwrap().target(install.id()).unwrap();
+    let legacy = reopened.pending_deployment().unwrap().unwrap();
+    assert!(legacy.target.is_none() && legacy.revision.is_none());
+    assert!(matches!(reopened.recover_revision(&"a".repeat(64)), Err(Error::Stale)));
     assert!(matches!(reopened.plan(Intent::Remove), Err(Error::RecoveryRequired)));
     assert!(reopened.recover().is_err());
     assert_eq!(fs::read(&slot).unwrap(), b"foreign");
@@ -58,6 +62,7 @@ fn unwritten_slots_are_never_undone() {
     let mut record = install.record().unwrap();
     let slot = record.target.root.join(Slot::Example.name());
     record.pending = Some(Journal {
+        approval: None,
         token: files::token().unwrap(),
         started: 0,
         changes: vec![Change {
@@ -97,6 +102,8 @@ fn multi_file_failure_restores_the_original_compiler() {
     let install = target(root.path());
     let mut record = install.record().unwrap();
     let game = record.target.root.clone();
+    let mut install = install;
+    install.game = Game::Wuwa;
     record.target.game = Game::Wuwa;
     let dir = files::directory(&game).unwrap();
     let compiler = game.join(Slot::Compiler.name());

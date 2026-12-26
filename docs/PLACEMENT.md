@@ -32,6 +32,10 @@ All policies use the same pinned compiler.
 
 ## Migrate an existing copy
 
+**WuWa requires a [reviewed release](CUSTODY.md).** Adopt only the complete signed Proxy
+with an empty add-on list. For a different build, have Overtone restore the game first.
+A fresh, clean installation needs no transfer.
+
 Inspect the idle installation and resolve the exact signed release. Review `migrate` before
 upgrading. It can adopt matching activation modules and preserve a different game compiler.
 
@@ -41,21 +45,16 @@ plan and saves a separate copy before adoption. The old backup stays in place.
 After a patch, `replace_restoration_baseline` means removal will restore the newly observed
 compiler. Decline if you expected a different original.
 
-**WuWa add-ons.** Confirm the tool with the owner. Supply its original proxy slot, tool name
-and inspected SHA-256. Marker checks can reject mismatches but cannot authenticate code.
+**Previously recorded WuWa add-ons.** Existing receipts can track these destinations.
 
 | Tool | Supported destination |
 | --- | --- |
 | ReShade | `dxgi.reshade.dll` or `d3d12.reshade.dll` |
 | OptiScaler | An unused `winmm.dll` |
 
-Migration also recognizes these files at their destination or with a `.disabled` suffix beside
-an exact signed proxy. `set_addon` toggles a recorded tool. Removal restores enabled tools to
-their original names and leaves disabled tools parked. Settings and shaders stay in place.
-
-Changed files, duplicate copies, occupied destinations, unapproved ReShade proxies,
-`d3d11.dll` and active `overtone-chain` layouts block migration. Inactive `off` and `kept`
-folders stay intact. Use the original installer to remove unsupported chains.
+Use `set_addon` to toggle a recorded tool. Removal restores enabled tools to their original
+names and leaves disabled tools parked. Settings and shaders stay in place. Resolve foreign
+proxies and active chains with the original installer before a handoff.
 
 ## What survives a restart
 
@@ -76,8 +75,8 @@ applications must use the same directory.
 still in use stay protected. A pending journal blocks eviction. The caller removes
 its own exports. Use [collection](ACTIVATION.md#switch-versions-or-remove-files) for managed runtimes.
 
-Re-registering a directory after detaching it invalidates old approvals. Backline locks the
-registry, destination, game and prefix as needed. Competing operations return `busy`.
+Re-registering after detaching invalidates old approvals. See the [WuWa lock order](CUSTODY.md)
+and replacement review. Competing operations return `busy`.
 Never wait for UI input or downloads while holding a lock.
 
 ## Recover a deployment
@@ -87,11 +86,12 @@ the receipt and clears the journal together. On error, Backline tries to undo at
 in reverse order.
 
 1. Close the game and stop pending launches. Check `status.recovery_required`.
-2. If set, call `recover` with the same registration. Backline checks the physical destination
-   and recorded bytes. Recovery and removal can work without the mod library, profile or client.
+2. Compare [pending approval](CUSTODY.md#recover-an-interrupted-claim) with your checkpoint.
+   Use `recover_revision` for a match. For older journals, review `recover` separately.
+   Recovery and removal can work without the mod library, profile or client.
 3. If a file matches neither expected state, stop. Preserve the files and state directory.
    Never delete the journal or reinstall over a conflict.
-4. Inspect the result. Repeating successful recovery is safe. Request fresh approval for changes.
+4. Inspect the result. A completed undo clears the pending revision. Review the next change.
 
 `missing_original` means the backup is missing or damaged. Keep the receipt and installation
 intact until you recover the original from a trusted source.

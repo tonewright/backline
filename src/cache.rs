@@ -30,15 +30,22 @@ impl Deployment {
     }
 
     pub(crate) fn receipts(&self, mut visit: impl FnMut(crate::plan::Receipt)) -> Result<()> {
+        self.records(|_, record| {
+            if record.pending.is_some() {
+                return Err(Error::RecoveryRequired);
+            }
+            visit(record.current);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn records(&self, mut visit: impl FnMut(&str, crate::store::Record) -> Result<()>) -> Result<()> {
         for entry in std::fs::read_dir(&self.base)? {
             let name = entry?.file_name();
             let Some(name) = name.to_str() else { continue };
             let Some(key) = name.strip_suffix(".json").filter(|s| files::valid(s, 64)) else { continue };
             let record = crate::store::Record::load(self, key)?.ok_or(Error::Record)?;
-            if record.pending.is_some() {
-                return Err(Error::RecoveryRequired);
-            }
-            visit(record.current);
+            visit(key, record)?;
         }
         Ok(())
     }

@@ -87,33 +87,7 @@ original compiler returns if displaced. Detach other bindings before last-user r
 
 ## Stagehand handoff
 
-The integration baseline is Stagehand `7496752b1768f681b5028b3f0d738f0b23183acc`.
-Its delegated pilot uses Backline `5b8a93d727bba6c8a706cc4ea0f8c238a91d6183`.
-Use Backline `1a88cee3876ec0d41e91e0ffe5b3530df016f6c7` or a descendant for native
-layouts. Test with a local path dependency until the revision is available upstream.
-Prelude stays at `40008b6cf6c9e574d4b08a05b7db732ca1b9638c` via Backline.
-
-1. Keep Kuro discovery and the physical lookup guard. Reopen the chosen binding.
-   Compare `read_guard()?.registration()?` with the reviewed WuWa root, directory
-   identity, prefix, guest paths and library. Keep the pilot’s single-binding rule.
-   Drop guards before acquiring artifacts or writing.
-2. Check `status` for pending recovery and `external_owner`. For a delegated fixture,
-   the current owner must restore its baseline and stop writing before a separately
-   approved `Reclaim`. For a fresh fixture, register directly and use `Install`.
-   A live transfer from Overtone still needs an agreed handback and exclusion of
-   every other writer. Do not copy its receipt or assume its files are Backline’s.
-3. For Backline-owned targets, replace the delegated `wuwa::Transaction` path with
-   the preview above. Check the version and binding list again in the returned plan.
-   Stagehand owns review and consent. Backline owns the catalog checks, inventory,
-   writes, backups, journal and recovery. Never dispatch both owners.
-4. Save the approved revision and expected image before applying. Reconcile
-   `status.last_revision`, generation, layout and `inspect()` against that image.
-   On drift or uncertain activity, stop and refresh the review.
-5. Exercise the cycle on disposable roots first. The inert signer is private to
-   Backline unit tests. A separate consumer needs an eligible signed package for a
-   successful deployment. Keep the delegated fixture as separate coverage.
-6. For a launcher-owned start, keep the WuWa preflight and use `prepare_current`
-   after deployment. `prepare_start` accepts only an `Ensure` approval. An independent
-   Kuro start uses existing process observation. Seeing the client cannot prove which
-   runtime loaded. The user’s manual Kuro check still needs to confirm initialization,
-   rendering, HDR and gameplay before any default change.
+Follow [WuWa ownership](CUSTODY.md) for release, claim, recovery and return.
+After deployment, keep the WuWa preflight and use `prepare_current` for a launcher-owned start.
+`prepare_start` accepts only an `Ensure` approval. Process observation alone cannot identify
+the loaded runtime. Verify initialization, rendering, HDR and gameplay separately through Kuro.

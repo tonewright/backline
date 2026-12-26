@@ -23,6 +23,9 @@ fn handshake_requires_no_installation() {
     assert_eq!(reply["result"]["activation"], serde_json::json!([1]));
     assert_eq!(reply["result"]["presentation"], serde_json::json!([1]));
     assert_eq!(reply["result"]["lookup"], true);
+    assert_eq!(reply["result"]["custody"], serde_json::json!([1]));
+    assert_eq!(reply["result"]["retirement"], serde_json::json!([1]));
+    assert_eq!(reply["result"]["pending_deployment"], true);
 }
 
 #[test]

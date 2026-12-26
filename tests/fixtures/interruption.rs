@@ -30,7 +30,7 @@ fn interrupt(f: &Fixture, intent: Intent) {
             STOP.set(Some((index, boundary)));
             assert!(catch_unwind(|| plan.apply(&f.install)).is_err());
             assert_eq!(STOP.get(), None);
-            let store = Deployment::open(f.temp.path().join("state")).unwrap();
+            let store = Deployment::isolated(f.temp.path()).unwrap();
             let reopened = store.target(f.install.id()).unwrap();
             assert!(matches!(plan.apply(&reopened), Err(Error::RecoveryRequired)));
             assert!(f.status().recovery_required);

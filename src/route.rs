@@ -34,7 +34,7 @@ impl Installation {
     /// Check the caller's effective arguments, installed tier and runtime paths while idle.
     /// This does not reserve a start or prove that a launcher honors these arguments.
     pub fn preflight(&self, arguments: &[String]) -> Result<()> {
-        let (_locks, record) = self.access(false, false)?;
+        let (_locks, record) = self.access(crate::access::Mode::Review)?;
         if record.pending.is_some() {
             return Err(Error::RecoveryRequired);
         }

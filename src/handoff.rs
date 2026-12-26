@@ -127,7 +127,7 @@ impl Deployment {
 impl Installation {
     /// Commit an approved ensure and publish the start reservation under the same lock.
     pub fn prepare_start(&self, release: &str, revision: &str) -> Result<Reservation> {
-        let (_lock, mut record) = self.access(true, true)?;
+        let (_lock, mut record) = self.access(crate::access::Mode::Launch)?;
         if record.target.placement != crate::Placement::GameLocal {
             return Err(Error::Blocked);
         }
@@ -161,7 +161,7 @@ impl Installation {
     }
 
     fn current(&self, release: &str, request: Request<'_>) -> Result<Reservation> {
-        let (_lock, record) = self.access(true, true)?;
+        let (_lock, record) = self.access(crate::access::Mode::Launch)?;
         if record.current.runtime.as_ref().is_some_and(|r| !r.enabled)
             || request.profile.is_some() != (record.target.placement == crate::Placement::ManagedExternal) {
             return Err(Error::Blocked);
@@ -181,6 +181,7 @@ impl Installation {
         }
         let opened = self.opened(record, false)?;
         let (revision, activation) = request.authorization(self, record, &opened)?;
+        record.recheck_custody()?;
         let token = files::token()?;
         let hold = Hold::Prepared {
             token: token.clone(), target: self.id.clone(), revision,
@@ -232,7 +233,7 @@ impl Installation {
     }
 
     fn authorize(&self, token: &str, request: Request<'_>, tag: Option<&str>) -> Result<Dispatch> {
-        let (_lock, record) = self.access(true, true)?;
+        let (_lock, record) = self.access(crate::access::Mode::Launch)?;
         let game = record.target.game;
         let Some(Hold::Prepared { target, token: expected, revision }) = self.store.hold(game)? else {
             return Err(Error::Stale);
@@ -260,6 +261,7 @@ impl Installation {
         if active != Activity::Idle {
             return Err(Error::Held(active));
         }
+        record.recheck_custody()?;
         let session = files::token()?;
         let hold = Hold::Sent { target, session: session.clone(), seen: false, selection };
         files::save(&self.store.base, name(game), &hold)?;
@@ -268,7 +270,7 @@ impl Installation {
 
     /// Invalidate a reservation that has never been consumed.
     pub fn cancel(&self, token: &str) -> Result<()> {
-        let (_lock, record) = self.access(true, true)?;
+        let (_lock, record) = self.access(crate::access::Mode::Observe)?;
         let game = record.target.game;
         match self.store.hold(game)? {
             Some(Hold::Prepared { target, token: expected, .. }) if target == self.id && token == expected => {
@@ -281,7 +283,7 @@ impl Installation {
     /// Release a specific abandoned handoff after the operator has stopped the outstanding launcher.
     /// Never call this based on a timeout or dispatcher exit alone.
     pub fn reconcile_cancelled(&self, revision: &str) -> Result<()> {
-        let (_lock, record) = self.access(true, true)?;
+        let (_lock, record) = self.access(crate::access::Mode::Observe)?;
         let game = record.target.game;
         let hold = self.store.hold(game)?.ok_or(Error::Stale)?;
         let owner = match &hold {
@@ -313,7 +315,7 @@ impl Installation {
     }
 
     fn poll(&self, source: Source<'_>) -> Result<(Observed, Snapshot)> {
-        let (_lock, record) = self.access(true, true)?;
+        let (_lock, record) = self.access(crate::access::Mode::Observe)?;
         let game = record.target.game;
         let Some(Hold::Sent { target, session: expected, seen, selection }) = self.store.hold(game)? else {
             return Err(Error::Stale);

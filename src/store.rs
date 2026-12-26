@@ -14,6 +14,7 @@ use crate::{Activity, Error, Game, Result, Snapshot, Target, View, files};
 #[derive(Clone, Debug)]
 pub struct Deployment {
     pub(crate) base: PathBuf,
+    pub(crate) authority: Option<crate::custody::Authority>,
 }
 
 /// A registration handle. Reopened and checked before every operation.
@@ -21,6 +22,7 @@ pub struct Deployment {
 pub struct Installation {
     pub(crate) store: Deployment,
     pub(crate) id: String,
+    pub(crate) game: Game,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -37,6 +39,12 @@ pub(crate) struct Record {
     #[serde(default)]
     pub last_revision: Option<String>,
     pub pending: Option<Journal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarantine: Option<crate::retirement::Quarantine>,
+    #[serde(skip)]
+    pub custody: Option<crate::custody::Turn>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -53,6 +61,10 @@ impl Record {
         if let Some(record) = &record {
             if files::fingerprint(&record.identity)? != key
                 || !files::valid(&record.epoch, 48)
+                || record.handoff.as_ref().is_some_and(|id| !files::valid(id, 64) || record.target.game != Game::Wuwa)
+                || record.quarantine.as_ref().is_some_and(|q| !files::valid(&q.revision, 64)
+                    || q.replacement == record.identity || record.target.game != Game::Wuwa
+                    || record.pending.is_some() || record.current.external.is_some())
                 || record.others.iter().any(|b| !files::valid(&b.epoch, 48)
                     || b.target.game != record.target.game || b.target.root != record.target.root) {
                 return Err(Error::Record);
@@ -63,7 +75,7 @@ impl Record {
         Ok(record)
     }
 
-    fn select(&mut self, epoch: &str) -> Result<()> {
+    pub(crate) fn select(&mut self, epoch: &str) -> Result<()> {
         if self.epoch == epoch {
             return Ok(());
         }
@@ -108,6 +120,9 @@ pub struct Status {
     pub release: Option<String>,
     /// Last committed generation.
     pub generation: u64,
+    /// A quarantined receipt protects the old identity and cannot deploy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retired_revision: Option<String>,
     /// A transaction needs explicit reconciliation.
     pub recovery_required: bool,
     /// Activity from the supplied snapshot and durable reservations.
@@ -123,54 +138,38 @@ pub struct Status {
 impl Deployment {
     /// Use the platform's per-user Backline state directory.
     pub fn open_user() -> Result<Self> {
+        Self::open(Self::user_path()?)
+    }
+
+    pub(crate) fn user_path() -> Result<PathBuf> {
         #[cfg(windows)]
         let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
         #[cfg(not(windows))]
         let base = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state")));
-        Self::open(base.ok_or(Error::Setup("cannot locate user state"))?.join("backline"))
+        Ok(base.ok_or(Error::Setup("cannot locate user state"))?.join("backline"))
     }
 
     /// Open a trusted private state directory outside every game and prefix.
+    /// WuWa writers must use the same directory as [Self::open_user] so Overtone can see their receipts.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let base = files::state(path.as_ref())?;
         let cache = files::state(&base.join("objects"))?;
         if cache != base.join("objects") {
             return Err(Error::Record);
         }
-        Ok(Self { base })
+        Ok(Self { base, authority: crate::custody::Authority::user().ok() })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn isolated(home: &Path) -> Result<Self> {
+        let mut store = Self::open(home.join("backline"))?;
+        store.authority = Some(crate::custody::Authority::fixture(home));
+        Ok(store)
     }
 
     pub(crate) fn objects(&self) -> PathBuf {
         self.base.join("objects")
-    }
-
-    /// Bind one physical destination. Re-registering an identical selection is idempotent.
-    pub fn register(&self, target: Target) -> Result<Installation> {
-        let _lock = self.lock()?;
-        self.idle(target.game)?;
-        let opened = target.open(&self.base)?;
-        let id = files::fingerprint(&opened.identity)?;
-        let prior = Record::load(self, &id)?;
-        let epoch = match &prior {
-            Some(r) => {
-                r.others.iter().find(|b| b.target == target).map_or(&r.epoch, |b| &b.epoch).clone()
-            }
-            None => files::token()?,
-        };
-        let binding = Installation { store: self.clone(), id: format!("{id}{epoch}") };
-        if let Some(mut record) = prior {
-            record.select(&binding.id[64..])?;
-            if record.target != target || record.view != opened.view {
-                return Err(Error::Setup("destination is already bound to another selection"));
-            }
-        } else {
-            binding.save(&Record {
-                format: 1, epoch, others: Vec::new(), target, identity: opened.identity, view: opened.view,
-                current: Receipt::default(), last_revision: None, pending: None,
-            })?;
-        }
-        Ok(binding)
     }
 
     /// Look up a registered target without inspecting its installation.
@@ -178,9 +177,9 @@ impl Deployment {
         if !files::valid(id, 112) {
             return Err(Error::Setup("invalid target ID"));
         }
-        let binding = Installation { store: self.clone(), id: id.into() };
-        binding.record()?;
-        Ok(binding)
+        let mut record = Record::load(self, &id[..64])?.ok_or(Error::Setup("unknown target"))?;
+        record.select(&id[64..])?;
+        Ok(Installation { store: self.clone(), id: id.into(), game: record.target.game })
     }
 
     /// Export a fresh verified bundle for a caller who owns placement and removal.
@@ -208,6 +207,9 @@ impl Installation {
         let mut record = Record::load(&self.store, &self.id[..64])?;
         if let Some(record) = &mut record {
             record.select(&self.id[64..])?;
+            if self.game != record.target.game {
+                return Err(Error::Stale);
+            }
         }
         Ok(record)
     }
@@ -251,6 +253,7 @@ impl Installation {
             release: record.current.version,
             generation: record.current.generation,
             recovery_required: record.pending.is_some(),
+            retired_revision: record.quarantine.map(|q| q.revision),
             activity, hold_revision,
             requirements: record.target.game.requirements(),
             view: record.view,
@@ -259,8 +262,7 @@ impl Installation {
 
     /// Attach another existing Proton prefix to the same deployment and rollback history.
     pub fn attach(&self, target: Target) -> Result<Self> {
-        let _lock = self.store.lock()?;
-        let mut record = self.record()?;
+        let (_locks, mut record) = self.access(crate::access::Mode::Registry)?;
         if record.current.external.is_some() {
             return Err(Error::Blocked);
         }
@@ -279,22 +281,27 @@ impl Installation {
         }
         let epoch = files::token()?;
         let id = format!("{}{}", &self.id[..64], epoch);
+        record.recheck_custody()?;
         record.others.push(Binding { epoch, target, view: opened.view });
         self.save(&record)?;
-        Ok(Self { store: self.store.clone(), id })
+        Ok(Self { store: self.store.clone(), id, game: self.game })
     }
 
     /// Detach one profile. The last binding requires a clean installation.
     pub fn unregister(&self) -> Result<()> {
-        let _lock = self.store.lock()?;
-        let mut record = self.record()?;
+        let (_locks, mut record) = self.access(crate::access::Mode::Registry)?;
         if record.current.external.is_some() {
             return Err(Error::Blocked);
         }
-        self.store.idle(record.target.game)?;
         if record.pending.is_some() {
             return Err(Error::RecoveryRequired);
         }
+        if self.game == Game::Wuwa && record.target.placement == crate::Placement::GameLocal {
+            self.opened(&record, true)?;
+        } else {
+            self.store.idle(record.target.game)?;
+        }
+        record.recheck_custody()?;
         if let Some(next) = record.others.pop() {
             record.epoch = next.epoch;
             record.target = next.target;

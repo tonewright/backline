@@ -58,6 +58,19 @@ impl ReadGuard {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Read,
+    Review,
+    Write,
+    Registry,
+    InspectRetirement,
+    Retire,
+    Launch,
+    // Clean up existing holds even when a deployment can no longer be started.
+    Observe,
+}
+
 pub(crate) struct Locks {
     _registry: File,
     _image: File,
@@ -93,7 +106,7 @@ impl Deployment {
 impl Installation {
     /// Hold a shared lease during bounded product reads. Deny new starts and writes until drop.
     pub fn read_guard(&self) -> Result<ReadGuard> {
-        let (locks, record) = self.access(false, false)?;
+        let (locks, record) = self.access(Mode::Read)?;
         if record.pending.is_some() {
             return Err(Error::RecoveryRequired);
         }
@@ -102,17 +115,37 @@ impl Installation {
         Ok(guard)
     }
 
-    pub(crate) fn access(&self, exclusive: bool, starting: bool) -> Result<(Locks, Record)> {
-        // Registry changes and new release metadata require the exclusive side of this lock.
-        let registry = self.store.lock_file("lock", false)?;
-        let destination = self.store.destination_lock(&self.id[..64], exclusive)?;
-        let record = self.record()?;
-        // Publishing a content-addressed runtime may affect multiple destinations for one game.
+    pub(crate) fn access(&self, mode: Mode) -> Result<(Locks, Record)> {
+        let key = &self.id[..64];
+        let turn = if self.game != Game::Wuwa || matches!(mode, Mode::Read | Mode::Observe) {
+            None
+        } else {
+            Some(crate::custody::Turn::take(&self.store, key)?)
+        };
+        let exclusive = !matches!(mode, Mode::Read | Mode::Review | Mode::InspectRetirement);
+        let registry = self.store.lock_file("lock", matches!(mode, Mode::Registry | Mode::Retire))?;
+        let destination = self.store.destination_lock(key, exclusive)?;
+        let mut record = self.record()?;
+        if record.quarantine.is_some() && !matches!(mode, Mode::InspectRetirement | Mode::Retire) {
+            return Err(Error::Quarantined);
+        }
         let publishing = exclusive && record.target.placement == crate::Placement::ManagedExternal;
-        let image = self.store.image_lock(record.target.game, starting || publishing)?;
+        let starting = matches!(mode, Mode::Launch | Mode::Observe);
+        let image = self.store.image_lock(self.game, starting || publishing)?;
         let prefix = record.view.prefix_identity
             .map(|[volume, index]| self.store.lock_file(&format!("prefix-{volume}-{index}.lock"), exclusive))
             .transpose()?;
-        Ok((Locks { _registry: registry, _image: image, _destination: destination, _prefix: prefix }, record))
+        if let Some(mut turn) = turn {
+            let empty = matches!(mode, Mode::InspectRetirement | Mode::Retire) && record.pending.is_none()
+                && record.current.version.is_none() && record.current.external.is_none()
+                && record.current.slots.is_empty() && record.current.addons.is_empty();
+            turn.validate(record.identity, empty)?;
+            record.check_custody(&turn)?;
+            record.custody = Some(turn);
+        }
+        let locks = Locks {
+            _registry: registry, _image: image, _destination: destination, _prefix: prefix,
+        };
+        Ok((locks, record))
     }
 }

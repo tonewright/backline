@@ -85,6 +85,9 @@ impl DiscoveryGuard {
         if record.target.game != self.game || record.identity != identity {
             return Err(Error::Stale);
         }
+        if record.quarantine.is_some() {
+            return Err(Error::Quarantined);
+        }
         if record.pending.is_some() {
             return Err(Error::RecoveryRequired);
         }

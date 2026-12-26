@@ -14,6 +14,73 @@
         {
           "type": "object",
           "properties": {
+            "op": { "const": "review_registration" },
+            "selection": { "$ref": "#/$defs/selection" }
+          },
+          "required": [ "op", "selection" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "register_reviewed" },
+            "selection": { "$ref": "#/$defs/selection" },
+            "revision": { "$ref": "#/$defs/revision" }
+          },
+          "required": [ "op", "selection", "revision" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "retirement" },
+            "target": { "$ref": "#/$defs/target" }
+          },
+          "required": [ "op", "target" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "retire" },
+            "target": { "$ref": "#/$defs/target" },
+            "revision": { "$ref": "#/$defs/revision" }
+          },
+          "required": [ "op", "target", "revision" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "reactivate" },
+            "target": { "$ref": "#/$defs/target" },
+            "revision": { "$ref": "#/$defs/revision" }
+          },
+          "required": [ "op", "target", "revision" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "pending_deployment" },
+            "target": { "$ref": "#/$defs/target" }
+          },
+          "required": [ "op", "target" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "recover_revision" },
+            "target": { "$ref": "#/$defs/target" },
+            "revision": { "$ref": "#/$defs/revision" }
+          },
+          "required": [ "op", "target", "revision" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
             "op": { "const": "lookup" },
             "game": { "$ref": "#/$defs/game" },
             "root": { "type": "string" }

@@ -4,6 +4,10 @@
 
 ### Deployment
 
+- Coordinate WuWa registration, deployment and starts with Overtone handoff v1.
+  WuWa writers require the shared per-user store. Fresh Proxy remains the default.
+- Quarantine an obsolete WuWa registration by revision and review its replacement separately.
+- Inspect an interrupted deployment and recover only the approved target and revision.
 - Select a persistent game-local WuWa layout. Preview and migrate a complete Proxy deployment
   to Standalone, then roll back to the saved Proxy version. Proxy remains the default.
 - Verify both staged layouts before migration and read back installed files before committing.
@@ -17,7 +21,7 @@
 - Verify signed releases, list missing artifacts and reuse verified imports. Cancel between files.
 - Preview, install, repair and remove game-local files. Preserve original compilers, reject
   conflicting files and recover interrupted writes.
-- Migrate matching signed modules, patched compilers and approved WuWa add-ons.
+- Preserve original compilers and manage add-ons recorded by earlier releases.
 - Manage external runtime versions, including rollback, disable and cleanup across installations.
   Export verified bundles or delegate placement to another provider.
 - Review profile paths, build IDs and tagged console edits. Share one receipt across Proton prefixes.

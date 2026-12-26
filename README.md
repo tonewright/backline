@@ -8,8 +8,9 @@ Windows and Linux. On Linux, Backline runs natively while the game runs through 
 Your launcher downloads the selected release, asks for approval and starts the game.
 Runtime DLLs ship separately.
 
-**Use one installer per game directory.** Overtone and Timbre do not yet share Backline's
-locks. Read the [migration checklist](docs/COMPATIBILITY.md) before switching installers.
+**Use one installer per game directory.** To move an existing WuWa deployment from Overtone,
+follow the [ownership handoff](docs/CUSTODY.md). Check [compatibility](docs/COMPATIBILITY.md)
+before switching installers.
 
 ## Try it without a game
 

@@ -55,7 +55,7 @@ struct Fixture {
 }
 
 #[cfg(unix)]
-fn prefix(base: &std::path::Path, folder: &str) -> Environment {
+pub(crate) fn prefix(base: &std::path::Path, folder: &str) -> Environment {
     use std::os::unix::fs::symlink;
     let prefix = base.join(folder);
     for name in ["Local", "Roaming"] {
@@ -86,7 +86,7 @@ impl Fixture {
         let environment = prefix(base, "pfx");
         #[cfg(windows)]
         let environment = Environment::Windows;
-        let store = Deployment::open(base.join("state")).unwrap();
+        let store = Deployment::isolated(base).unwrap();
         let target = Target { game, root, library: library.clone(), environment, placement: Placement::GameLocal };
         let install = store.register(target).unwrap();
         let f = Self { temp, game, install, bin, library };
@@ -191,7 +191,7 @@ fn round_trip_restores_every_byte_and_reconciles_a_lost_response() {
     let plan = f.install.plan(MIGRATE).unwrap();
     assert_eq!(plan.layout, Some(Standalone));
     assert_eq!(plan.apply(&f.install).unwrap().changed, ["version.dll", "dxgi.dll", "d3d12.dll"]);
-    let reopened = Deployment::open(f.temp.path().join("state")).unwrap().target(f.install.id()).unwrap();
+    let reopened = Deployment::isolated(f.temp.path()).unwrap().target(f.install.id()).unwrap();
     assert!(plan.apply(&reopened).is_err());
     let status = reopened.status(&Snapshot::from_names(["idle"])).unwrap();
     assert_eq!(status.last_revision, Some(plan.revision));
@@ -483,3 +483,6 @@ fn explicit_eviction_respects_current_and_saved_layouts() {
     assert!(!runtime.exists());
     assert!(f.cached(package(STUB, "1").as_bytes()).exists());
 }
+
+#[path = "ownership.rs"]
+mod ownership;

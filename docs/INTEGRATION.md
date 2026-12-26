@@ -43,6 +43,8 @@ or changing anything. JSON callers receive snapshots only.
 ## Register an installation
 
 Use `Deployment::open_user()` in every application managing the same installation.
+WuWa requires this shared path. For an existing Overtone deployment or a replaced folder,
+follow the [ownership review](CUSTODY.md) before deploying.
 Ask the player for the game root and a separate mod library. Both must exist.
 
 ```rust
@@ -193,4 +195,5 @@ Skip delegation if your application only starts the game.
    Your application owns activation, settings, updates, conflict handling and cleanup.
    An export grants no redistribution rights.
 3. Restore the initial files, then review and apply `Intent::Reclaim { owner }` with the same ID.
+   On WuWa, owner `overtone` must also release through [handoff v1](CUSTODY.md).
    Backline checks the original files even if the prefix or library is gone.

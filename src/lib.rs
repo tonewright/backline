@@ -25,6 +25,7 @@ mod addons;
 mod bundle;
 mod cache;
 mod catalog;
+mod custody;
 mod discovery;
 mod files;
 mod graphics;
@@ -33,7 +34,9 @@ mod layout;
 mod plan;
 mod presentation;
 mod profile;
+mod registration;
 mod release;
+mod retirement;
 mod route;
 mod store;
 mod transaction;
@@ -55,14 +58,43 @@ pub use presentation::PresentationIdentity;
 pub use prelude_launch as prelude;
 pub use prelude_launch::Snapshot;
 pub use profile::{Edit, SettingsPlan};
+pub use registration::RegistrationPlan;
+pub use retirement::{DirectoryState, Retirement};
 pub use release::{Artifact, Release};
 pub use store::{Deployment, Installation, Status};
-pub use transaction::{Inspection, Occupant, Report};
+pub use transaction::{Inspection, Occupant, PendingDeployment, Report};
 
 /// A failed check prevents authorization. Inspect state after interrupted writes.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
+    /// Storage failed during registration. Inspect the physical key before retrying.
+    #[error("registration could not be confirmed, check the physical binding")]
+    RegistrationUncertain,
+    /// The physical folder was replaced. Review the obsolete registration separately.
+    #[error("review retirement of the previous registration before registering this replacement")]
+    Replacement,
+    /// An obsolete registration still protects this identity and its backups.
+    #[error("this directory identity is quarantined")]
+    Quarantined,
+    /// WuWa writers must be visible to Overtone through the shared user store.
+    #[error("use Deployment::open_user() to coordinate WuWa ownership")]
+    SharedStoreRequired,
+    /// The previous owner must first complete a reviewed release.
+    #[error("request an Overtone release for this installation")]
+    HandoffRequired,
+    /// Overtone needs to recover an interrupted release or return.
+    #[error("finish or recover Overtone's handoff first")]
+    HandoffUnfinished,
+    /// The custody record could not safely identify an eligible handoff.
+    #[error("verify the Overtone custody record and shared user store")]
+    OwnershipUnknown,
+    /// The registered folder belongs to a different owner.
+    #[error("the installation belongs to another owner")]
+    OwnedElsewhere,
+    /// The released inventory no longer matches disk.
+    #[error("the released files differ from Overtone's inventory")]
+    InventoryChanged,
     /// The caller stopped at a verified file boundary.
     #[error("operation cancelled")]
     Cancelled,
@@ -108,6 +140,15 @@ impl Error {
     /// Stable machine-readable category. Human text can change.
     pub fn code(&self) -> &'static str {
         match self {
+            Self::RegistrationUncertain => "registration_uncertain",
+            Self::Replacement => "replacement_review_required",
+            Self::Quarantined => "quarantined",
+            Self::SharedStoreRequired => "shared_store_required",
+            Self::HandoffRequired => "handoff_required",
+            Self::HandoffUnfinished => "handoff_unfinished",
+            Self::OwnershipUnknown => "ownership_unknown",
+            Self::OwnedElsewhere => "owned_elsewhere",
+            Self::InventoryChanged => "files_changed",
             Self::Cancelled => "cancelled",
             Self::Busy => "busy",
             Self::Held(Activity::Unknown) => "activity_unknown",

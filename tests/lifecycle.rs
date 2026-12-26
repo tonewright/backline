@@ -250,7 +250,17 @@ fn oversized_occupant_is_refused_before_hashing() {
 #[test]
 fn a_mapped_client_alone_cannot_authorize_the_default_wrapper() {
     use std::os::unix::fs::symlink;
-    let f = fixture();
+    if std::env::var_os("BACKLINE_TEST_PREFIX").is_none() {
+        let home = tempfile::tempdir().unwrap();
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "a_mapped_client_alone_cannot_authorize_the_default_wrapper"])
+            .env("BACKLINE_TEST_PREFIX", "1").env("XDG_STATE_HOME", home.path()).env("XDG_DATA_HOME", home.path())
+            .status().unwrap();
+        assert!(result.success());
+        return;
+    }
+    let mut f = fixture();
+    f.store = Deployment::open_user().unwrap();
     let root = f._scratch.path();
     let prefix = root.join("pfx");
     let game = root.join("title");

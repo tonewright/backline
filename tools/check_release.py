@@ -19,7 +19,8 @@ def check(base, exe, source, version):
     roaming = home / "Roaming"
     roaming.mkdir(parents=True)
     env = dict(os.environ, LOCALAPPDATA=str(home), OVERTONE_HOME=str(home),
-               XDG_STATE_HOME=str(home), HOME=str(home))
+               XDG_STATE_HOME=str(home), XDG_DATA_HOME=str(home), HOME=str(home),
+               APPDATA=str(roaming), USERPROFILE=str(home), TEMP=str(home), TMP=str(home))
     environment = {"kind": "windows"}
     if os.name != "nt":
         prefix = base / "pfx"
@@ -36,10 +37,13 @@ def check(base, exe, source, version):
     def request(op, **fields):
         return json.dumps(dict(v=1, id="test", request=dict(op=op, **fields))).encode()
 
-    def rpc(op, **fields):
+    def rpc(op, refusal=None, **fields):
         run = subprocess.run([exe, "rpc"], input=request(op, **fields),
                              stdout=subprocess.PIPE, env=env, cwd=base, timeout=180)
         reply = json.loads(run.stdout)
+        if refusal:
+            assert not run.returncode and reply["status"] == "refused" and reply["code"] == refusal, reply
+            return
         if run.returncode or reply["status"] != "ok":
             raise RuntimeError((op, reply))
         return reply["result"]
@@ -151,38 +155,29 @@ def check(base, exe, source, version):
         for item in release["artifacts"]:
             if item["destination"].endswith(".dll"):
                 shutil.copyfile(Path(source) / item["name"], dest / item["destination"])
-        commit("migrate", release=version, addons=[])
-        commit("remove")
-        assert compiler.read_bytes() == original
         if game == "wuwa":
-            companion = dest / "ReShade.ini"
-            companion.write_bytes(b"untouched")
-            tools = {"dxgi": b"ReShade ReShadeRegisterAddon", "d3d12": b"OptiScaler"}
+            # The complete positive adoption path runs against the real helper in check_handoff.py.
+            def refused(addons):
+                before = {p.name: p.read_bytes() for p in dest.iterdir() if p.is_file()}
+                rpc("plan", "handoff_required", target=target,
+                    intent=dict(action="migrate", release=version, addons=addons))
+                assert before == {p.name: p.read_bytes() for p in dest.iterdir() if p.is_file()}
+
+            refused([])
+            (dest / "ReShade.ini").write_bytes(b"untouched")
             addons = []
-            for proxy, data in tools.items():
+            for proxy, data in {"dxgi": b"ReShade ReShadeRegisterAddon", "d3d12": b"OptiScaler"}.items():
                 (dest / (proxy + ".dll")).write_bytes(data)
                 addons.append(dict(tool=data.split()[0].decode().lower(), proxy=proxy,
                                    sha256=hashlib.sha256(data).hexdigest()))
-            commit("migrate", release=version, addons=addons)
-            assert not rpc("inspect", target=target)["conflicts"]
-            assert len(rpc("status", target=target)["addons"]) == 2
-            for enabled in (False, True):
-                commit("set_addon", proxy="dxgi", enabled=enabled)
-            commit("remove")
-            for proxy, data in tools.items():
-                assert (dest / (proxy + ".dll")).read_bytes() == data
-            assert companion.read_bytes() == b"untouched"
-            # Import an existing loose ReShade and a previously disabled independent tool.
+            refused(addons)
             (dest / "dxgi.dll").rename(dest / "dxgi.reshade.dll")
             (dest / "d3d12.dll").rename(dest / "winmm.dll.disabled")
-            for item in release["artifacts"]:
-                if item["destination"] in ("dxgi.dll", "d3d12.dll"):
-                    shutil.copyfile(Path(source) / item["name"], dest / item["destination"])
-            commit("migrate", release=version, addons=addons)
+            refused(addons)
+        else:
+            commit("migrate", release=version, addons=[])
             commit("remove")
-            assert (dest / "winmm.dll.disabled").read_bytes() == tools["d3d12"]
-            assert (dest / "dxgi.dll").read_bytes() == tools["dxgi"]
-            assert not (dest / "d3d12.dll").exists()
+            assert compiler.read_bytes() == original
         rpc("unregister", target=target)
         print(game, version, "passed")
 

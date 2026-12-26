@@ -30,6 +30,13 @@ enum Operation {
     Registration { target: String },
     PreviewActivation { target: String, profile: LaunchProfile },
     Register { selection: Target },
+    ReviewRegistration { selection: Target },
+    RegisterReviewed { selection: Target, revision: String },
+    Retirement { target: String },
+    Retire { target: String, revision: String },
+    Reactivate { target: String, revision: String },
+    PendingDeployment { target: String },
+    RecoverRevision { target: String, revision: String },
     Attach { target: String, selection: Target },
     Unregister { target: String },
     Status { target: String },
@@ -99,6 +106,7 @@ fn execute(op: Operation) -> Result<Value> {
                 "wuwa": Game::Wuwa.runtime_layouts(Placement::GameLocal),
                 "zzz": Game::Zzz.runtime_layouts(Placement::GameLocal),
             },
+            "custody": [1], "retirement": [1], "pending_deployment": true,
             "presentation": [1], "lookup": true,
             "collection": true, "conflicts": true, "external_dispatch": true,
             "preflight": true, "missing": true, "settings": true, "attach": true, "migration": true,
@@ -127,6 +135,22 @@ fn execute(op: Operation) -> Result<Value> {
         }
         Attach { target, selection } => json!({"target":store.target(&target)?.attach(selection)?.id()}),
         Register { selection } => json!({"target": store.register(selection)?.id()}),
+        ReviewRegistration { selection } => json!(store.review_registration(&selection)?),
+        RegisterReviewed { selection, revision } => json!({"target": store.register_reviewed(selection, &revision)?.id()}),
+        Retirement { target } => json!(store.target(&target)?.retirement()?),
+        Retire { target, revision } => {
+            store.target(&target)?.retire(&revision)?;
+            json!({})
+        }
+        Reactivate { target, revision } => {
+            store.target(&target)?.reactivate(&revision)?;
+            json!({})
+        }
+        PendingDeployment { target } => json!({"pending": store.target(&target)?.pending_deployment()?}),
+        RecoverRevision { target, revision } => {
+            store.target(&target)?.recover_revision(&revision)?;
+            json!({})
+        }
         Unregister { target } => {
             store.target(&target)?.unregister()?;
             json!({})

@@ -5,6 +5,9 @@ The [validation results](VALIDATION.md) cover disposable installations. Live gam
 
 ## Before switching
 
+- For WuWa, verify every writer understands [handoff v1](CUSTODY.md) and uses the same
+  per-user store. Stop older writers. If a custom store already holds a deployment, preserve
+  it and resolve ownership with its original installer before switching stores.
 - Compare `status` and `inspect` against the existing installation. Test older releases, patched
   compilers, nested chains, companion files and add-ons. Use the original installer to remove
   unsupported layouts. Follow [migration](PLACEMENT.md#migrate-an-existing-copy) for exact matches.
