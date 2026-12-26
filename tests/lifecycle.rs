@@ -5,7 +5,7 @@
 
 use std::{fs, path::PathBuf};
 
-use overtone_deploy::{Action, Activity, Deployment, Environment, Error, Game, Installation, Intent, Placement, Snapshot, Target};
+use backline_deploy::{Action, Activity, Deployment, Environment, Error, Game, Installation, Intent, Placement, Snapshot, Target};
 
 #[path = "lifecycle/managed.rs"]
 mod managed;

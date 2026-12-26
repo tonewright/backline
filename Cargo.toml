@@ -1,5 +1,5 @@
 [package]
-name = "overtone-deploy"
+name = "backline-deploy"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
@@ -8,6 +8,10 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/tonewright/backline"
 readme = "README.md"
 publish = false
+
+[[bin]]
+name = "backline"
+path = "src/main.rs"
 
 [dependencies]
 prelude-launch = { git = "https://github.com/tonewright/prelude", rev = "e6a5991fd9001a8020ce5d765a51260fae3f132b" }

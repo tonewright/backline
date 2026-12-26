@@ -7,7 +7,7 @@ use std::fs;
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
-use overtone_deploy::{Deployment, Environment, Error, Game, Intent, Placement, Snapshot, Target};
+use backline_deploy::{Deployment, Environment, Error, Game, Intent, Placement, Snapshot, Target};
 
 fn measure(label: &str, count: usize, mut run: impl FnMut()) {
     run();
@@ -87,7 +87,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         placement: Placement::ManagedExternal, environment: Environment::Windows,
     })?;
     managed.plan(Intent::Ensure { release: "demo-1".into() })?.apply(&managed)?;
-    let profile = overtone_deploy::LaunchProfile::default();
+    let profile = backline_deploy::LaunchProfile::default();
     measure("managed current preview", 30, || {
         assert!(!managed.plan(Intent::Repair).unwrap().changed());
     });

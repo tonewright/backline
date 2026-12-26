@@ -39,22 +39,22 @@ Backline does not support prefix-only activation.
 
 ## Use Rust
 
-Backline's crate is `overtone-deploy`. Add it from Git in your app's directory.
+Add `backline-deploy` from Git in your app's directory.
 Replace `COMMIT` with the full hash of the [Backline revision](https://github.com/tonewright/backline/commits/main/)
 you reviewed. The crate is not on crates.io.
 
 ```sh
-cargo add overtone-deploy --git https://github.com/tonewright/backline --rev COMMIT
+cargo add backline-deploy --git https://github.com/tonewright/backline --rev COMMIT
 ```
 
-For launch and observation, use `overtone_deploy::prelude`. Backline pins
+For launch and observation, use `backline_deploy::prelude`. Backline pins
 [Prelude](NOTICES.md) directly. Adding another checkout can give you incompatible Rust types.
 
 After [registering the installation and staging a release](docs/INTEGRATION.md), preview the
 change and show `plan.steps` and `plan.bindings` to the player.
 
 ```rust
-use overtone_deploy::{Error, Installation, Intent, Plan, Report, Result};
+use backline_deploy::{Error, Installation, Intent, Plan, Report, Result};
 
 fn install(target: &Installation, version: String, confirm: impl FnOnce(&Plan) -> bool)
     -> Result<Option<Report>>
@@ -75,7 +75,7 @@ See [how to start a game](docs/INTEGRATION.md#start-a-game) for launch approval 
 
 ## Use the CLI from another launcher
 
-Run `overtone-deploy rpc` once per [JSON request](docs/PROTOCOL.md). Write the request to
+Run `backline rpc` once per [JSON request](docs/PROTOCOL.md). Write the request to
 stdin, close stdin and read the reply from stdout. Your launcher needs no Rust dependencies.
 The [Python example](examples/managed.py) checks for graphics conflicts, verifies the runtime
 manifest, starts a test client and removes the unused runtime. Use Python 3.10 or later.
@@ -83,9 +83,9 @@ manifest, starts a test client and removes the unused runtime. Use Python 3.10 o
 ```sh
 cargo build --locked
 # Linux
-python3 examples/managed.py target/debug/overtone-deploy
+python3 examples/managed.py target/debug/backline
 # Windows
-python examples/managed.py target/debug/overtone-deploy.exe
+python examples/managed.py target/debug/backline.exe
 ```
 
 For game-local placement, run [`external.py`](examples/external.py) with the same executable.

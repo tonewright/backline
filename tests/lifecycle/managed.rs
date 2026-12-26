@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use overtone_deploy::{Conflict, GraphicsApi, GraphicsTool, LaunchProfile, Resource};
+use backline_deploy::{Conflict, GraphicsApi, GraphicsTool, LaunchProfile, Resource};
 
 use super::*;
 

@@ -9,7 +9,7 @@ Use `Deployment::open_user()` in every application managing the same installatio
 Ask the player for the game root and a separate mod library. Both must exist.
 
 ```rust
-use overtone_deploy::{Deployment, Environment, Game, Placement, Result, Target};
+use backline_deploy::{Deployment, Environment, Game, Placement, Result, Target};
 use std::path::PathBuf;
 
 fn register(root: PathBuf, library: PathBuf, prefix: PathBuf, user: String) -> Result<String> {
@@ -41,7 +41,7 @@ Ask separately before editing settings. `Edit::Paths` updates `Install` and `Lib
 selected game. Changing the library clears Organize consent. Other settings stay intact.
 
 ```rust
-use overtone_deploy::{Edit, Installation, Result, SettingsPlan};
+use backline_deploy::{Edit, Installation, Result, SettingsPlan};
 
 fn profile(target: &Installation, confirm: impl FnOnce(&SettingsPlan) -> bool) -> Result<bool> {
     let plan = target.settings(Edit::Paths)?;
@@ -119,7 +119,7 @@ If a reply is lost, check [launch recovery](PLACEMENT.md#recover-a-launch) befor
 
 ### Start through Prelude
 
-Use `overtone_deploy::prelude` so the types match. The [Play example](../examples/play.rs)
+Use `backline_deploy::prelude` so the types match. The [Play example](../examples/play.rs)
 runs the whole sequence.
 
 1. Under a read guard, call `game.description()?.at(&root)?` and build a `Launch`.

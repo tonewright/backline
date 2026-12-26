@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use overtone_deploy::{Deployment, Edit, Error, Game, Intent, LaunchProfile, Result, Snapshot, Target};
+use backline_deploy::{Deployment, Edit, Error, Game, Intent, LaunchProfile, Result, Snapshot, Target};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -136,7 +136,7 @@ fn execute(op: Operation) -> Result<Value> {
     })
 }
 
-fn dispatch(sent: overtone_deploy::Dispatch) -> Value {
+fn dispatch(sent: backline_deploy::Dispatch) -> Value {
     json!({"dispatch_once":true, "session":sent.session})
 }
 
@@ -165,7 +165,7 @@ fn exchange(bytes: &[u8]) -> (u8, Value) {
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     let Some(arg) = args.next() else {
-        eprintln!("Usage: overtone-deploy rpc | --help | --version");
+        eprintln!("Usage: backline rpc | --help | --version");
         return ExitCode::from(2);
     };
     if args.next().is_some() {
@@ -176,7 +176,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if arg == "--help" {
-        println!(r#"overtone-deploy rpc
+        println!(r#"backline rpc
 Read one UTF-8 JSON request from stdin. Write one JSON response to stdout.
 Example: {{"v":1,"id":"1","request":{{"op":"capabilities"}}}}"#);
         return ExitCode::SUCCESS;

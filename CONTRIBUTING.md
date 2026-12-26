@@ -16,8 +16,8 @@ cargo test --locked
 cargo run --locked --example launcher
 cargo run --locked --example play
 cargo build --locked
-python examples/external.py target/debug/overtone-deploy.exe
-python examples/managed.py target/debug/overtone-deploy.exe
+python examples/external.py target/debug/backline.exe
+python examples/managed.py target/debug/backline.exe
 cargo doc --locked --no-deps
 cargo bench --locked --bench plan --no-run
 ```

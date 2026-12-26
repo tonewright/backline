@@ -18,9 +18,9 @@ target=$(realpath -m "$target")
 (
     cd "$package/source"
     cargo vendor --locked --versioned-dirs dependencies > .cargo/config.toml
-    CARGO_HOME="$scratch/empty" cargo build --frozen --release --target-dir "$target" --bin overtone-deploy
+    CARGO_HOME="$scratch/empty" cargo build --frozen --release --target-dir "$target" --bin backline
 )
-install -m 755 "$target/release/overtone-deploy" "$package/overtone-deploy"
+install -m 755 "$target/release/backline" "$package/backline"
 printf '%s\n' "$revision" > "$package/REVISION"
 cp "$package"/source/{LICENSE,NOTICES.md} "$package/"
 tar -C "$scratch" -czf "target/dist/$name.tar.gz" "$name"
@@ -32,6 +32,6 @@ tar -C "$scratch" -czf "target/dist/$name.tar.gz" "$name"
     tar -xzf "$name.tar.gz" -C "$scratch/unpacked"
     cd "$scratch/unpacked/$name"
     (cd source && CARGO_HOME="$scratch/empty" cargo metadata --format-version 1 --frozen > /dev/null)
-    ./overtone-deploy --version
-    python3 -B source/examples/managed.py ./overtone-deploy
+    ./backline --version
+    python3 -B source/examples/managed.py ./backline
 )

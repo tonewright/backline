@@ -5,7 +5,7 @@
 
 use std::{fs, path::Path};
 
-use overtone_deploy::{Activity, Deployment, Environment, Error, Game, Intent, Placement, Snapshot, Target, prelude};
+use backline_deploy::{Activity, Deployment, Environment, Error, Game, Intent, Placement, Snapshot, Target, prelude};
 use prelude::{Activity as Observed, Launch};
 
 #[cfg(target_os = "linux")]
@@ -144,7 +144,7 @@ fn bound_session_needs_the_right_selection_and_fresh_dispatch() {
 
     let install = store.register(Target { placement: Placement::ManagedExternal, ..target }).unwrap();
     install.plan(Intent::Ensure { release: "demo-1".into() }).unwrap().apply(&install).unwrap();
-    let profile = overtone_deploy::LaunchProfile::default();
+    let profile = backline_deploy::LaunchProfile::default();
     let hold = install.prepare_activation("demo-1", &profile).unwrap();
     assert!(matches!(install.begin_launch(&hold.token, launch.clone()), Err(Error::Blocked)));
     let request = install.begin_activation_launch(&hold.token, &profile, launch).unwrap();

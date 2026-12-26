@@ -5,7 +5,7 @@
 
 use std::fs;
 
-use overtone_deploy::{Deployment, Environment, Game, Intent, Placement, Target};
+use backline_deploy::{Deployment, Environment, Game, Intent, Placement, Target};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let scratch = tempfile::tempdir()?;

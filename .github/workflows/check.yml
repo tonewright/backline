@@ -35,13 +35,13 @@ jobs:
       - run: cargo build --locked
       - if: runner.os == 'Linux'
         run: |
-          python3 examples/external.py target/debug/overtone-deploy
-          python3 examples/managed.py target/debug/overtone-deploy
+          python3 examples/external.py target/debug/backline
+          python3 examples/managed.py target/debug/backline
       - if: runner.os == 'Windows'
         run: |
-          python examples/external.py target/debug/overtone-deploy.exe
+          python examples/external.py target/debug/backline.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python examples/managed.py target/debug/overtone-deploy.exe
+          python examples/managed.py target/debug/backline.exe
       - run: cargo doc --locked --no-deps
       - run: cargo bench --locked --bench plan --no-run
       - if: runner.os == 'Linux'

@@ -25,7 +25,7 @@ The [script](../tools/check_release.py) creates disposable installations.
 
 ```sh
 cargo build --release --locked
-python3 tools/check_release.py target/release/overtone-deploy /path/to/import VERSION
+python3 tools/check_release.py target/release/backline /path/to/import VERSION
 ```
 
 On Windows use `python` and append `.exe` to the executable.

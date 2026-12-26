@@ -14,5 +14,5 @@
 | Contribute | [Contributing](CONTRIBUTING.md), [repository guide](CLAUDE.md) and [agent instructions](AGENTS.md) |
 
 Backline owns the deployment record and launch reservation. [Prelude](NOTICES.md) owns
-process observation, prefix mapping and launch commands. Use `overtone_deploy::prelude`
+process observation, prefix mapping and launch commands. Use `backline_deploy::prelude`
 when passing Rust types between the two libraries.
