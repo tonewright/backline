@@ -108,3 +108,95 @@ field. Upgrade all writers together. Older readers may refuse the new receipt fi
    Inspect the original files before deploying or starting.
 
 This recovery path covers game-local WuWa only. See [CLI operations](PROTOCOL.md#ownership-and-recovery).
+
+## Stagehand handoff
+
+| Component | Tested interface or source |
+| --- | --- |
+| Backline | `bb902ad8725bcef5ef036514ad948f6db210b84e` with CLI v1, custody v1, retirement v1 and pending deployment queries |
+| Stagehand | `1f4c86851642e4187b0788b52d7980ce9b308670` |
+| Overtone | Writer gates `7729a00fc67b49033b06fa13d604fa54b2c93273` and handoff v1 `22a3abe75dcc1cb79d57202651851e3500ce0b7e` |
+| Prelude | Unchanged at `40008b6cf6c9e574d4b08a05b7db732ca1b9638c` |
+
+### Consumer changes
+
+1. Replace the old Backline `127bb34` pin in the test workspace. Use a path dependency
+   until the new commit is available upstream. Keep the existing Prelude pin.
+2. Share the effective local home with the helper. In the Windows fixture set
+   `LOCALAPPDATA` to the lab root before opening Backline, including in the crash child.
+   The helper must see that same root's `backline` directory. Keep Kuro discovery,
+   guarded physical lookup, writer checks and the single-binding pilot policy.
+3. Keep the release and claim approvals separate. Map [refusals](PROTOCOL.md#handle-failures)
+   explicitly. Route a replaced target to the old binding's retirement review. Never
+   register a replacement in response to a lookup failure alone.
+4. In `Transfer::recover_claim`, keep the context, writer, prior status and Overtone
+   revision checks. Match pending `target` to the selected ID, `directory_identity` to
+   the helper identity and `revision` to `claim.deployment`. Call
+   `install.recover_revision(&claim.deployment)` and reconcile as before. The outer
+   Stagehand approval and the inner Backline plan have different revisions.
+5. Apply the same rule in `native::recover` with the saved binding, directory and
+   deployment revision. The tested Stagehand source still uses `recover()`. Exercise
+   guarded recovery, including a different pending approval, before live use.
+
+### Reproduce on Windows
+
+Use the Stagehand checkout above with the existing disposable test inputs. Its
+`target` must contain the trusted v1 test executable `overtone-handoff.exe`,
+`copy-review/signed` with the signed index, detached signature and artifacts, and
+`copy-review/baseline/wuwa` with the five previously detached files. Omit
+`--detached` to run just the three synthetic cases. Use an eligible, unexpired index
+and a populated Cargo cache. Never point the fixture at installed software.
+
+```powershell
+Set-Location V:\backline
+python tools/checks.py
+cargo test --locked --offline --lib ownership
+cargo test --locked --offline --lib registration::tests
+cargo build --locked --offline
+python tools/check_release.py target/debug/backline.exe ../stagehand/target/copy-review/signed 26.1224.0
+python tools/check_handoff.py ../stagehand --detached
+```
+
+[The adapter](../tools/check_handoff.py) copies tracked Stagehand sources and the selected
+inputs under Backline's ignored `target/ownership`. It changes only the scratch dependency
+and test harness, verifies the local dependency with `cargo tree` and runs the existing
+Stagehand implementation. Each case uses disposable homes and a separate store.
+The helper used here had SHA-256
+`65103feacb9f2638965ce364662dc1e34861479522cc74b79e33706d1675cd73`.
+Its build provenance was not independently verified.
+
+### Results and remaining checks
+
+The Windows helper and Stagehand passed with signed version `26.1224.0`, catalog
+sequence 68. Signature, expiry, compatibility and rollback checks remained enabled.
+
+| Case | Verified transfer |
+| --- | --- |
+| Exact signed Proxy | Overtone released in place, Backline adopted all five files |
+| Private build | Overtone saved and restored, Backline installed the signed Proxy |
+| Delegated registration | Overtone restored, Backline reclaimed and installed in separate approvals |
+| Authorized detached copy | Restoration preserved the compiler of uncertain origin, then Backline installed the signed Proxy |
+
+In every case the helper reported `taken` and `writable: false`, and refused early
+return. The fixture verified all five Proxy files, reserved and cancelled starts for
+both layouts, checked the full Standalone D3D12 runtime with no DXGI or startup proxy,
+ran same-version `Ensure`, repaired a missing runtime and checked exact Proxy rollback.
+Removal and reviewed return restored the earlier inventory and preserved the fixture
+settings, library and profile.
+
+The private case exercised denied deletion, Overtone recovery, cancellation and a child
+exit during Backline installation. The fixture checked the pending approval, refused a
+different revision and recovered through Stagehand. It also checked lost Overtone replies
+and reconciliation of an applied claim. Separate [Backline tests](VALIDATION.md) cover
+process contention using the v1 lock protocol, simulated journal publication failure,
+quarantine and a version upgrade with test-signed releases.
+
+No game or runtime DLL ran. The fixture used a simulated writer inventory and checked
+the helper's refusal state without invoking an installed legacy writer. Only one real
+signed release was available. Native Linux tests used disposable Proton mappings.
+The Windows helper round trip does not qualify mixed Windows and Linux writers.
+
+Before live use, qualify all installed writers and the helper build, confirm the
+physical selection and shared stores, rerun with the updated Stagehand recovery calls
+and obtain explicit approval. Keep Proxy as the default. The separate manual Kuro test
+must check loading, graphics tools, HDR, rendering and gameplay.

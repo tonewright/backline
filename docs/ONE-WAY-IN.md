@@ -87,7 +87,7 @@ original compiler returns if displaced. Detach other bindings before last-user r
 
 ## Stagehand handoff
 
-Follow [WuWa ownership](CUSTODY.md) for release, claim, recovery and return.
+Follow [WuWa ownership](CUSTODY.md#stagehand-handoff) for release, claim, recovery and return.
 After deployment, keep the WuWa preflight and use `prepare_current` for a launcher-owned start.
 `prepare_start` accepts only an `Ensure` approval. Process observation alone cannot identify
 the loaded runtime. Verify initialization, rendering, HDR and gameplay separately through Kuro.
