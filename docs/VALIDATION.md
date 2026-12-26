@@ -12,6 +12,9 @@ Tests ran on Windows x64 and Ubuntu x64 under WSL on 2026-12-25. They used no li
 | [Rust launcher](../examples/play.rs) | Native test client on both hosts. Linux uses real drive links and a simulated UMU runner. |
 | [Game-local](../examples/external.py) and [external](../examples/managed.py) Python launchers | One CLI call per step. Windows runs loopback ping. Linux runs sleep. |
 
+The Windows handoff test waits for the child to exit and disappear from the process list
+before the first session poll. An unknown snapshot or a timeout fails the test.
+
 Unit tests cover signature rejection, incompatible releases, restoration order, lock contention
 and journal recovery. See [the migration checklist](COMPATIBILITY.md) for live tests still needed.
 

@@ -23,6 +23,7 @@
 
 ### Examples and packaging
 
+- Fix a Windows handoff test that could relaunch while the previous child was still listed.
 - Fetch Prelude from its upstream Git repository. The Rust API still exposes it as
   `overtone_deploy::prelude`.
 - Exercise deployment and launch tracking with disposable Rust and Python clients.

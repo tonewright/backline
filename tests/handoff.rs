@@ -36,6 +36,25 @@ fn route(base: &Path, install: prelude::Install) -> (Environment, Launch) {
     }
 }
 
+fn wait_for_fixture_exit(session: &mut prelude::Session) {
+    assert!(session.wait_dispatcher().unwrap().success());
+    // Windows can still list an exited child. Leave the session's first observation to the test.
+    #[cfg(windows)]
+    {
+        use std::time::{Duration, Instant};
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let activity = Snapshot::capture().activity(session.game());
+            if activity != Observed::Running || Instant::now() >= deadline {
+                assert_eq!(activity, Observed::Idle, "fixture did not disappear after exit");
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
 #[test]
 fn bound_session_needs_the_right_selection_and_fresh_dispatch() {
     let scratch = tempfile::tempdir().unwrap();
@@ -78,11 +97,11 @@ fn bound_session_needs_the_right_selection_and_fresh_dispatch() {
     let id = request.binding().to_owned();
     // Even the correct ID does not authorize handle evidence for another installation.
     let mut other_session = wrong.bind(id.clone()).start().unwrap();
-    assert!(other_session.wait_dispatcher().unwrap().success());
+    wait_for_fixture_exit(&mut other_session);
     assert!(matches!(install.observe_session(&mut other_session), Err(Error::Stale)));
     drop(other_session);
     let mut session = request.start().unwrap();
-    assert!(session.wait_dispatcher().unwrap().success());
+    wait_for_fixture_exit(&mut session);
     let reopened = Deployment::open(base.join("state")).unwrap().target(install.id()).unwrap();
     // The external observer has no handle and never saw a client.
     assert_eq!(reopened.observe(&id).unwrap(), Activity::Unknown);
@@ -115,7 +134,7 @@ fn bound_session_needs_the_right_selection_and_fresh_dispatch() {
     let third = install.prepare_current("demo-1").unwrap();
     let external = install.begin_dispatch(&third.token).unwrap();
     let mut unapproved = launch.clone().bind(external.session).start().unwrap();
-    assert!(unapproved.wait_dispatcher().unwrap().success());
+    wait_for_fixture_exit(&mut unapproved);
     assert!(matches!(install.observe_session(&mut unapproved), Err(Error::Stale)));
     let status = install.status(&Snapshot::capture()).unwrap();
     assert_eq!(status.activity, Activity::Unknown);
@@ -130,7 +149,7 @@ fn bound_session_needs_the_right_selection_and_fresh_dispatch() {
     assert!(matches!(install.begin_launch(&hold.token, launch.clone()), Err(Error::Blocked)));
     let request = install.begin_activation_launch(&hold.token, &profile, launch).unwrap();
     let mut managed = request.start().unwrap();
-    assert!(managed.wait_dispatcher().unwrap().success());
+    wait_for_fixture_exit(&mut managed);
     let (observed, snapshot) = install.observe_session(&mut managed).unwrap();
     if cfg!(windows) {
         assert_eq!(observed, Observed::Idle);
