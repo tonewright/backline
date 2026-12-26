@@ -7,7 +7,8 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use backline_deploy::{Deployment, Edit, Error, Game, Intent, LaunchProfile, Result, Snapshot, Target};
+use backline_deploy::{Deployment, Edit, Error, Game, Intent, LaunchProfile, PresentationIdentity,
+                      Result, Snapshot, Target};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -25,6 +26,9 @@ struct Request {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Operation {
     Capabilities,
+    Lookup { game: Game, root: PathBuf },
+    Registration { target: String },
+    PreviewActivation { target: String, profile: LaunchProfile },
     Register { selection: Target },
     Attach { target: String, selection: Target },
     Unregister { target: String },
@@ -49,6 +53,12 @@ enum Operation {
     PrepareCurrent { target: String, release: String },
     PrepareActivation { target: String, release: String, profile: LaunchProfile },
     BeginActivation { target: String, token: String, profile: LaunchProfile },
+    PrepareBoundActivation {
+        target: String, release: String, profile: LaunchProfile, presentation: PresentationIdentity,
+    },
+    BeginBoundActivation {
+        target: String, token: String, profile: LaunchProfile, presentation: PresentationIdentity,
+    },
     BeginDispatch { target: String, token: String },
     Cancel { target: String, token: String },
     ReconcileCancelled { target: String, hold_revision: String, owner_stopped: bool },
@@ -61,6 +71,7 @@ fn execute(op: Operation) -> Result<Value> {
         return Ok(json!({
             "version": env!("CARGO_PKG_VERSION"), "games": ["wuwa","zzz","example"],
             "placements": ["game_local", "managed_external"], "activation": [1],
+            "presentation": [1], "lookup": true,
             "collection": true, "conflicts": true, "external_dispatch": true,
             "preflight": true, "missing": true, "settings": true, "attach": true, "migration": true,
             "eviction": true, "external_owner": true,
@@ -73,6 +84,14 @@ fn execute(op: Operation) -> Result<Value> {
     let store = Deployment::open_user()?;
     Ok(match op {
         Capabilities | Conflicts { .. } => unreachable!(),
+        Lookup { game, root } => {
+            let guard = store.lookup_guarded(game, root)?;
+            json!({"directory_identity":guard.directory_identity(), "bindings":guard.bindings()})
+        }
+        Registration { target } => json!(store.target(&target)?.read_guard()?.registration()?),
+        PreviewActivation { target, profile } => {
+            json!(store.target(&target)?.read_guard()?.preview_activation(&profile)?)
+        }
         Collection { game } => json!(store.collection(game)?),
         Collect { game, revision } => {
             store.collect(game, &revision)?;
@@ -120,6 +139,12 @@ fn execute(op: Operation) -> Result<Value> {
             json!(store.target(&target)?.prepare_activation(&release, &profile)?)
         }
         BeginActivation { target, token, profile } => dispatch(store.target(&target)?.begin_activation(&token, &profile)?),
+        PrepareBoundActivation { target, release, profile, presentation } => {
+            json!(store.target(&target)?.prepare_bound_activation(&release, &profile, &presentation)?)
+        }
+        BeginBoundActivation { target, token, profile, presentation } => {
+            dispatch(store.target(&target)?.begin_bound_activation(&token, &profile, &presentation)?)
+        }
         BeginDispatch { target, token } => dispatch(store.target(&target)?.begin_dispatch(&token)?),
         Cancel { target, token } => {
             store.target(&target)?.cancel(&token)?;
@@ -208,6 +233,7 @@ fn published_operations_deserialize_with_their_documented_fields() {
                 "intent" => json!({"action":"remove"}),
                 "arguments" => json!([]),
                 "profile" => json!({"arguments":[], "tools":[]}),
+                "presentation" => json!({"v":1, "sha256":"ab".repeat(32)}),
                 "selection" => json!({"game":"example","root":"/game","library":"/mods","environment":{"kind":"windows"}}),
                 "edit" => json!("paths"),
                 "game" => json!("example"),

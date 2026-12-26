@@ -21,6 +21,8 @@ fn handshake_requires_no_installation() {
     assert_eq!(reply["id"], "a");
     assert_eq!(reply["result"]["placements"], serde_json::json!(["game_local", "managed_external"]));
     assert_eq!(reply["result"]["activation"], serde_json::json!([1]));
+    assert_eq!(reply["result"]["presentation"], serde_json::json!([1]));
+    assert_eq!(reply["result"]["lookup"], true);
 }
 
 #[test]

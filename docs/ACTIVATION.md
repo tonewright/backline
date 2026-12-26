@@ -65,6 +65,43 @@ one of those names can block activation. This placement also refuses game-local 
 
 ## Start once
 
+For new integrations, require `1` in both `capabilities.activation` and
+`capabilities.presentation`. Use the flow that matches who owns the start.
+
+| Start owner | Reserve | Consume |
+| --- | --- | --- |
+| Runner already handling Play | `prepare_bound_activation` | `begin_bound_activation` |
+| Rust caller starting Prelude | `prepare_bound_activation_launch` | `begin_bound_activation_launch` |
+
+1. Use [guarded discovery](INTEGRATION.md#find-an-existing-registration) to select the binding.
+   Read `preview_activation` for the effective profile. This checks the selected bundle without reserving it.
+2. Build the actual command and profile together. Verify the runner, client and wrapper coverage,
+   effective options, graphics provider and prefix session. Require evidence that the runner can
+   see the bundle. If the client needs a challenge, generate it now, independently of the token.
+3. Hash a versioned, deterministic description of those inputs, the full preview, binding and tool
+   choices. Pass `presentation` as `{"v":1,"sha256":"<64 lowercase hex digits>"}`. Keep this review private.
+4. Release read guards. Reserve with the release, profile and presentation. Compare the returned
+   activation with the **entire** preview. A repair can move identical bytes to a new directory.
+5. Recheck the runner and recompute the presentation from the retained selection and live runner
+   evidence. While reserved, Backline blocks new read guards and rechecks its own files at dispatch.
+   Cancel on any mismatch before beginning. Never retry through a different start method.
+6. Consume once with the token, profile and fresh presentation. An existing runner continues its
+   own client launch on a fresh `dispatch_once: true`. Save `session` privately and call `observe`
+   until idle. Never invoke the runner again. See [managed.py](../examples/managed.py).
+
+For a Prelude start, also pass `&launch` at reservation and move that same request into dispatch.
+Save the returned binding, call `start` once and use `observe_session`. Backline compares the route,
+program, entry, working directory, arguments, explicit environment changes and consent mode.
+It checks direct Windows and UMU tokens against the profile and refuses raw Windows tails.
+The adapter must verify inherited settings and effective Steam or wrapper options. The presentation
+digest binds the caller's claim. Only the client can confirm that the runtime initialized.
+
+If a begin reply is lost, follow [launch recovery](PLACEMENT.md#recover-a-launch).
+
+## Compatibility with existing adapters
+
+The original calls below bind the profile and bundle only. They cannot consume bound reservations.
+
 1. Call `prepare_activation(target, release, profile)`. Keep the returned `token`, `report` and
    `activation` private. Check the fields below before building the launch command.
 2. If the user backs out or the adapter rejects the layout, `cancel` the unused token.
@@ -85,7 +122,7 @@ one of those names can block activation. This placement also refuses game-local 
 Use the paths only for this launch. Backline stores a fingerprint of the profile and discards the
 argument list. Dispatch approval cannot confirm that a runner loaded the runtime.
 
-For a Rust adapter using Prelude, replace `begin_activation` with
+For a legacy Rust adapter using Prelude, replace `begin_activation` with
 `begin_activation_launch(token, &profile, launch)`, then use `start` and `observe_session`.
 
 ## Switch versions or remove files

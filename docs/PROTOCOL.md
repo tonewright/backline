@@ -43,6 +43,8 @@ See [external activation](ACTIVATION.md) for `managed_external`. Backline refuse
 | Operation | Fields | Result |
 | --- | --- | --- |
 | `capabilities` | None | Version, games, placements and supported features |
+| `lookup` | `game`, absolute `root` | Physical `directory_identity` and all matching `bindings`. No registration or prefix selection. |
+| `registration` | `target` | Verified `id`, typed `target`, `directory_identity`, `view` and `bindings`. The read lease ends with the request. |
 | `register` | `selection` | `target` ID. Identical registrations return the same ID. |
 | `attach` | `target`, `selection` | New `target` for another prefix sharing this installation |
 | `unregister` | `target` | Detaches one idle registration. Remove the deployment before detaching the last one. |
@@ -111,6 +113,9 @@ Steps include `name`, optional `reason` and `action`. Actions are `select`, `kee
 | `prepare_start` | `target`, `release`, `revision` | Applies an approved game-local `ensure` plan and returns `token` and `report` |
 | `prepare_current` | `target`, `release` | Same reservation for an unchanged game-local installation |
 | `prepare_activation` | `target`, `release`, `profile` | External reservation with `token`, `report` and `activation` |
+| `preview_activation` | `target`, `profile` | Verified activation without a hold or permission to start |
+| `prepare_bound_activation` | `target`, `release`, `profile`, `presentation` | Runner reservation with `token`, `report` and `activation` |
+| `begin_bound_activation` | `target`, `token`, `profile`, `presentation` | Rechecks the [runner inputs](ACTIVATION.md#start-once) and returns `dispatch_once` and `session` |
 | `cancel` | `target`, `token` | Cancels an unused reservation |
 | `begin_dispatch` | `target`, `token` | Game-local `dispatch_once` and `session` |
 | `begin_activation` | `target`, `token`, `profile` | Rechecks the external profile and returns `dispatch_once` and `session` |

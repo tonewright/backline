@@ -4,6 +4,11 @@
 
 ### Deployment
 
+- Discover physical registrations and verify typed targets under read leases.
+- Bind an external runtime to an existing runner or a specific Prelude command.
+  Existing activation calls remain available. Direct Windows and UMU launches must match
+  the declared game arguments. Raw Windows command tails cannot authorize activation.
+
 - Verify signed releases, list missing artifacts and reuse verified imports. Cancel between files.
 - Preview, install, repair and remove game-local files. Preserve original compilers, reject
   conflicting files and recover interrupted writes.

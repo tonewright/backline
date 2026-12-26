@@ -3,8 +3,8 @@
 | Task | Guide |
 | --- | --- |
 | Try a local example | [Quickstart](README.md) |
-| Register a game, install a release and start it | [Launcher integration](docs/INTEGRATION.md) |
-| Use a runtime outside the game | [External activation](docs/ACTIVATION.md) |
+| Find and guard installations, register and deploy | [Launcher integration](docs/INTEGRATION.md) |
+| Bind an external runtime to a runner or Prelude launch | [External activation](docs/ACTIVATION.md) |
 | Look up a JSON request or error | [CLI reference](docs/PROTOCOL.md) |
 | Migrate files or recover a failed launch | [Placement and recovery](docs/PLACEMENT.md) |
 | Switch an existing installer to Backline | [Migration checklist](docs/COMPATIBILITY.md) |

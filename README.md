@@ -77,8 +77,8 @@ See [how to start a game](docs/INTEGRATION.md#start-a-game) for launch approval 
 
 Run `backline rpc` once per [JSON request](docs/PROTOCOL.md). Write the request to
 stdin, close stdin and read the reply from stdout. Your launcher needs no Rust dependencies.
-The [Python example](examples/managed.py) checks for graphics conflicts, verifies the runtime
-manifest, starts a test client and removes the unused runtime. Use Python 3.10 or later.
+The [Python example](examples/managed.py) shows an existing runner checking its installation,
+binding one launch to a verified runtime and continuing with a test client. Use Python 3.10 or later.
 
 ```sh
 cargo build --locked

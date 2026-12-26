@@ -14,7 +14,7 @@ name = "backline"
 path = "src/main.rs"
 
 [dependencies]
-prelude-launch = { git = "https://github.com/tonewright/prelude", rev = "e6a5991fd9001a8020ce5d765a51260fae3f132b" }
+prelude-launch = { git = "https://github.com/tonewright/prelude", rev = "40008b6cf6c9e574d4b08a05b7db732ca1b9638c" }
 memchr = "2"
 ring = "0.17"
 hex = "0.4"

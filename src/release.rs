@@ -63,7 +63,7 @@ impl Slot {
 }
 
 /// A verified acquisition requirement. The compiler digest covers the extracted file.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Artifact {
     /// Basename expected in the import directory.
     pub name: String,
@@ -89,7 +89,7 @@ impl Artifact {
 }
 
 /// A selected compatible runtime. Obtained through [crate::Deployment::resolve].
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Release {
     pub(crate) sequence: u64,
     pub(crate) version: String,

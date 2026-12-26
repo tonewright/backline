@@ -1,7 +1,7 @@
 # Sources and notices
 
-Cargo fetches [Prelude at `e6a5991`](https://github.com/tonewright/prelude/tree/e6a5991fd9001a8020ce5d765a51260fae3f132b)
-under [GPL-3.0-or-later](https://github.com/tonewright/prelude/blob/e6a5991fd9001a8020ce5d765a51260fae3f132b/LICENSE).
+Cargo fetches [Prelude at `40008b6`](https://github.com/tonewright/prelude/tree/40008b6cf6c9e574d4b08a05b7db732ca1b9638c)
+under [GPL-3.0-or-later](https://github.com/tonewright/prelude/blob/40008b6cf6c9e574d4b08a05b7db732ca1b9638c/LICENSE).
 [Cargo.toml](Cargo.toml) pins the full revision. The Linux archive includes dependency sources
 and their license files under `source/dependencies/`.
 

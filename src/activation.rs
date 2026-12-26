@@ -9,7 +9,7 @@ use crate::store::Record;
 use crate::{Error, Game, Installation, Intent, LaunchProfile, Placement, Release, Requirements, Result, files};
 
 /// Versioned input for a compatible launch owner. No permission to start until dispatch succeeds.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Activation {
     /// Contract version. Refuse an unsupported value before dispatch.
     pub v: u32,
@@ -36,8 +36,8 @@ pub struct Activation {
 }
 
 impl Installation {
-    // Bind the effective inputs without writing arbitrary arguments to the durable hold.
-    pub(crate) fn authorization(
+    // Keep the original reservation revision stable for adapters without presentation binding.
+    pub(crate) fn activation_revision(
         &self, record: &Record, opened: &crate::catalog::Opened, profile: Option<&LaunchProfile>,
     ) -> Result<(String, Option<Activation>)> {
         crate::profile::check(record)?;

@@ -9,6 +9,8 @@ use backline_deploy::{Action, Activity, Deployment, Environment, Error, Game, In
 
 #[path = "lifecycle/managed.rs"]
 mod managed;
+#[path = "lifecycle/discovery.rs"]
+mod discovery;
 
 struct Fixture {
     _scratch: tempfile::TempDir,
@@ -293,6 +295,7 @@ fn shared_readers_exclude_writers_and_pending_starts() {
     drop(second);
     let hold = f.install.prepare_current("demo-1").unwrap();
     assert!(matches!(f.install.read_guard(), Err(Error::Held(Activity::Prepared))));
+    assert!(matches!(f.store.discovery_guard(Game::Example), Err(Error::Held(Activity::Prepared))));
     f.install.cancel(&hold.token).unwrap();
     change.apply(&f.install).unwrap();
 }
@@ -328,7 +331,19 @@ fn shared(placement: Placement) {
         assert!(a.attach(Target { placement: Placement::GameLocal, ..other.clone() }).is_err());
     }
     let b = a.attach(other.clone()).unwrap();
-    assert_eq!(b.id(), f.store.register(other).unwrap().id());
+    assert_eq!(b.id(), f.store.register(other.clone()).unwrap().id());
+    let alias = f._scratch.path().join("alias");
+    symlink(&other.root, &alias).unwrap();
+    {
+        let physical = f.store.lookup_guarded(Game::Example, &alias).unwrap();
+        let binding = b.read_guard().unwrap().registration().unwrap();
+        assert_eq!(binding.target, other);
+        assert_eq!(binding.id, b.id());
+        assert_eq!(physical.bindings(), binding.bindings);
+        assert_eq!(physical.bindings().len(), 2);
+        assert_eq!(physical.directory_identity(), Some(binding.directory_identity));
+        assert!(matches!(a.unregister(), Err(Error::Busy)));
+    }
     assert!(matches!(before.apply(&a), Err(Error::Stale)));
     apply(&b, ensure("demo-1"));
     assert_eq!(a.status(&Snapshot::capture()).unwrap().bindings.len(), 2);

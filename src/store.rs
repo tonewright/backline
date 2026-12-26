@@ -49,6 +49,20 @@ pub(crate) struct Binding {
 }
 
 impl Record {
+    pub(crate) fn load(store: &Deployment, key: &str) -> Result<Option<Self>> {
+        let record: Option<Self> = files::record(&store.base, &format!("{key}.json"))?;
+        if let Some(record) = &record {
+            if record.format != 1 || files::fingerprint(&record.identity)? != key
+                || !files::valid(&record.epoch, 48)
+                || record.others.iter().any(|b| !files::valid(&b.epoch, 48)
+                    || b.target.game != record.target.game || b.target.root != record.target.root) {
+                return Err(Error::Record);
+            }
+            record.validate_placement()?;
+        }
+        Ok(record)
+    }
+
     fn select(&mut self, epoch: &str) -> Result<()> {
         if self.epoch == epoch {
             return Ok(());
@@ -133,21 +147,16 @@ impl Deployment {
         self.idle(target.game)?;
         let opened = target.open(&self.base)?;
         let id = files::fingerprint(&opened.identity)?;
-        let prior: Option<Record> = files::record(&self.base, &format!("{id}.json"))?;
+        let prior = Record::load(self, &id)?;
         let epoch = match &prior {
-            Some(r) if files::valid(&r.epoch, 48) => {
-                let epoch = r.others.iter().find(|b| b.target == target).map_or(&r.epoch, |b| &b.epoch);
-                if !files::valid(epoch, 48) {
-                    return Err(Error::Record);
-                }
-                epoch.clone()
+            Some(r) => {
+                r.others.iter().find(|b| b.target == target).map_or(&r.epoch, |b| &b.epoch).clone()
             }
-            Some(_) => return Err(Error::Record),
             None => files::token()?,
         };
         let binding = Installation { store: self.clone(), id: format!("{id}{epoch}") };
-        if prior.is_some() {
-            let record = binding.record()?;
+        if let Some(mut record) = prior {
+            record.select(&binding.id[64..])?;
             if record.target != target || record.view != opened.view {
                 return Err(Error::Setup("destination is already bound to another selection"));
             }
@@ -268,13 +277,9 @@ impl Installation {
     }
 
     fn read(&self) -> Result<Option<Record>> {
-        let mut record: Option<Record> = files::record(&self.store.base, &self.name())?;
+        let mut record = Record::load(&self.store, &self.id[..64])?;
         if let Some(record) = &mut record {
-            if record.format != 1 || files::fingerprint(&record.identity)? != self.id[..64] {
-                return Err(Error::Record);
-            }
             record.select(&self.id[64..])?;
-            record.validate_placement()?;
         }
         Ok(record)
     }

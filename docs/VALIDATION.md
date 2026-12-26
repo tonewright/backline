@@ -1,19 +1,25 @@
 # Test results and benchmarks
 
-Tests ran on Windows x64 and Ubuntu x64 under WSL on 2026-12-25. They used no live game or runtime DLL.
+Tests ran on Windows x64 and Ubuntu x64 under WSL on 2026-12-26. They used no live game or runtime DLL.
 
 ## What we tested
 
 | Test | Coverage |
 | --- | --- |
 | [Deployment](../tests/lifecycle.rs) | Install, update, repair, remove, export, stale approvals, changed files, aliases and hard links |
+| [Guarded discovery](../tests/lifecycle/discovery.rs) | Shared Steam roots, registration exclusion, stale identity and nested links |
 | [Managed runtimes](../tests/lifecycle/managed.rs) | Shared copies, rollback, disable, interrupted copies, cleanup, profile changes and tool conflicts |
-| [Launch tracking](../tests/handoff.rs) | Wrong target or session, unavailable routes, restart and clients exiting between polls |
+| [Launch tracking](../tests/handoff.rs) | Changed command, reused recovery ID, wrong target, restart and clients exiting between polls |
 | [Rust launcher](../examples/play.rs) | Native test client on both hosts. Linux uses real drive links and a simulated UMU runner. |
 | [Game-local](../examples/external.py) and [external](../examples/managed.py) Python launchers | One CLI call per step. Windows runs loopback ping. Linux runs sleep. |
 
 The Windows handoff test waits for the child to exit and disappear from the process list
 before the first session poll. An unknown snapshot or a timeout fails the test.
+
+A separate integration run on Ubuntu 24.04 used UMU-Proton 11.0-2e in non-Steam mode.
+An inert Windows client read an external text file and manifest through its guest path,
+answered a fresh challenge and exited. Its installation was mounted read-only. Prefix
+setup reported a missing `amdxcffx64.dll`. The test exercised no graphics provider.
 
 Unit tests cover signature rejection, incompatible releases, restoration order, lock contention
 and journal recovery. See [the migration checklist](COMPATIBILITY.md) for live tests still needed.
@@ -57,7 +63,7 @@ rejection of a changed file.
 | SHA-256 of 64 MiB in memory, 30 trials | 25.92 / 26.45 ms | 27.84 / 28.93 ms |
 | Detect a 64 MiB changed occupant, 30 trials | 53.70 / 63.34 ms | 32.90 / 35.90 ms |
 
-Before the [Prelude collector update](https://github.com/tonewright/prelude/blob/e6a5991fd9001a8020ce5d765a51260fae3f132b/docs/COST.md),
+Before the [Prelude collector update](https://github.com/tonewright/prelude/blob/40008b6cf6c9e574d4b08a05b7db732ca1b9638c/docs/COST.md),
 Windows medians were 25.92 ms for a snapshot, 27.41 ms for preview and 42.48 ms for reservation
 and cancellation.
 Locks and receipts also changed. Use Prelude's paired test to isolate the collector.

@@ -70,14 +70,10 @@ impl Deployment {
             let name = entry?.file_name();
             let Some(name) = name.to_str() else { continue };
             let Some(key) = name.strip_suffix(".json").filter(|s| files::valid(s, 64)) else { continue };
-            let record: crate::store::Record = files::record(&self.base, name)?.ok_or(Error::Record)?;
-            if record.format != 1 || files::fingerprint(&record.identity)? != key {
-                return Err(Error::Record);
-            }
+            let record = crate::store::Record::load(self, key)?.ok_or(Error::Record)?;
             if record.pending.is_some() {
                 return Err(Error::RecoveryRequired);
             }
-            record.validate_placement()?;
             visit(record.current);
         }
         Ok(())

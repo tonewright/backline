@@ -100,6 +100,10 @@ fn bound_session_needs_the_right_selection_and_fresh_dispatch() {
     wait_for_fixture_exit(&mut other_session);
     assert!(matches!(install.observe_session(&mut other_session), Err(Error::Stale)));
     drop(other_session);
+    let mut reused = launch.clone().bind(id.clone()).start().unwrap();
+    wait_for_fixture_exit(&mut reused);
+    assert!(matches!(install.observe_session(&mut reused), Err(Error::Stale)));
+    drop(reused);
     let mut session = request.start().unwrap();
     wait_for_fixture_exit(&mut session);
     let reopened = Deployment::open(base.join("state")).unwrap().target(install.id()).unwrap();
@@ -144,10 +148,42 @@ fn bound_session_needs_the_right_selection_and_fresh_dispatch() {
 
     let install = store.register(Target { placement: Placement::ManagedExternal, ..target }).unwrap();
     install.plan(Intent::Ensure { release: "demo-1".into() }).unwrap().apply(&install).unwrap();
-    let profile = backline_deploy::LaunchProfile::default();
+    let profile = backline_deploy::LaunchProfile {
+        arguments: launch.game_arguments().unwrap_or_default().iter()
+            .map(|s| s.to_str().unwrap().to_owned()).collect(),
+        tools: vec![],
+    };
     let hold = install.prepare_activation("demo-1", &profile).unwrap();
     assert!(matches!(install.begin_launch(&hold.token, launch.clone()), Err(Error::Blocked)));
-    let request = install.begin_activation_launch(&hold.token, &profile, launch).unwrap();
+    let changed = launch.clone().arg("--different");
+    #[cfg(windows)]
+    assert!(matches!(install.begin_activation_launch(&hold.token, &profile, changed.clone()), Err(Error::Stale)));
+    install.cancel(&hold.token).unwrap();
+    let identity = backline_deploy::PresentationIdentity { v: 1, sha256: "cd".repeat(32) };
+    #[cfg(windows)]
+    {
+        let raw = Launch::windows(description.at(&root).unwrap()).windows_raw("--exact no-tests-selected");
+        assert!(matches!(install.prepare_bound_activation_launch("demo-1", &profile, &identity, &raw),
+                         Err(Error::Setup(_))));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        fs::write(base.join("proton"), "fixture").unwrap();
+        let umu = Launch::umu(description.at(&root).unwrap(), launch.target().prefix().unwrap().clone(),
+                              prelude::Umu::new("/bin/true", base)).arg("--different");
+        assert!(matches!(install.prepare_bound_activation_launch("demo-1", &profile, &identity, &umu),
+                         Err(Error::Stale)));
+    }
+    let hold = install.prepare_bound_activation_launch("demo-1", &profile, &identity, &launch).unwrap();
+    assert!(matches!(install.begin_bound_activation(&hold.token, &profile, &identity), Err(Error::Stale)));
+    assert!(matches!(install.begin_activation_launch(&hold.token, &profile, launch.clone()), Err(Error::Stale)));
+    assert!(matches!(install.begin_bound_activation_launch(&hold.token, &profile, &identity, changed), Err(Error::Stale)));
+    #[cfg(target_os = "linux")]
+    {
+        let other_env = launch.clone().env("FIXTURE_RUNNER", "changed");
+        assert!(matches!(install.begin_bound_activation_launch(&hold.token, &profile, &identity, other_env), Err(Error::Stale)));
+    }
+    let request = install.begin_bound_activation_launch(&hold.token, &profile, &identity, launch).unwrap();
     let mut managed = request.start().unwrap();
     wait_for_fixture_exit(&mut managed);
     let (observed, snapshot) = install.observe_session(&mut managed).unwrap();

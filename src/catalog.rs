@@ -176,17 +176,34 @@ fn overlaps(a: &Path, b: &Path) -> bool {
 
 impl Target {
     pub(crate) fn destination(&self) -> Result<(Dir, [u64; 2])> {
-        self.binaries(files::directory(&files::absolute(&self.root)?)?)
+        self.game.binaries(files::directory(&files::absolute(&self.root)?)?)
     }
+}
 
-    fn binaries(&self, mut dir: Dir) -> Result<(Dir, [u64; 2])> {
-        for part in Path::new(self.game.directory()).components() {
-            dir = dir.open_dir_nofollow(part.as_os_str())?;
+impl Game {
+    pub(crate) fn binaries(self, mut dir: Dir) -> Result<(Dir, [u64; 2])> {
+        for part in Path::new(self.directory()).components() {
+            let name = part.as_os_str();
+            dir = match dir.open_dir_nofollow(name) {
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::NotADirectory | std::io::ErrorKind::NotFound) => {
+                    // Unix can report ENOTDIR for a refused symlink. A missing layout is
+                    // skippable in discovery, a link to another installation is not.
+                    match dir.symlink_metadata(name) {
+                        Ok(info) if info.is_file() => return Err(e.into()),
+                        Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => return Err(e.into()),
+                        Err(other) => return Err(other.into()),
+                        Ok(_) => return Err(Error::UnsafePath(name.to_string_lossy().into_owned())),
+                    }
+                }
+                other => other?,
+            };
         }
         let id = dir.dir_metadata()?;
         Ok((dir, [id.dev(), id.ino()]))
     }
+}
 
+impl Target {
     pub(crate) fn open(&self, store: &Path) -> Result<Opened> {
         if self.placement == Placement::PrefixOnly {
             return Err(Error::LayoutUnverified);
@@ -199,7 +216,7 @@ impl Target {
         let [starter, client] = self.game.images();
         let parent = files::directory(&root)?;
         files::required(&parent, starter)?;
-        let (dir, identity) = self.binaries(parent)?;
+        let (dir, identity) = self.game.binaries(parent)?;
         if starter != client || !self.game.directory().is_empty() {
             files::required(&dir, client)?;
         }

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 stringwright
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Independent launcher consuming activation v1. Uses only Python's standard library and Backline's CLI."""
+"""An existing runner requests permission to continue once. All files are disposable."""
 
 import hashlib
 import json
@@ -46,15 +46,53 @@ def adapter(contract, target, client, profile):
     marker = (directory / artifact["destination"]).read_bytes()
     if marker != b"demo-1" or hashlib.sha256(marker).hexdigest() != artifact["sha256"]:
         raise RuntimeError("Unknown demo runtime")
-    print("Selected", marker.decode(), "at", contract["guest_directory"])
-    return [client, *profile["arguments"]]
+    return [str(client), *profile["arguments"]]
+
+
+def presentation(command, contract, profile, selection):
+    """This process is the runner. A real adapter also checks its prefix session and provider."""
+    plan = dict(format="example-runner-v1", runner=os.getpid(), command=command, profile=profile,
+                client_sha256=hashlib.sha256(Path(command[0]).read_bytes()).hexdigest(),
+                activation=contract, selection=selection)
+    encoded = json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()
+    return dict(v=1, sha256=hashlib.sha256(encoded).hexdigest())
+
+
+def continue_once(rpc, target, selection, client, profile, env):
+    physical = rpc("lookup", game=selection["game"], root=selection["root"])
+    binding = rpc("registration", target=target)
+    if (binding["target"] != selection or binding["directory_identity"] != physical["directory_identity"]
+            or physical["bindings"] != [target]):
+        raise RuntimeError("Review the selected installation")
+    preview = rpc("preview_activation", target=target, profile=profile)
+    command = adapter(preview, target, client, profile)
+    reviewed = presentation(command, preview, profile, binding)
+    hold = rpc("prepare_bound_activation", target=target, release="demo-1",
+               profile=profile, presentation=reviewed)
+    try:
+        if preview != hold["activation"]:
+            raise RuntimeError("Runtime changed")
+        current = presentation(command, preview, profile, binding)
+        if current != reviewed:
+            raise RuntimeError("Runner inputs changed")
+    except Exception:
+        rpc("cancel", target=target, token=hold["token"])
+        raise
+
+    # A lost begin reply is ambiguous. Never retry. Persist the session privately before continuing.
+    sent = rpc("begin_bound_activation", target=target, token=hold["token"],
+               profile=profile, presentation=current)
+    # Continue the runner's existing client path exactly once. Never start a second runner.
+    dispatch(rpc, target, sent, command, env)
+    return Path(preview["directory"])
 
 
 def run(binary, scratch):
     rpc, env, root, mods, client, arguments = fixture(binary, scratch)
     caps = rpc("capabilities")
-    if 1 not in caps.get("activation", []) or "managed_external" not in caps["placements"]:
-        raise RuntimeError("This Backline lacks managed activation v1")
+    if (1 not in caps.get("activation", []) or "managed_external" not in caps["placements"]
+            or 1 not in caps.get("presentation", []) or not caps.get("lookup")):
+        raise RuntimeError("This Backline lacks bound activation")
 
     # Show actionable conflicts before acquiring anything. This fixture then starts with both tools off.
     tools = [dict(id=name, claims=["dxgi"]) for name in ("overlay", "upscaler")]
@@ -81,25 +119,15 @@ def run(binary, scratch):
 
     rpc("stage", game="example", release="demo-1", directory=str(scratch))
     commit("ensure", release="demo-1")
-    hold = rpc("prepare_activation", target=target, release="demo-1", profile=profile)
-    try:
-        command = adapter(hold["activation"], target, client, profile)
-        if list(root.iterdir()) != [client]:
-            raise RuntimeError("Unexpected game-local deployment")
-    except Exception:
-        rpc("cancel", target=target, token=hold["token"])
-        raise
-
-    # A lost begin reply is ambiguous. Never retry the start. Reconcile using status and the owner.
-    sent = rpc("begin_activation", target=target, token=hold["token"], profile=profile)
-    # A production adapter saves the session privately before invoking its runner exactly once.
-    dispatch(rpc, target, sent, command, env)
+    if list(root.iterdir()) != [client]:
+        raise RuntimeError("Unexpected game-local deployment")
+    runtime = continue_once(rpc, target, selection, client, profile, env)
     commit("disable")
     commit("remove")
     rpc("unregister", target=target)
     cleanup = rpc("collection", game="example")
     rpc("collect", game="example", revision=cleanup["revision"])
-    if Path(hold["activation"]["directory"]).exists() or list(root.iterdir()) != [client]:
+    if runtime.exists() or list(root.iterdir()) != [client]:
         raise RuntimeError("Unexpected files after collection")
     print("Observed the client and collected the unpinned runtime.")
 

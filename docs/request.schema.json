@@ -14,6 +14,59 @@
         {
           "type": "object",
           "properties": {
+            "op": { "const": "lookup" },
+            "game": { "$ref": "#/$defs/game" },
+            "root": { "type": "string" }
+          },
+          "required": [ "op", "game", "root" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "registration" },
+            "target": { "$ref": "#/$defs/target" }
+          },
+          "required": [ "op", "target" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "preview_activation" },
+            "target": { "$ref": "#/$defs/target" },
+            "profile": { "$ref": "#/$defs/profile" }
+          },
+          "required": [ "op", "target", "profile" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "prepare_bound_activation" },
+            "target": { "$ref": "#/$defs/target" },
+            "release": { "type": "string" },
+            "profile": { "$ref": "#/$defs/profile" },
+            "presentation": { "$ref": "#/$defs/presentation" }
+          },
+          "required": [ "op", "target", "release", "profile", "presentation" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": { "const": "begin_bound_activation" },
+            "target": { "$ref": "#/$defs/target" },
+            "token": { "type": "string" },
+            "profile": { "$ref": "#/$defs/profile" },
+            "presentation": { "$ref": "#/$defs/presentation" }
+          },
+          "required": [ "op", "target", "token", "profile", "presentation" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
             "op": { "const": "collection" },
             "game": { "$ref": "#/$defs/game" }
           },
@@ -311,6 +364,15 @@
   "required": [ "v", "id", "request" ],
   "additionalProperties": false,
   "$defs": {
+    "presentation": {
+      "type": "object",
+      "properties": {
+        "v": { "const": 1 },
+        "sha256": { "$ref": "#/$defs/revision" }
+      },
+      "required": [ "v", "sha256" ],
+      "additionalProperties": false
+    },
     "game": { "enum": [ "example", "wuwa", "zzz" ] },
     "target": { "type": "string", "pattern": "^[a-f0-9]{112}$" },
     "revision": { "type": "string", "pattern": "^[a-f0-9]{64}$" },

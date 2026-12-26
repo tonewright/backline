@@ -3,6 +3,43 @@
 Start with the [Rust or CLI setup](../README.md). This guide uses Rust method names.
 Other languages can use the [JSON commands](PROTOCOL.md).
 
+## Find an existing registration
+
+For one root, use `store.lookup_guarded(game, absolute_root)`. For several candidates,
+share a discovery guard to check activity once per pass.
+
+```rust
+use backline_deploy::{Deployment, Game, Result, prelude::{Candidate, Steam}};
+
+fn survey(store: &Deployment, game: Game, steam: &Steam) -> Result<Vec<(Candidate, Vec<String>)>> {
+    let pass = store.discovery_guard(game)?;
+    let found = steam.discover_guarded(&game.description()?, |root| {
+        pass.lookup(root).map_err(std::io::Error::other)
+    });
+    for problem in found.problems() {
+        eprintln!("{}", problem.error);
+    }
+    let mut choices = Vec::new();
+    for candidate in found.games() {
+        let guard = pass.lookup(candidate.install().root())?;
+        choices.push((candidate.clone(), guard.bindings().to_vec()));
+    }
+    pass.check()?;
+    Ok(choices)
+}
+```
+
+Keep each Steam candidate even when several share a directory. A guard refusal never
+authorizes an unguarded retry.
+Use the same callback for `Game::locate_guarded`. The pass protects registration and excludes
+cooperating starts. The lookup guard protects the destination during each read. A missing nested
+directory has no identity. An unregistered directory has no binding IDs. Neither grants write access.
+
+Select an ID explicitly. Hold `store.target(id)?.read_guard()?` for prefix and product reads.
+Use `guard.registration()?` to revalidate the original typed target, view, physical directory and
+shared binding IDs. Compare these with the reviewed selection. Drop all guards before reserving
+or changing anything. JSON callers receive snapshots only.
+
 ## Register an installation
 
 Use `Deployment::open_user()` in every application managing the same installation.
@@ -123,7 +160,7 @@ Use `backline_deploy::prelude` so the types match. The [Play example](../example
 runs the whole sequence.
 
 1. Under a read guard, call `game.description()?.at(&root)?` and build a `Launch`.
-   Check the [route](https://github.com/tonewright/prelude/blob/e6a5991fd9001a8020ce5d765a51260fae3f132b/docs/INTEGRATIONS.md)
+   Check the [route](https://github.com/tonewright/prelude/blob/40008b6cf6c9e574d4b08a05b7db732ca1b9638c/docs/INTEGRATIONS.md)
    and drop the guard before reserving.
 2. After reserving, call `install.begin_launch(&reservation.token, launch)`. Backline checks the
    title, installation, prefix and command before consuming the token.
