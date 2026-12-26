@@ -10,7 +10,7 @@ fn fixture(game: Game) -> Release {
         slot, name: slot.name().into(), destination: slot.name().into(), size: Some(1),
         sha256: files::hash(slot.name().as_bytes()), url: String::new(),
     }).collect();
-    Release { sequence: 1, version: "1".into(), artifacts }
+    Release { layout: None, sequence: 1, version: "1".into(), artifacts }
 }
 
 #[test]

@@ -7,6 +7,7 @@
 | Bind an external runtime to a runner or Prelude launch | [External activation](docs/ACTIVATION.md) |
 | Look up a JSON request or error | [CLI reference](docs/PROTOCOL.md) |
 | Migrate files or recover a failed launch | [Placement and recovery](docs/PLACEMENT.md) |
+| Choose, migrate or roll back a WuWa layout | [ONE-WAY-IN](docs/ONE-WAY-IN.md) |
 | Switch an existing installer to Backline | [Migration checklist](docs/COMPATIBILITY.md) |
 | Check test coverage and performance | [Validation](docs/VALIDATION.md) |
 | Protect user data or report a vulnerability | [Security](SECURITY.md) |

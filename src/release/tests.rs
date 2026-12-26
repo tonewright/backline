@@ -11,7 +11,7 @@ fn signed(text: &str, game: Game) -> Result<Release> {
     let keys = [pair.public_key().as_ref().to_vec()];
     assert!(parse(b"other", &sig, &keys, false).is_err());
     assert!(parse(text.as_bytes(), &sig, &[], false).is_err());
-    select(&parse(text.as_bytes(), &sig, &keys, false)?, game, "1")
+    select(&parse(text.as_bytes(), &sig, &keys, false)?, game, "1", None)
 }
 
 fn index(files: &[&str]) -> String {

@@ -85,7 +85,7 @@ fn both_real_layouts_reject_case_aliases() {
     for name in ["DxGi.dll", "D3D12.DLL", "Overtone-Chain", "D3D11.dll", "Dxgi.ReShade.dll", "D3D12.ReShade.DLL"] {
         fs::write(root.path().join(name), "foreign").unwrap();
         for game in [Game::Wuwa, Game::Zzz] {
-            assert!(check_aliases(&dir, game).is_err());
+            assert!(scan_directory(&dir, game, false).is_err());
         }
         fs::remove_file(root.path().join(name)).unwrap();
     }
@@ -105,14 +105,14 @@ fn multi_file_failure_restores_the_original_compiler() {
     let objects = install.store.objects();
     files::cache(&objects, &b"new"[..], &planned, None).unwrap();
     let release = crate::Release {
-        sequence: 1, version: "fixture".into(),
+        layout: None, sequence: 1, version: "fixture".into(),
         artifacts: [Slot::Compiler, Slot::D3d12, Slot::Dxgi].map(|slot| crate::Artifact {
             name: slot.name().into(), destination: slot.name().into(), slot, sha256: planned.clone(),
             url: String::new(), size: Some(3),
         }).to_vec(),
     };
     let intent = Intent::Ensure { release: "fixture".into() };
-    let seen = observe(&dir, Game::Wuwa, true).unwrap();
+    let seen = observe(&dir, Game::Wuwa, Scan::Active).unwrap();
     let plan = plan::build(Game::Wuwa, install.id(), intent, &record.current, Some(&release), seen).unwrap();
     let cancelled = install.execute(&mut record, Some(&dir), plan.clone(), |file| file.completed == 0);
     assert!(matches!(cancelled, Err(Error::Cancelled)));
@@ -133,9 +133,9 @@ fn loose_chains_block_even_with_unoccupied_runtime_slots() {
     let dir = files::directory(root.path()).unwrap();
     for name in ["dxgi.reshade.dll", "d3d12.reshade.dll"] {
         fs::write(root.path().join(name), "loose").unwrap();
-        let seen = observe(&dir, Game::Wuwa, true).unwrap();
+        let seen = observe(&dir, Game::Wuwa, Scan::Active).unwrap();
         assert_eq!(seen.conflicts, [name]);
-        assert!(observe(&dir, Game::Wuwa, false).unwrap().conflicts.is_empty());
+        assert!(observe(&dir, Game::Wuwa, Scan::Passive).unwrap().conflicts.is_empty());
         fs::remove_file(root.path().join(name)).unwrap();
     }
 }
@@ -169,11 +169,11 @@ fn independent_provider_must_restore_all_supported_slots() {
     let delegate = Intent::Delegate { owner: owner.clone() };
     let game = Game::Wuwa;
     let receipt = crate::plan::Receipt::default();
-    let seen = observe(&dir, game, true).unwrap();
+    let seen = observe(&dir, game, Scan::Active).unwrap();
     let external = plan::build(game, "id", delegate, &receipt, None, seen).unwrap().next;
     let reclaim = Intent::Reclaim { owner };
     fs::write(scratch.path().join("winmm.dll"), "other").unwrap();
-    let mut seen = observe(&dir, game, true).unwrap();
+    let mut seen = observe(&dir, game, Scan::Active).unwrap();
     crate::addons::inspect(&dir, &mut seen, &reclaim, &external).unwrap();
     assert!(matches!(plan::build(game, "id", reclaim, &external, None, seen), Err(Error::Blocked)));
 }

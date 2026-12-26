@@ -255,6 +255,7 @@ impl Installation {
         let release = bundle.as_ref().map(|b| &b.release);
         let revision = files::fingerprint(&(1, self.id(), &intent, old, release, seen, &steps))?;
         Ok(Plan {
+            layout: None, local: None,
             bindings: Vec::new(), original_compiler: None, steps, revision, intent, bundle,
             generation: old.generation, changes: Vec::new(), next,
         })
@@ -294,7 +295,7 @@ impl Installation {
                 slots.push(crate::Occupant { name, sha256, drifted, owned: !drifted });
             }
         }
-        Ok(crate::Inspection { slots, conflicts })
+        Ok(crate::Inspection { layout: None, slots, conflicts })
     }
 }
 

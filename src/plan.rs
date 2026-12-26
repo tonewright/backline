@@ -12,7 +12,21 @@ use crate::{Game, Release, Result, files};
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Intent {
-    /// Install or reconcile one exact staged version.
+    /// Install a complete game-local layout on a clean registration.
+    Install {
+        /// Runtime version in the accepted index.
+        release: String,
+        /// Explicit selection retained across upgrades and repair.
+        layout: crate::RuntimeLayout,
+    },
+    /// Switch a complete WuWa Proxy receipt to Standalone at its current version.
+    MigrateLayout {
+        /// Destination layout. Reverse a transition with RollbackLayout.
+        layout: crate::RuntimeLayout,
+    },
+    /// Restore the exact previous WuWa Proxy release and ownership.
+    RollbackLayout,
+    /// Install the default or reconcile the selected layout at one exact staged version.
     Ensure {
         /// Runtime version in the accepted index.
         release: String,
@@ -93,6 +107,11 @@ pub struct Step {
 /// Read-only description of desired state. The executor always recomputes it.
 #[derive(Clone, Debug, Serialize)]
 pub struct Plan {
+    /// Game-local runtime after a successful commit, if any.
+    pub layout: Option<crate::RuntimeLayout>,
+    /// Exact before and after inventories for ready explicit WuWa operations.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local: Option<crate::LayoutPreview>,
     /// Every local binding affected by this plan, included in the approval.
     pub bindings: Vec<String>,
     /// SHA-256 of the compiler this deployment would restore on removal, when applicable.
@@ -138,7 +157,12 @@ pub(crate) struct Ownership {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Receipt {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<crate::RuntimeLayout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollback: Option<crate::layout::Rollback>,
     pub generation: u64,
     #[serde(default)]
     pub external: Option<External>,
@@ -176,10 +200,13 @@ pub(crate) fn build(
     }
     let desired = |slot| release?.artifact(slot).map(|a| &a.sha256);
     let mut next = Receipt {
+        layout: release.and_then(Release::layout),
+        rollback: old.rollback_for(&intent)?,
         version: release.map(|r| r.version.clone()),
         generation: old.generation,
         ..Receipt::default()
     };
+    let strict = game == Game::Wuwa && (next.layout.is_some() || old.layout.is_some());
     let mut changes = Vec::new();
     let mut steps = Vec::new();
     // Retire old activation in reverse dependency order before installing replacements.
@@ -194,6 +221,11 @@ pub(crate) fn build(
         if let (Some(artifact), Some(size)) = (artifact, seen.sizes.get(&slot))
             && wanted == before {
             artifact.check_size(*size)?;
+        }
+        if strict && (ours.is_none() && before.is_some() && matches!(slot, Slot::Dxgi | Slot::Startup)
+            || ours.is_some_and(|o| before.is_none() && (intent.transition() || o.borrowed && intent != Intent::Remove))) {
+            steps.push(Step { name: slot.name().into(), action: Action::Block, reason: Some("layout_conflict") });
+            continue;
         }
         let Some((mut action, mut reason)) = decide(game, slot, &intent, before, ours, wanted) else {
             continue;
@@ -248,10 +280,20 @@ pub(crate) fn build(
     if next != *old || !changes.is_empty() {
         next.generation = old.generation.checked_add(1).ok_or(crate::Error::Record)?;
     }
-    let revision = files::fingerprint(&(1, id, &intent, old, release, &seen, &steps))?;
+    let ready = !steps.iter().any(|s| s.action == Action::Block);
+    if intent == Intent::RollbackLayout && ready
+        && old.rollback.as_ref().is_none_or(|saved| next.slots != saved.slots) {
+        return Err(crate::Error::Blocked);
+    }
+    let local = (strict && ready).then(|| crate::LayoutPreview::new(old, &next, &seen, &changes));
+    let revision = if next.layout.is_some() || old.layout.is_some() {
+        files::fingerprint(&(2, id, &intent, old, &next, release, &seen, &steps))?
+    } else {
+        files::fingerprint(&(1, id, &intent, old, release, &seen, &steps))?
+    };
     let original_compiler = next.slots.get(&Slot::Compiler).and_then(|item| item.original.clone());
     Ok(Plan {
-        bundle: None,
+        bundle: None, layout: next.selected(game), local,
         bindings: vec![id.into()], original_compiler, steps, revision, intent,
         generation: old.generation, changes, next,
     })
@@ -289,7 +331,7 @@ fn decide(
             (_, None) if before == wanted => (Borrow, None),
             (_, Some(_)) if before == wanted => (Keep, None),
             (_, Some(entry)) if !entry.borrowed => (Update, None),
-            (_, None) if slot == Slot::Compiler && matches!(intent, Intent::Ensure { .. }) => (Preserve, None),
+            (_, None) if slot == Slot::Compiler && matches!(intent, Intent::Ensure { .. } | Intent::Install { .. }) => (Preserve, None),
             (_, None) if slot == Slot::Startup => (Keep, Some("optional_slot_occupied")),
             _ => (Block, Some("foreign_occupant")),
         });
@@ -340,7 +382,7 @@ fn transfer(id: &str, intent: Intent, old: &Receipt, seen: &Observation) -> Resu
     let next = Receipt { generation, external, ..Receipt::default() };
     let steps = vec![Step { name: "ownership".into(), action: Action::Transfer, reason: None }];
     Ok(Plan {
-        bundle: None,
+        bundle: None, layout: None, local: None,
         bindings: vec![id.to_owned()], original_compiler: None, steps, revision, intent, generation: old.generation,
         changes: Vec::new(), next,
     })

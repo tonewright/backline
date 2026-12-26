@@ -32,6 +32,7 @@ cargo run --locked --example play
 | Goal | Guide |
 | --- | --- |
 | Install beside the game executable | [Game-local placement](docs/PLACEMENT.md) (default) |
+| Test WuWa’s standalone D3D12 runtime | [Game-local layouts and rollback](docs/ONE-WAY-IN.md). Proxy remains the default. |
 | Keep files outside the game and let Backline manage versions | [External activation](docs/ACTIVATION.md). Your launcher must support loading from that directory. |
 | Manage files with your own installer | [Export and delegation](docs/INTEGRATION.md#own-the-files-yourself) |
 

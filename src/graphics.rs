@@ -158,14 +158,19 @@ pub(crate) fn occupants(dir: &Dir) -> Result<Vec<&'static str>> {
     for entry in dir.entries()? {
         let name = entry?.file_name();
         let Some(raw) = name.to_str() else { continue };
-        let normalized = raw.trim_end_matches([' ', '.']);
-        let reserved = PROXIES.into_iter().filter_map(Resource::proxy).chain(crate::transaction::CHAINS);
-        for slot in reserved {
-            if normalized.eq_ignore_ascii_case(slot)
-                && !(raw == "overtone-chain" && crate::addons::inactive_chain(dir)?) {
-                found.insert(slot);
-            }
+        if let Some(slot) = occupant(dir, raw)? {
+            found.insert(slot);
         }
     }
     Ok(found.into_iter().collect())
+}
+
+pub(crate) fn occupant(dir: &Dir, raw: &str) -> Result<Option<&'static str>> {
+    let normalized = raw.trim_end_matches([' ', '.']);
+    let mut reserved = PROXIES.into_iter().filter_map(Resource::proxy).chain(crate::transaction::CHAINS);
+    let slot = reserved.find(|slot| normalized.eq_ignore_ascii_case(slot));
+    if raw == "overtone-chain" && crate::addons::inactive_chain(dir)? {
+        return Ok(None);
+    }
+    Ok(slot)
 }

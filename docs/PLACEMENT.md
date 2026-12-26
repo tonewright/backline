@@ -9,15 +9,16 @@ This guide covers files beside the game. For a runtime outside the game, see
 
 | Game | Destination | Installation order |
 | --- | --- | --- |
-| WuWa | `Client/Binaries/Win64` under the selected root | Compiler, optional schema, D3D12 stub, DXGI runtime, optional startup library |
+| WuWa default | `Client/Binaries/Win64` under the selected root | Compiler, optional schema, D3D12 stub, DXGI runtime, optional startup library |
 | ZZZ | Game root | Compiler, optional schema, D3D12 runtime. Existing DXGI blocks activation. |
 | Example | Game root | `backline-example.txt` containing `demo-1` or `demo-2` |
 
 WuWa starts `Wuthering Waves.exe` and runs `Client-Win64-Shipping.exe`. ZZZ uses
 `ZenlessZoneZero.exe` for both. The example requires `Backline-Example.exe`.
 
-Backline uses fixed destinations and a separately pinned compiler. It can skip the optional
-startup module if another tool occupies `version.dll`.
+The default WuWa policy can skip startup when another tool occupies `version.dll`.
+[Explicit WuWa layouts](ONE-WAY-IN.md) require a complete image and reject foreign proxies.
+All policies use the same pinned compiler.
 
 | What Backline finds | What it does |
 | --- | --- |

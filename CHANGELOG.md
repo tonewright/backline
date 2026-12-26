@@ -4,6 +4,11 @@
 
 ### Deployment
 
+- Select a persistent game-local WuWa layout. Preview and migrate a complete Proxy deployment
+  to Standalone, then roll back to the saved Proxy version. Proxy remains the default.
+- Verify both staged layouts before migration and read back installed files before committing.
+  Explicit selections use record format 2. Existing format 1 registrations remain readable.
+
 - Discover physical registrations and verify typed targets under read leases.
 - Bind an external runtime to an existing runner or a specific Prelude command.
   Existing activation calls remain available. Direct Windows and UMU launches must match

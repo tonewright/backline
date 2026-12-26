@@ -173,6 +173,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "resolve" },
+            "layout": { "$ref": "#/$defs/layout" },
             "game": { "$ref": "#/$defs/game" },
             "release": { "type": "string" },
             "directory": { "type": "string" }
@@ -184,6 +185,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "missing" },
+            "layout": { "$ref": "#/$defs/layout" },
             "game": { "$ref": "#/$defs/game" },
             "release": { "type": "string" }
           },
@@ -194,6 +196,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "stage" },
+            "layout": { "$ref": "#/$defs/layout" },
             "game": { "$ref": "#/$defs/game" },
             "release": { "type": "string" },
             "directory": { "type": "string" }
@@ -205,6 +208,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "eviction" },
+            "layout": { "$ref": "#/$defs/layout" },
             "game": { "$ref": "#/$defs/game" },
             "release": { "type": "string" }
           },
@@ -215,6 +219,7 @@
           "type": "object",
           "properties": {
             "op": { "const": "evict" },
+            "layout": { "$ref": "#/$defs/layout" },
             "game": { "$ref": "#/$defs/game" },
             "release": { "type": "string" },
             "revision": { "$ref": "#/$defs/revision" }
@@ -477,8 +482,34 @@
         }
       }
     },
+    "layout": { "enum": [ "proxy", "standalone" ] },
     "intent": {
       "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": { "const": "install" },
+            "release": { "type": "string" },
+            "layout": { "$ref": "#/$defs/layout" }
+          },
+          "required": [ "action", "release", "layout" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": { "const": "migrate_layout" },
+            "layout": { "const": "standalone" }
+          },
+          "required": [ "action", "layout" ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": { "action": { "const": "rollback_layout" } },
+          "required": [ "action" ],
+          "additionalProperties": false
+        },
         {
           "type": "object",
           "properties": { "action": { "const": "disable" } },

@@ -72,6 +72,9 @@ Check `status.view` against the paths the Windows runtime sees.
   (the receipt). Show all affected IDs (`plan.bindings`) before approval. Detach extra IDs with
   `unregister` before removal. Detaching leaves the files in place.
 
+For an explicit [WuWa layout](ONE-WAY-IN.md), stage through `store.source` and check
+`status.layout` on upgrades. The registration, launch route and prefix stay the same.
+
 ## Configure the profile
 
 Ask separately before editing settings. `Edit::Paths` updates `Install` and `Library` for the

@@ -8,7 +8,7 @@ use ring::signature;
 use serde::{Deserialize, Serialize};
 use time::{Date, OffsetDateTime, macros::format_description};
 
-use crate::{Error, Game, Result, files};
+use crate::{Error, Game, Result, RuntimeLayout, files};
 
 const KEYS: [&str; 2] = [
     "a86b5d6075466797f555a237d88d82d699301519b27f589ec3636e32728a7774",
@@ -16,6 +16,31 @@ const KEYS: [&str; 2] = [
 ];
 
 const COMPILER: &str = "9a5100511e127c6a2fc78edf984f95074a76d35b90c90c4d342430a5ae160e9b";
+
+fn keys() -> &'static [Vec<u8>] {
+    static TRUSTED: std::sync::OnceLock<Vec<Vec<u8>>> = std::sync::OnceLock::new();
+    TRUSTED.get_or_init(|| {
+        let keys = KEYS.map(|k| hex::decode(k).expect("embedded key"));
+        #[cfg(test)]
+        {
+            use ring::signature::KeyPair;
+            keys.into_iter().chain([crate::one_way::signer().public_key().as_ref().to_vec()]).collect()
+        }
+        #[cfg(not(test))]
+        keys.into()
+    })
+}
+
+fn compiler_digest() -> String {
+    #[cfg(test)]
+    {
+        assert!(files::valid(COMPILER, 64));
+        files::hash(crate::one_way::COMPILER)
+    }
+    #[cfg(not(test))]
+    COMPILER.into()
+}
+
 const DXC: &str = "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2607/dxc_2026_07_29.zip#bin/x64/dxcompiler.dll";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
@@ -91,12 +116,19 @@ impl Artifact {
 /// A selected compatible runtime. Obtained through [crate::Deployment::resolve].
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Release {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) layout: Option<RuntimeLayout>,
     pub(crate) sequence: u64,
     pub(crate) version: String,
     pub(crate) artifacts: Vec<Artifact>,
 }
 
 impl Release {
+    /// Explicit local selection, or None for the original game defaults.
+    pub fn layout(&self) -> Option<RuntimeLayout> {
+        self.layout
+    }
+
     /// Exact release chosen by the caller.
     pub fn version(&self) -> &str {
         &self.version
@@ -118,7 +150,7 @@ impl Release {
         let name = Slot::Example.name().to_owned();
         Ok(Self {
             version: version.into(),
-            sequence: 0,
+            sequence: 0, layout: None,
             artifacts: vec![Artifact {
                 name: name.clone(),
                 destination: name,
@@ -167,22 +199,19 @@ pub(crate) struct Accepted {
 }
 
 impl Accepted {
-    pub fn verify(&self, bytes: &[u8], game: Game, version: &str, installed: bool) -> Result<Release> {
-        let keys = KEYS.map(|k| hex::decode(k).expect("embedded key"));
-        let index = parse(bytes, &self.signature, &keys, installed)?;
-        let selected = select(&index, game, version)?;
-        if self.digest != files::hash(bytes) || self.sequence != selected.sequence {
+    pub fn verify(&self, bytes: &[u8], installed: bool) -> Result<Index> {
+        let index = parse(bytes, &self.signature, keys(), installed)?;
+        if self.digest != files::hash(bytes) || self.sequence != index.sequence {
             return Err(Error::Record);
         }
-        Ok(selected)
+        Ok(index)
     }
 }
 
 pub(crate) fn accept(dir: &Dir, floor: Option<&Accepted>) -> Result<(Accepted, Vec<u8>, Index)> {
     let bytes = files::read(dir, "index.toml", files::INDEX_LIMIT)?;
     let signature = String::from_utf8(files::read(dir, "index.toml.sig", 512)?).map_err(|_| Error::Record)?;
-    let keys = KEYS.map(|k| hex::decode(k).expect("embedded key"));
-    let index = parse(&bytes, &signature, &keys, false)?;
+    let index = parse(&bytes, &signature, keys(), false)?;
     let digest = files::hash(&bytes);
     if floor.is_some_and(|f| f.sequence > index.sequence || (f.sequence == index.sequence && f.digest != digest)) {
         return Err(Error::Release("older or inconsistent release index"));
@@ -204,7 +233,7 @@ fn parse(bytes: &[u8], signature: &str, keys: &[Vec<u8>], installed: bool) -> Re
     Ok(index)
 }
 
-pub(crate) fn select(index: &Index, game: Game, version: &str) -> Result<Release> {
+pub(crate) fn select(index: &Index, game: Game, version: &str, layout: Option<RuntimeLayout>) -> Result<Release> {
     let mut rows = index.release.iter().filter(|r| r.product == "runtime" && r.version == version);
     let row = rows.next().ok_or(Error::Release("no such runtime"))?;
     let contracts: BTreeMap<String, u32> = toml::from_str(include_str!("contracts.toml")).expect("contract pins");
@@ -212,26 +241,28 @@ pub(crate) fn select(index: &Index, game: Game, version: &str) -> Result<Release
         return Err(Error::Release("ambiguous, withdrawn or incompatible runtime"));
     }
 
+    let selected = layout.or_else(|| game.runtime_layouts(crate::Placement::GameLocal).first().copied());
+    let strict = layout.is_some() && game == Game::Wuwa;
     let mut artifacts = Vec::new();
     for &slot in Slot::all(game) {
         let name = match slot {
             Slot::Compiler => {
                 artifacts.push(Artifact {
                     name: slot.name().into(), destination: slot.name().into(), url: DXC.into(),
-                    sha256: COMPILER.into(), size: None, slot,
+                    sha256: compiler_digest(), size: None, slot,
                 });
                 continue;
             }
             Slot::Schema => slot.name(),
-            Slot::D3d12 if game == Game::Zzz => "overtone-d3d12-runtime.dll",
+            Slot::D3d12 if selected == Some(RuntimeLayout::Standalone) => "overtone-d3d12-runtime.dll",
             Slot::D3d12 => "overtone-d3d12.dll",
-            Slot::Dxgi if game == Game::Wuwa => "overtone-dxgi.dll",
-            Slot::Startup if game == Game::Wuwa => "overtone-start.dll",
+            Slot::Dxgi if selected == Some(RuntimeLayout::Proxy) => "overtone-dxgi.dll",
+            Slot::Startup if selected == Some(RuntimeLayout::Proxy) => "overtone-start.dll",
             _ => continue,
         };
         let mut files = row.file.iter().filter(|a| a.name == name);
         let Some(asset) = files.next() else {
-            if matches!(slot, Slot::Schema | Slot::Startup) {
+            if !strict && matches!(slot, Slot::Schema | Slot::Startup) {
                 continue;
             }
             return Err(Error::Release("runtime lacks a required module"));
@@ -239,6 +270,12 @@ pub(crate) fn select(index: &Index, game: Game, version: &str) -> Result<Release
         if files.next().is_some() || !files::valid(&asset.sha256, 64) || asset.size == 0 || asset.size > files::ARTIFACT_LIMIT
             || asset.machine.as_deref().is_some_and(|m| m != "windows-x86_64") {
             return Err(Error::Release("invalid or incompatible artifact"));
+        }
+        if strict && slot == Slot::D3d12 && row.file.iter().any(|other| {
+            matches!(other.name.as_str(), "overtone-d3d12.dll" | "overtone-d3d12-runtime.dll")
+                && other.name != name && other.sha256.eq_ignore_ascii_case(&asset.sha256)
+        }) {
+            return Err(Error::Release("runtime and stub must be distinct"));
         }
         artifacts.push(Artifact {
             name: name.into(),
@@ -249,7 +286,7 @@ pub(crate) fn select(index: &Index, game: Game, version: &str) -> Result<Release
             slot,
         });
     }
-    Ok(Release { sequence: index.sequence, version: version.into(), artifacts })
+    Ok(Release { layout, sequence: index.sequence, version: version.into(), artifacts })
 }
 
 #[cfg(test)]

@@ -68,6 +68,12 @@ selected profile. Missing identities in old registrations require [migration](CO
 | `collection` | `game` | `removable` runtime IDs and filenames, `preserved` IDs and `revision` |
 | `collect` | `game`, `revision` | Rechecks activity, references and contents before cleanup |
 
+Check `capabilities.game_local_layouts` for supported layouts by game, default first.
+`resolve`, `missing`, `stage`, `eviction` and `evict` accept an optional `layout` of `proxy` or
+`standalone`. Omit it for the original game policy. Use the same selection throughout.
+`status.layout` and `inspect.layout` report the current local layout or null.
+`status.rollback_release` names the saved Proxy version when available.
+
 ## Review changes
 
 | Operation | Fields | Result |
@@ -88,7 +94,10 @@ generation without changing files.
 
 | Intent | Where it applies |
 | --- | --- |
-| `{"action":"ensure","release":"VERSION"}` | Install or enable a specific release |
+| `{"action":"install","layout":"standalone","release":"VERSION"}` | Fresh local selection. WuWa also accepts `proxy`. |
+| `{"action":"migrate_layout","layout":"standalone"}` | Change a complete WuWa Proxy receipt at the same release |
+| `{"action":"rollback_layout"}` | Restore the saved Proxy version and file hashes |
+| `{"action":"ensure","release":"VERSION"}` | Install the default, update the selected layout or enable an external runtime |
 | `{"action":"repair"}` | Restore the current release |
 | `{"action":"remove"}` | Restore game files or release the external selection |
 | `{"action":"disable"}` | Suspend a managed external runtime |
@@ -96,6 +105,10 @@ generation without changing files.
 | `{"action":"set_addon","proxy":"dxgi","enabled":false}` | Park a migrated WuWa tool. Use `true` to enable it. |
 | `{"action":"delegate","owner":"my.launcher"}` | Transfer a clean game-local registration to another provider |
 | `{"action":"reclaim","owner":"my.launcher"}` | Reclaim it after that provider restores the original files |
+
+For a ready [explicit WuWa plan](ONE-WAY-IN.md), compare `preview.local.before` and
+`preview.local.after`. Each gives `release`, `layout`, `files` (basename to SHA-256),
+`borrowed` and `original_compiler`. Check `preview.layout` for the resulting selection.
 
 For [migration](PLACEMENT.md#migrate-an-existing-copy), each `addons` entry supplies `tool`
 (`reshade` or `optiscaler`), `proxy` (`dxgi` or `d3d12`) and the inspected lowercase `sha256`.

@@ -14,7 +14,12 @@ struct Readme;
 #[doc = include_str!("../docs/INTEGRATION.md")]
 struct Integration;
 
+#[cfg(doctest)]
+#[doc = include_str!("../docs/ONE-WAY-IN.md")]
+struct LocalLayouts;
+
 mod access;
+mod acquisition;
 mod activation;
 mod addons;
 mod bundle;
@@ -24,6 +29,7 @@ mod discovery;
 mod files;
 mod graphics;
 mod handoff;
+mod layout;
 mod plan;
 mod presentation;
 mod profile;
@@ -32,6 +38,8 @@ mod route;
 mod store;
 mod transaction;
 
+pub use acquisition::Source;
+pub use layout::{LayoutImage, LayoutPreview, RuntimeLayout};
 pub use activation::Activation;
 pub use bundle::{Collection, Runtime};
 pub use graphics::{Conflict, GraphicsApi, GraphicsTool, LaunchProfile, Resource};
@@ -132,3 +140,7 @@ pub struct Progress<'a> {
 
 /// Outcomes of Backline operations.
 pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+#[path = "../tests/fixtures/one_way.rs"]
+mod one_way;

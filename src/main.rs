@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use backline_deploy::{Deployment, Edit, Error, Game, Intent, LaunchProfile, PresentationIdentity,
-                      Result, Snapshot, Target};
+                      Placement, Result, RuntimeLayout, Snapshot, Target};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -34,11 +34,31 @@ enum Operation {
     Unregister { target: String },
     Status { target: String },
     Inspect { target: String },
-    Resolve { game: Game, release: String, directory: PathBuf },
-    Missing { game: Game, release: String },
-    Stage { game: Game, release: String, directory: PathBuf },
-    Eviction { game: Game, release: String },
-    Evict { game: Game, release: String, revision: String },
+    Resolve {
+        #[serde(default, deserialize_with = "layout")]
+        layout: Option<RuntimeLayout>,
+        game: Game, release: String, directory: PathBuf,
+    },
+    Missing {
+        #[serde(default, deserialize_with = "layout")]
+        layout: Option<RuntimeLayout>,
+        game: Game, release: String,
+    },
+    Stage {
+        #[serde(default, deserialize_with = "layout")]
+        layout: Option<RuntimeLayout>,
+        game: Game, release: String, directory: PathBuf,
+    },
+    Eviction {
+        #[serde(default, deserialize_with = "layout")]
+        layout: Option<RuntimeLayout>,
+        game: Game, release: String,
+    },
+    Evict {
+        #[serde(default, deserialize_with = "layout")]
+        layout: Option<RuntimeLayout>,
+        game: Game, release: String, revision: String,
+    },
     Collection { game: Game },
     Collect { game: Game, revision: String },
     Conflicts { game: Game, profile: LaunchProfile },
@@ -65,12 +85,20 @@ enum Operation {
     Observe { target: String, session: String },
 }
 
+fn layout<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Result<Option<RuntimeLayout>, D::Error> {
+    RuntimeLayout::deserialize(input).map(Some)
+}
+
 fn execute(op: Operation) -> Result<Value> {
     use Operation::*;
     if matches!(op, Capabilities) {
         return Ok(json!({
             "version": env!("CARGO_PKG_VERSION"), "games": ["wuwa","zzz","example"],
             "placements": ["game_local", "managed_external"], "activation": [1],
+            "game_local_layouts": {
+                "wuwa": Game::Wuwa.runtime_layouts(Placement::GameLocal),
+                "zzz": Game::Zzz.runtime_layouts(Placement::GameLocal),
+            },
             "presentation": [1], "lookup": true,
             "collection": true, "conflicts": true, "external_dispatch": true,
             "preflight": true, "missing": true, "settings": true, "attach": true, "migration": true,
@@ -105,12 +133,12 @@ fn execute(op: Operation) -> Result<Value> {
         }
         Inspect { target } => json!(store.target(&target)?.inspect()?),
         Status { target } => json!(store.target(&target)?.status(&Snapshot::capture())?),
-        Resolve { game, release, directory } => json!(store.resolve(game, &release, &directory)?),
-        Missing { game, release } => json!({"artifacts":store.missing(game, &release)?}),
-        Stage { game, release, directory } => json!(store.stage(game, &release, &directory)?),
-        Eviction { game, release } => json!(store.eviction(game, &release)?),
-        Evict { game, release, revision } => {
-            store.evict(game, &release, &revision)?;
+        Resolve { game, layout, release, directory } => json!(store.source(game, layout)?.resolve(&release, &directory)?),
+        Missing { game, layout, release } => json!({"artifacts":store.source(game, layout)?.missing(&release)?}),
+        Stage { game, layout, release, directory } => json!(store.source(game, layout)?.stage(&release, &directory)?),
+        Eviction { game, layout, release } => json!(store.source(game, layout)?.eviction(&release)?),
+        Evict { game, layout, release, revision } => {
+            store.source(game, layout)?.evict(&release, &revision)?;
             json!({})
         }
         Export { game, release } => json!({"directory": store.export(game, &release)?}),
@@ -241,5 +269,29 @@ fn published_operations_deserialize_with_their_documented_fields() {
             };
         }
         serde_json::from_value::<Operation>(op).unwrap();
+    }
+}
+
+#[test]
+fn explicit_layout_requests_are_typed_and_defaults_stay_available() {
+    let capabilities = execute(Operation::Capabilities).unwrap();
+    assert_eq!(capabilities["game_local_layouts"]["wuwa"], json!(["proxy", "standalone"]));
+    assert_eq!(capabilities["game_local_layouts"]["zzz"], json!(["standalone"]));
+    let mut op = json!({"op":"missing", "game":"wuwa", "release":"1"});
+    assert!(matches!(serde_json::from_value::<Operation>(op.clone()), Ok(Operation::Missing { layout: None, .. })));
+    op["layout"] = json!("standalone");
+    assert!(matches!(serde_json::from_value::<Operation>(op.clone()),
+                     Ok(Operation::Missing { layout: Some(RuntimeLayout::Standalone), .. })));
+    for bad in [json!("other"), Value::Null] {
+        op["layout"] = bad;
+        assert!(serde_json::from_value::<Operation>(op.clone()).is_err());
+    }
+    for intent in [
+        json!({"action":"install","layout":"proxy","release":"1"}),
+        json!({"action":"migrate_layout","layout":"standalone"}),
+        json!({"action":"rollback_layout"}),
+    ] {
+        let decoded: Intent = serde_json::from_value(intent.clone()).unwrap();
+        assert_eq!(json!(decoded), intent);
     }
 }

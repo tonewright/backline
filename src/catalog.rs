@@ -124,7 +124,7 @@ pub enum Placement {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
-    /// Selects one fixed layout.
+    /// Selects the installation paths and launch requirements.
     pub game: Game,
     /// Folder containing the starter.
     pub root: PathBuf,

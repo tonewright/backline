@@ -6,6 +6,8 @@ Tests ran on Windows x64 and Ubuntu x64 under WSL on 2026-12-26. They used no li
 
 | Test | Coverage |
 | --- | --- |
+| [WuWa layouts](../tests/fixtures/one_way.rs) | Test-signed Proxy and Standalone, exact rollback, upgrades, borrowed files, cache protection, tool conflicts and stale approvals |
+| [Interrupted transactions](../tests/fixtures/interruption.rs) | Reopen after each journal mark, temporary file sync or completed file change. Interrupt undo and check retained files before commit. |
 | [Deployment](../tests/lifecycle.rs) | Install, update, repair, remove, export, stale approvals, changed files, aliases and hard links |
 | [Guarded discovery](../tests/lifecycle/discovery.rs) | Shared Steam roots, registration exclusion, stale identity and nested links |
 | [Managed runtimes](../tests/lifecycle/managed.rs) | Shared copies, rollback, disable, interrupted copies, cleanup, profile changes and tool conflicts |
@@ -23,6 +25,11 @@ setup reported a missing `amdxcffx64.dll`. The test exercised no graphics provid
 
 Unit tests cover signature rejection, incompatible releases, restoration order, lock contention
 and journal recovery. See [the migration checklist](COMPATIBILITY.md) for live tests still needed.
+
+Run `cargo test --locked --lib one_way` for the [layout matrix](ONE-WAY-IN.md).
+Only the unit test binary accepts the fixture signer and inert compiler. Linux uses disposable
+Proton drive links. These tests exercise file deployment without launching a runner or client.
+They do not qualify gameplay or a specific published Standalone runtime.
 
 ## Check a signed release
 
