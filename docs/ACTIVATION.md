@@ -1,6 +1,6 @@
 # External activation v1
 
-**Status:** partly built, 2026-12-25. The launcher contract is tested. Live games still need verification with each runner.
+The launcher contract is tested. Live games still need verification with each runner.
 
 Choose `managed_external` if your launcher can load Overtone from a directory outside the game.
 Backline owns the runtime files. **Your launcher loads the runtime and starts the game.**

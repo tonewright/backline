@@ -7,7 +7,7 @@ use std::fs;
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
-use overtone_deploy::{Deployment, Environment, Game, Intent, Placement, Snapshot, Target};
+use overtone_deploy::{Deployment, Environment, Error, Game, Intent, Placement, Snapshot, Target};
 
 fn measure(label: &str, count: usize, mut run: impl FnMut()) {
     run();
@@ -97,7 +97,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     fs::write(root.join("dxgi.dll"), "other tool")?;
     measure("managed blocked reservation", 30, || {
-        assert!(managed.prepare_activation("demo-1", &profile).is_err());
+        assert!(matches!(managed.prepare_activation("demo-1", &profile), Err(Error::Blocked)));
     });
     Ok(())
 }

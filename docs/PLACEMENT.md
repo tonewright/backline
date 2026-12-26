@@ -1,6 +1,6 @@
 # Placement and recovery
 
-**Status:** partly built, 2026-12-25. Game-local placement and recovery have been tested on disposable installations.
+Game-local placement and recovery have been tested on disposable installations.
 
 This guide covers files beside the game. For a runtime outside the game, see
 [external activation](ACTIVATION.md). Both use the same [launch recovery](#recover-a-launch).

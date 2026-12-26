@@ -1,14 +1,13 @@
 # Contributing to Backline
 
-**Status:** built, 2026-12-25. Local checks, commits and Linux packaging.
-
 Use Rust 1.95.0, a native linker and Python 3.10+ as a normal user.
 Set `RUSTDOCFLAGS` to `-D warnings`. On Linux, use `python3`, omit `.exe` and choose a local
 `TMPDIR` that supports executable files, symlinks and colons in filenames.
 
 ## Run the checks
 
-Use a clean checkout. Run examples sequentially because they share a test client name.
+Run examples sequentially because they share a test client name. Cargo fetches
+[Prelude](NOTICES.md) from Git on the first build. No sibling checkout is required.
 
 ```sh
 python tools/checks.py
@@ -39,8 +38,9 @@ Contributions follow the [project license](LICENSE) and
 ## Linux CLI archive
 
 Run `bash tools/package_linux.sh` on Linux x86_64. It builds the committed revision,
-packages matching source and notices, verifies the checksum and tests the unpacked CLI.
-The source includes Prelude. Registry packaging remains disabled while Prelude is unpublished.
+packages the CLI with source and notices, then tests the unpacked CLI. The archive includes
+the locked dependencies. To rebuild without the network, run `cargo build --frozen --release`
+from the extracted `source/` directory with the pinned toolchain installed.
 
 CI builds on Ubuntu 24.04 and saves the archive as a workflow artifact. Build from source
 for older system libraries. The archive excludes runtime and game files.

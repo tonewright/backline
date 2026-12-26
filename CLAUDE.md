@@ -1,7 +1,5 @@
 # Working on Backline
 
-**Status:** built, 2026-12-25. Repository guide for contributors and agents.
-
 Read the [index](DECISIONS.md), [security guide](SECURITY.md) and [contribution guide](CONTRIBUTING.md).
 
 - Backline manages deployment, receipts and launch coordination. Prelude handles paths,

@@ -1,7 +1,5 @@
 # Integrate a launcher
 
-**Status:** built, 2026-12-25. Rust and JSON interfaces for Windows and Linux.
-
 Start with the [Rust or CLI setup](../README.md). This guide uses Rust method names.
 Other languages can use the [JSON commands](PROTOCOL.md).
 
@@ -125,7 +123,8 @@ Use `overtone_deploy::prelude` so the types match. The [Play example](../example
 runs the whole sequence.
 
 1. Under a read guard, call `game.description()?.at(&root)?` and build a `Launch`.
-   Check the [route](../vendor/prelude-launch/docs/INTEGRATIONS.md) and drop the guard before reserving.
+   Check the [route](https://github.com/tonewright/prelude/blob/e6a5991fd9001a8020ce5d765a51260fae3f132b/docs/INTEGRATIONS.md)
+   and drop the guard before reserving.
 2. After reserving, call `install.begin_launch(&reservation.token, launch)`. Backline checks the
    title, installation, prefix and command before consuming the token.
 3. Save `bound.binding()` privately, then call `bound.start()` immediately and only once.

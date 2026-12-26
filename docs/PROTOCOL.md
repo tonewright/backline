@@ -1,8 +1,6 @@
 # JSON command reference
 
-**Status:** built, 2026-12-25. Version 1 of the local CLI protocol.
-
-Run `overtone-deploy rpc` by trusted absolute path. Write one UTF-8 JSON object to stdin
+Run `overtone-deploy rpc` using a trusted absolute path. Write one UTF-8 JSON object to stdin
 (maximum 1 MiB), close stdin and read one response from stdout. Diagnostics go to stderr.
 
 ## First request

@@ -23,11 +23,15 @@ command = ["cargo", "metadata", "--locked", "--offline", "--format-version", "1"
 packages = json.loads(subprocess.check_output(command, cwd=ROOT))["packages"]
 check(manifest, len(packages) == 1, "keep a single standalone crate")
 deps = packages[0]["dependencies"]
+prelude = None
 for dep in deps:
     if dep["name"] == "prelude-launch":
-        check(manifest, Path(dep["path"]) == ROOT / "vendor/prelude-launch", "use pinned Prelude")
+        prelude = re.fullmatch(r"git\+https://github\.com/tonewright/prelude\?rev=([0-9a-f]{40})",
+                               dep["source"] or "")
     else:
         check(manifest, (dep["source"] or "").startswith("registry+"), "use public dependencies")
+check(manifest, prelude, "pin upstream Prelude by full commit")
+
 for folder in ("src", "tests", "examples", "benches"):
     for path in (ROOT / folder).rglob("*.rs"):
         text = path.read_text(encoding="utf-8")
@@ -57,12 +61,13 @@ index = (ROOT / "DECISIONS.md").read_text(encoding="utf-8")
 for doc in [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md")]:
     text = doc.read_text(encoding="utf-8")
     if doc.name != "AGENTS.md":
-        check(doc, re.match(r"# [^\n]+\n\n\*\*Status:\*\* (built|partly built|design|record|superseded), "
-                            r"\d{4}-\d\d-\d\d\. [^\n]{1,275}\n", text), "missing status and date")
+        check(doc, re.match(r"# [^\n]+\n\n", text), "start with a title")
     if doc.name != "DECISIONS.md":
         check(doc, f"({doc.relative_to(ROOT).as_posix()})" in index, "missing from DECISIONS.md")
     check(doc, len(text) <= 24000, "over 24000 characters")
     for link in re.findall(r"\]\(([^)]+)\)", text):
+        if prelude and link.startswith("https://github.com/tonewright/prelude/"):
+            check(doc, prelude[1] in link.split("/"), "link to the pinned Prelude revision")
         if not link.startswith(("https://", "#")):
             target = (doc.parent / link.split("#")[0]).resolve()
             check(doc, target.is_relative_to(ROOT) and target.is_file(), f"broken local link {link}")

@@ -1,7 +1,5 @@
 # Backline documentation
 
-**Status:** built, 2026-12-25. Guides, project decisions and release records.
-
 | Task | Guide |
 | --- | --- |
 | Try a local example | [Quickstart](README.md) |
@@ -14,3 +12,7 @@
 | Protect user data or report a vulnerability | [Security](SECURITY.md) |
 | Check dependencies or release history | [Notices](NOTICES.md) and [changelog](CHANGELOG.md) |
 | Contribute | [Contributing](CONTRIBUTING.md), [repository guide](CLAUDE.md) and [agent instructions](AGENTS.md) |
+
+Backline owns the deployment record and launch reservation. [Prelude](NOTICES.md) owns
+process observation, prefix mapping and launch commands. Use `overtone_deploy::prelude`
+when passing Rust types between the two libraries.

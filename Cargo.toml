@@ -5,11 +5,12 @@ edition = "2024"
 rust-version = "1.95"
 description = "Backline prepares and restores Overtone installations on Windows and Linux"
 license = "GPL-3.0-or-later"
+repository = "https://github.com/tonewright/backline"
 readme = "README.md"
 publish = false
 
 [dependencies]
-prelude-launch = { path = "vendor/prelude-launch" }
+prelude-launch = { git = "https://github.com/tonewright/prelude", rev = "e6a5991fd9001a8020ce5d765a51260fae3f132b" }
 memchr = "2"
 ring = "0.17"
 hex = "0.4"

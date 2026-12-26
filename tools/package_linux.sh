@@ -10,12 +10,18 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 name=backline-linux-x86_64
 package="$scratch/$name"
-mkdir -p "$package/source" target/dist
-git archive HEAD | tar -xf - -C "$package/source"
+mkdir -p "$package/source/.cargo" target/dist
+revision=$(git rev-parse HEAD)
+git archive "$revision" | tar -xf - -C "$package/source"
 target=${CARGO_TARGET_DIR:-"$PWD/target"}
-cargo build --manifest-path "$package/source/Cargo.toml" --locked --release --target-dir "$target" --bin overtone-deploy
+target=$(realpath -m "$target")
+(
+    cd "$package/source"
+    cargo vendor --locked --versioned-dirs dependencies > .cargo/config.toml
+    CARGO_HOME="$scratch/empty" cargo build --frozen --release --target-dir "$target" --bin overtone-deploy
+)
 install -m 755 "$target/release/overtone-deploy" "$package/overtone-deploy"
-git rev-parse HEAD > "$package/REVISION"
+printf '%s\n' "$revision" > "$package/REVISION"
 cp "$package"/source/{LICENSE,NOTICES.md} "$package/"
 tar -C "$scratch" -czf "target/dist/$name.tar.gz" "$name"
 (
@@ -25,6 +31,7 @@ tar -C "$scratch" -czf "target/dist/$name.tar.gz" "$name"
     mkdir "$scratch/unpacked"
     tar -xzf "$name.tar.gz" -C "$scratch/unpacked"
     cd "$scratch/unpacked/$name"
+    (cd source && CARGO_HOME="$scratch/empty" cargo metadata --format-version 1 --frozen > /dev/null)
     ./overtone-deploy --version
     python3 -B source/examples/managed.py ./overtone-deploy
 )

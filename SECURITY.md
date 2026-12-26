@@ -1,7 +1,5 @@
 # Security
 
-**Status:** built, 2026-12-25. Trust requirements for local deployment.
-
 ## Protect the installation
 
 Run Backline as the normal user. Use a trusted launcher, prefix, import directory and writable
@@ -41,5 +39,8 @@ Profiles may contain private keys. Replacement files use mode `0600` on Unix and
 directory's default ACL on Windows. Exclude profiles, temporary files, tokens and personal paths
 from logs and reports.
 
-Report suspected vulnerabilities privately through the repository host or ask for a private
-contact. Include the revision, platform and a minimal example without game data or credentials.
+## Report a vulnerability
+
+Use **Security → Report a vulnerability** on GitHub. If unavailable, ask the maintainer for
+a private contact without posting details in an issue. Include the revision, platform and
+a minimal example without game data or credentials in the private report.

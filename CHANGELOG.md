@@ -1,7 +1,5 @@
 # Changelog
 
-**Status:** record, 2026-12-25. Unreleased changes.
-
 ## 0.1.0 · Unreleased
 
 ### Deployment
@@ -25,6 +23,8 @@
 
 ### Examples and packaging
 
+- Fetch Prelude from its upstream Git repository. The Rust API still exposes it as
+  `overtone_deploy::prelude`.
 - Exercise deployment and launch tracking with disposable Rust and Python clients.
   Test signed releases and forced interruptions separately.
 - Package the Linux CLI with corresponding source and notices in CI.

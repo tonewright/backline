@@ -1,9 +1,7 @@
 # Switching to Backline
 
-**Status:** partly built, 2026-12-25. Compared with Overtone `178969508` and Prelude `2df64c7`. Live game tests are pending.
-
 **Keep one installer in charge of each game directory.** Start with a disposable copy.
-See [validation results](VALIDATION.md) for what the tests already cover.
+The [validation results](VALIDATION.md) cover disposable installations. Live game tests are pending.
 
 ## Before switching
 
@@ -36,7 +34,4 @@ Switch install, update, repair, removal and Play preparation together on one wri
 Retire the old writer. To roll back, restore the files through the active owner first.
 
 For `permission_refused`, preserve the user's journal and keep the existing installer.
-**Never elevate the RPC executable.** The current helper cannot establish a Backline receipt.
-Any future privileged helper needs separate review, user consent, independent destination and
-publisher checks, verification of original files, activity checks, a journal and verifiable results.
-An exit code alone cannot establish success.
+**Never elevate the RPC executable.** Overtone's current helper cannot create a Backline receipt.

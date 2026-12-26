@@ -1,19 +1,24 @@
 # Backline
 
-**Status:** partly built, 2026-12-25. Unreleased. Tested on disposable installations. Live game validation is pending.
-
 Backline installs, repairs and removes Overtone for **Wuthering Waves** and **Zenless Zone Zero**.
 It verifies signed releases, previews file changes and saves originals for removal.
 
-Use the Rust library or JSON CLI on Windows and Linux (x64). On Linux, Backline runs natively
-while the game runs through Proton. Your launcher chooses the release, downloads the files,
-asks the player for approval and starts the game.
+Use the [Rust library](#use-rust) or [JSON CLI](#use-the-cli-from-another-launcher) on x64
+Windows and Linux. On Linux, Backline runs natively while the game runs through Proton.
+Your launcher downloads the selected release, asks for approval and starts the game.
+Runtime DLLs ship separately.
+
+**Unreleased.** Tests use disposable installations. Overtone and Timbre do not yet share
+Backline's locks. Use one installer per game directory and read the
+[migration checklist](docs/COMPATIBILITY.md) before switching a real installation.
 
 ## Try it without a game
 
-From this checkout, use Rust 1.95 and a native linker. Run the examples one at a time.
+Use Rust 1.95 and a native linker. Run the examples one at a time.
 
 ```sh
+git clone https://github.com/tonewright/backline.git
+cd backline
 cargo run --locked --example launcher
 cargo run --locked --example play
 ```
@@ -31,18 +36,20 @@ cargo run --locked --example play
 | Keep files outside the game and let Backline manage versions | [External activation](docs/ACTIVATION.md). Your launcher must support loading from that directory. |
 | Manage files with your own installer | [Export and delegation](docs/INTEGRATION.md#own-the-files-yourself) |
 
-**Use one installer per game directory.** Overtone and Timbre do not yet share Backline's locks.
-Read the [migration checklist](docs/COMPATIBILITY.md) before switching a real installation.
-Prefix-only activation is unavailable.
+Backline does not support prefix-only activation.
 
 ## Use Rust
 
-If the two projects share a parent folder, add this to your app's `Cargo.toml`.
+Backline's crate is `overtone-deploy`. Add it from Git in your app's directory.
+Replace `COMMIT` with the full hash of the [Backline revision](https://github.com/tonewright/backline/commits/main/)
+you reviewed. The crate is not on crates.io.
 
-```toml
-[dependencies]
-overtone-deploy = { path = "../backline" }
+```sh
+cargo add overtone-deploy --git https://github.com/tonewright/backline --rev COMMIT
 ```
+
+For launch and observation, use `overtone_deploy::prelude`. Backline pins
+[Prelude](NOTICES.md) directly. Adding another checkout can give you incompatible Rust types.
 
 After [registering the installation and staging a release](docs/INTEGRATION.md), preview the
 change and show `plan.steps` and `plan.bindings` to the player.
@@ -69,7 +76,8 @@ See [how to start a game](docs/INTEGRATION.md#start-a-game) for launch approval 
 
 ## Use the CLI from another launcher
 
-Run `overtone-deploy rpc` for each JSON request. Write to stdin and read the reply from stdout.
+Run `overtone-deploy rpc` once per [JSON request](docs/PROTOCOL.md). Write the request to
+stdin, close stdin and read the reply from stdout. Your launcher needs no Rust dependencies.
 The [Python example](examples/managed.py) checks for graphics conflicts, verifies the runtime
 manifest, starts a test client and removes the unused runtime. Use Python 3.10 or later.
 
@@ -89,4 +97,4 @@ See the [command reference](docs/PROTOCOL.md) and [Linux archive instructions](C
 [Recovery](docs/PLACEMENT.md#recover-a-deployment) · [Test results and benchmarks](docs/VALIDATION.md) ·
 [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Prelude revision](NOTICES.md)
 
-Backline is [GPL-3.0-or-later](LICENSE). Runtime binaries ship separately under their own terms.
+Backline is [GPL-3.0-or-later](LICENSE). Runtime binaries have separate distribution terms.

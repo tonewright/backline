@@ -1,6 +1,6 @@
 # Test results and benchmarks
 
-**Status:** record, 2026-12-25. Windows x64 and Ubuntu x64 under WSL. No game or runtime DLL was loaded.
+Tests ran on Windows x64 and Ubuntu x64 under WSL on 2026-12-25. They used no live game or runtime DLL.
 
 ## What we tested
 
@@ -54,8 +54,9 @@ rejection of a changed file.
 | SHA-256 of 64 MiB in memory, 30 trials | 25.92 / 26.45 ms | 27.84 / 28.93 ms |
 | Detect a 64 MiB changed occupant, 30 trials | 53.70 / 63.34 ms | 32.90 / 35.90 ms |
 
-Before the [Prelude collector update](../vendor/prelude-launch/docs/COST.md), Windows medians
-were 25.92 ms for a snapshot, 27.41 ms for preview and 42.48 ms for reservation and cancellation.
+Before the [Prelude collector update](https://github.com/tonewright/prelude/blob/e6a5991fd9001a8020ce5d765a51260fae3f132b/docs/COST.md),
+Windows medians were 25.92 ms for a snapshot, 27.41 ms for preview and 42.48 ms for reservation
+and cancellation.
 Locks and receipts also changed. Use Prelude's paired test to isolate the collector.
 
 Reuse the snapshot from `observe_session` or `observe_with_snapshot` for status displays.
