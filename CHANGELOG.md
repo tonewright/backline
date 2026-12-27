@@ -5,7 +5,8 @@
 - Reserve an exact reviewed registration ID before committing, then
   [recover a lost reply](docs/PLACEMENT.md#recover-a-registration) by ID.
 - Read the active runtime origin on a game-local read guard and compare
-  both pending origins with the saved preview during recovery.
+  both pending origins with the saved preview during recovery. See how to
+  [recover without producer access](docs/HOST-BUILDS.md#reopen-without-development-authority).
 - Verify [local development evidence](docs/HOST-BUILDS.md) with one parser
   and a fresh host authority lookup. The `development-fixtures` feature
   includes inert vectors for both games. Development deployment and Play

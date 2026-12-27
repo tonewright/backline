@@ -153,6 +153,24 @@ generation or encoding changes it. Backline determines every destination.
 The compiler, alternate modules, paths and trust settings cannot be added
 to this manifest. See the [fixture producer](../tests/fixtures/development.rs).
 
+### What the source digest covers
+
+The producer signs `source = SHA256(provenance.json)` over the exact bytes
+it publishes. Overtone's local producer records the Git revision, dirty
+flag and a tree digest. It hashes the revision and dirty flag followed by
+sorted pairs of source path and file digest. It reads the working bytes of
+tracked files and non-ignored untracked files. Deleted files are absent
+from the snapshot. This distinguishes two edits even if both have the same
+commit and dirty flag. Ignored untracked files are outside the snapshot.
+
+The producer also records the Cargo.lock digest, Rust compiler identification,
+native library pins, Forte version, build arguments, game, checkout and builder.
+It compares the snapshot with the reviewed source before building and checks
+the worktree again before signing. Overtone must verify the physical checkout,
+producer and build environment separately. Backline checks the digest and
+output bytes. It cannot establish that the producer declared every input.
+The portable test vectors use synthetic revision, dirty and tree values only.
+
 ## Review and checkpoint a switch
 
 The following operations describe the internal disposable tests. They do
@@ -193,6 +211,23 @@ Even if no file changed, a new generation distinguishes that commit from an
 unchanged selection. A lost reply grants no retry.
 The development receipt uses format 3. Signed receipts retain their previous
 interpretation. Cache objects stay protected while referenced by receipts.
+
+### Reopen without development authority
+
+Open the ordinary store and call `store.target(&saved_id)?`. While idle,
+`inspect()` reports the observed slots, which may be partially written.
+`status(&snapshot)` reports the committed origin and generation. With
+`recovery_required` set, use `pending_deployment()` and compare the saved
+checkpoint as above. The ordinary `read_guard()` and new deployment reviews
+require a settled record. Under host exclusion, call
+`recover_revision(&approved_revision)` to undo a matching interruption.
+Recheck the settled registration, status and files under a fresh guard.
+
+A fresh review of `ReturnToSigned` or `Remove` can then proceed without
+a development handle or checkout. The signed release must still be eligible
+and staged. Removal still requires intact originals and unchanged owned files.
+Development repair and Play stay blocked. Check `Plan::changed()` for an
+identity-only commit even when the file list in `Report::changed` is empty.
 
 ## Play a development build
 

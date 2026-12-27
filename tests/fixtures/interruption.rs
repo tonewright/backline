@@ -17,6 +17,12 @@ pub(crate) fn checkpoint(index: usize, boundary: &'static str) {
     }
 }
 
+pub(super) fn interrupt_first_write(f: &Fixture, plan: &crate::Plan) {
+    STOP.set(Some((0, "synced")));
+    assert!(catch_unwind(|| plan.apply(&f.install)).is_err());
+    assert_eq!(STOP.get(), None);
+}
+
 pub(super) fn interrupt(f: &Fixture, intent: Intent) {
     let plan = f.install.plan(intent).unwrap();
     let before = f.inventory();
@@ -262,8 +268,7 @@ fn origin_evidence_must_match_the_receipt_and_legacy_approvals_remain_recoverabl
     let f = installed();
     let before = f.inventory();
     let plan = f.install.plan(Intent::Remove).unwrap();
-    STOP.set(Some((0, "synced")));
-    assert!(catch_unwind(|| plan.apply(&f.install)).is_err());
+    interrupt_first_write(&f, &plan);
     let partial = f.inventory();
     assert_ne!(before, partial);
     let path = f.install.store.base.join(format!("{}.json", &f.install.id()[..64]));

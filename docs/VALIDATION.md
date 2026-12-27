@@ -2,14 +2,14 @@
 
 ## Verify Standalone deployment
 
-Backline passed 116 tests on Windows and 120 on Linux under WSL, including
+Backline passed 117 tests on Windows and 121 on Linux under WSL, including
 eight doctests per platform. Both runs passed Clippy, rustdoc, both Rust
 examples and nine catalog checks. The tests use temporary
 directories, a test signer and inert files. Live games and production
 release files require separate verification.
 
 Run the full suite with `cargo test --locked` or the signed fixture
-tests (51 on Windows and 50 on Linux) with `cargo test --locked --lib one_way`. Add `--offline` when
+tests (52 on Windows and 51 on Linux) with `cargo test --locked --lib one_way`. Add `--offline` when
 dependencies are cached. See [contributing](../CONTRIBUTING.md) for
 the remaining checks.
 
@@ -47,6 +47,12 @@ copy of its `inspectRuntime` reader also verified all four builds and refused
 stale IDs, checkout changes and altered bytes. The local `runtime-producer.ts`
 source used for that check had SHA-256
 `972f447d59a585a57b3f5282415aae503ab87aa2ffff2373e91c77034d8261c0`.
+A disposable export of Stagehand `20ff80e` passed its read-only exchange
+and four registration tests on Windows with the local Backline dependency.
+A separate temporary Git fixture exercised Overtone's `writer.ts` source
+reader with the fixture commit as its ancestry floor. Two edits at the same
+dirty revision produced different digests. A non-ignored untracked file
+and a deletion changed the digest. An ignored untracked file did not.
 No production builder, enrollment storage or game installation participated.
 
 ## Verify development runtimes
@@ -58,6 +64,10 @@ and output checks, the compiler pin, cache damage, both games, identity-only
 switches after a lost reply, explicit return, catalog conflicts, interrupted
 changes and restoration on both games. The [interruption tests](../tests/fixtures/interruption.rs)
 check the saved origins and rollback of earlier signed journals.
+Run `cargo test --locked --offline --lib plain_store_recovers` to interrupt
+a development switch, discard the handles and producer files, then inspect
+and recover from a plain store. Both games exercise interrupted signed return
+and last removal with original restoration.
 Direct Play stops before starting a process. Windows WuWa also exercises manual
 Play without contacting a launcher. Host enrollment and production builds
 require independent verification.

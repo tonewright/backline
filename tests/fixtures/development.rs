@@ -279,6 +279,77 @@ fn development_and_signed_return_recheck_catalog_and_recover_exact_prior_state()
 }
 
 #[test]
+fn plain_store_recovers_an_interrupted_switch_then_returns_or_removes_without_a_producer() {
+    for game in [Game::Wuwa, Game::Zzz] {
+        for exit in [Intent::Remove, Intent::ReturnToSigned { release: "2".into() }] {
+            let mut f = Fixture::new(game);
+            let empty = f.inventory();
+            let id = f.install.id().to_owned();
+            let (before, prior, next, revision, reader) = {
+                let a = stage(&f, "A", "1", b"A");
+                bind(&mut f, &a);
+                f.commit(select(&a));
+                let before = f.inventory();
+                let b = stage(&f, "B", "1", b"B");
+                let reader = Arc::downgrade(&bind(&mut f, &b));
+                let plan = f.install.review(select(&b)).unwrap().plan;
+                interruption::interrupt_first_write(&f, &plan);
+                (before, a.id().clone(), b.id().clone(), plan.revision, reader)
+            };
+            drop(f.install);
+            assert!(reader.upgrade().is_none());
+            for input in [RUNTIME, SCHEMA, "dxcompiler.dll"] {
+                fs::remove_file(f.temp.path().join(input)).unwrap();
+            }
+            f.install = Deployment::isolated(f.temp.path()).unwrap().target(&id).unwrap();
+            let status = f.status();
+            assert!(status.recovery_required);
+            assert_eq!(status.origin(), Some(RuntimeOrigin::Development(prior.clone())));
+            assert!(f.install.inspect().unwrap().slots.iter().any(|slot| slot.drifted));
+            assert!(matches!(f.install.read_guard(), Err(Error::RecoveryRequired)));
+            let pending = f.install.pending_deployment().unwrap().unwrap();
+            assert_eq!(pending.target.as_ref(), Some(&id));
+            assert_eq!(pending.revision.as_ref(), Some(&revision));
+            let origins = pending.origins.unwrap();
+            assert_eq!(origins.before, status.origin());
+            assert_eq!(origins.after, Some(RuntimeOrigin::Development(next)));
+            assert!(matches!(f.install.review(exit.clone()), Err(Error::RecoveryRequired)));
+            assert!(matches!(f.install.recover_revision("wrong"), Err(Error::Stale)));
+            f.install.recover_revision(&revision).unwrap();
+            assert!(f.install.pending_deployment().unwrap().is_none());
+            assert_eq!(before, f.inventory());
+            let guard = f.install.read_guard().unwrap();
+            assert_eq!(guard.origin(), status.origin());
+            assert_eq!(f.status().generation, status.generation);
+            assert!(f.install.inspect().unwrap().slots.iter().all(|slot| !slot.drifted));
+            guard.check().unwrap();
+            drop(guard);
+            assert!(f.install.review(Intent::Repair).is_err());
+            assert!(f.install.prepare_development(&prior).is_err());
+            let expected = match &exit {
+                Intent::ReturnToSigned { release } => {
+                    f.stage(release);
+                    Some(RuntimeOrigin::Signed(release.clone()))
+                }
+                _ => None,
+            };
+            let review = f.install.review(exit.clone()).unwrap();
+            let local = review.plan.local.as_ref().unwrap();
+            assert_eq!(local.before.origin(), status.origin());
+            assert_eq!(local.after.origin(), expected);
+            interruption::interrupt(&f, exit);
+            assert_eq!(f.status().origin(), expected);
+            if expected.is_some() {
+                f.check("2");
+                f.commit(Intent::Remove);
+            }
+            assert_eq!(f.inventory(), empty);
+            assert!(f.status().origin().is_none());
+        }
+    }
+}
+
+#[test]
 fn development_play_binds_exact_build_route_and_live_files() {
     #[cfg(windows)]
     if spawned() {
