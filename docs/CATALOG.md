@@ -2,7 +2,7 @@
 
 ## Current local revision for Stagehand
 
-Use Backline `da57d8934ee01ae371ac9c20a5cf2ee80af86977` on
+Use Backline `229c0ae9457ba9304aab66ad6c05154912b71034` on
 `refactor/backline-game-policies`.
 It includes the catalog API from `6575bd3` and pins Prelude
 `d9ef14288bafd69f657bef7840d62d3bf32d5d23`. Consume it through
@@ -21,6 +21,29 @@ inert example. Preserve originals and pending work on `record_invalid`. Backline
 now checks all journal destinations and both digests before undo. The nine
 catalog checks still use the verifier from Stagehand
 `e3e747c7169e6da0acf904a7b3c917168711ddc4` and passed on both hosts.
+
+## Shared native deployment preview
+
+For WuWa and ZZZ, require `plan.ready()` and use `plan.local.as_ref()` for
+the reviewed `LayoutPreview`. Explicit ZZZ Standalone now supplies both
+images on install, ensure (including no change), repair and last removal.
+Check `before` against the status and inspected hashes. Reconcile `after`
+against the resulting receipt and files. Removal clears the selection and
+borrowed list. Retained support files and any restored compiler remain
+in `after.files`. Occupied slots alone establish no ownership.
+
+Blocked plans, shared removal and layout-less v1 operations have no preview.
+Keep the existing selection on Ensure. Never infer permission to migrate
+or roll back from a preview. ZZZ retains its prior approval calculation,
+optional schema and scan policy. The extra reversible checks still apply
+to explicit WuWa layouts. Preserve Stagehand's consent, exclusive binding,
+directory, graphics, custody and recovery checks. Rebuild any Stagehand
+checkpoint that includes the serialized preview before seeking approval.
+
+Run `cargo test --locked --offline --lib one_way` from Backline. These
+[fixtures](VALIDATION.md#verify-catalog-policy-and-recovery) use test-signed
+inert bytes. The shared Stagehand executor and live releases remain outside
+this check.
 
 ## Read the accepted catalog
 
