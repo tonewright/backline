@@ -42,11 +42,11 @@ You need no game files or Overtone binaries.
 
 ## Library
 
-Add `backline-deploy` to your launcher. Replace `COMMIT` with the full Git revision
-you reviewed. Use `backline_deploy::prelude` for matching discovery and launch types.
+Add `backline-deploy` to your launcher. Use `backline_deploy::prelude` for
+the matching Prelude v0.1.0 discovery and launch types.
 
 ```sh
-cargo add backline-deploy --git https://github.com/tonewright/backline --rev COMMIT
+cargo add backline-deploy --git https://github.com/tonewright/backline --tag v0.1.0
 ```
 
 For a game-local deployment, complete [registration](docs/INTEGRATION.md#register-an-installation) and
@@ -77,8 +77,8 @@ and use `Deployment::open_user()` in every participating process.
 
 ## Other languages
 
-Stagehand owns the command-line integration for mod managers and runners.
-Use a Stagehand build that advertises the integration you need. A manager can
+The command-line integration for mod managers and runners is in development
+in Stagehand. It ships separately from Backline. A manager can
 deploy the runtime and configure the library without starting a game.
 A runner can [reserve the current deployment](docs/INTEGRATION.md#start-through-another-launcher)
 and continue once after approval.

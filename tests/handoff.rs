@@ -43,17 +43,17 @@ fn prefix(path: &Path) -> prelude::Prefix {
     prelude::Prefix::open(path).unwrap()
 }
 
-fn route(base: &Path, install: prelude::Install) -> (Environment, Launch) {
+fn route(base: &Path, files: prelude::GameFiles) -> (Environment, Launch) {
     #[cfg(windows)]
     {
         let _ = base;
-        let launch = Launch::windows(install).arg("--exact").arg("no-tests-selected");
+        let launch = Launch::windows(files).arg("--exact").arg("no-tests-selected");
         (Environment::Windows, launch)
     }
     #[cfg(target_os = "linux")]
     {
         let path = base.join("pfx");
-        let target = prelude::Target::proton(install, prefix(&path));
+        let target = prelude::LaunchTarget::proton(files, prefix(&path));
         let env = Environment::Proton { prefix: path, guest_user: "user".into() };
         (env, Launch::via(target, "/bin/true"))
     }
@@ -104,11 +104,11 @@ fn bound_session_needs_the_right_selection_and_fresh_dispatch() {
     #[cfg(windows)]
     let wrong = Launch::windows(other_files).arg("--exact").arg("no-tests-selected");
     #[cfg(target_os = "linux")]
-    let wrong = Launch::via(prelude::Target::proton(other_files, launch.target().prefix().unwrap().clone()), "/bin/true");
+    let wrong = Launch::via(prelude::LaunchTarget::proton(other_files, launch.target().prefix().unwrap().clone()), "/bin/true");
     assert!(matches!(install.begin_launch(&hold.token, wrong.clone()), Err(Error::Stale)));
     #[cfg(target_os = "linux")]
     {
-        let wrong = prelude::Target::proton(description.at(&root).unwrap(), prefix(&base.join("other-prefix")));
+        let wrong = prelude::LaunchTarget::proton(description.at(&root).unwrap(), prefix(&base.join("other-prefix")));
         let launch = Launch::via(wrong, "/bin/true");
         assert!(matches!(install.begin_launch(&hold.token, launch), Err(Error::Stale)));
     }

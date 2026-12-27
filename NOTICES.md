@@ -1,7 +1,7 @@
 # Sources and notices
 
-Cargo fetches [Prelude at `d9ef142`](https://github.com/tonewright/prelude/tree/d9ef14288bafd69f657bef7840d62d3bf32d5d23)
-under [GPL-3.0-or-later](https://github.com/tonewright/prelude/blob/d9ef14288bafd69f657bef7840d62d3bf32d5d23/LICENSE).
+Cargo fetches [Prelude v0.1.0](https://github.com/tonewright/prelude/tree/418ceeac7d545e23ff9c85df0093d6e5827342af)
+under [GPL-3.0-or-later](https://github.com/tonewright/prelude/blob/418ceeac7d545e23ff9c85df0093d6e5827342af/LICENSE).
 [Cargo.toml](Cargo.toml) pins the full revision.
 
 The [verification keys and compiler pin](src/release.rs) and [compatibility numbers](src/contracts.toml)

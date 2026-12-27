@@ -97,8 +97,8 @@ fn environment(_: &Path) -> Result<Environment> {
 }
 
 #[cfg(windows)]
-fn route(_: &Path, install: prelude::Install, _: Environment) -> Result<Launch> {
-    Ok(Launch::windows(install))
+fn route(_: &Path, files: prelude::GameFiles, _: Environment) -> Result<Launch> {
+    Ok(Launch::windows(files))
 }
 
 #[cfg(target_os = "linux")]
@@ -116,7 +116,7 @@ fn environment(base: &Path) -> Result<Environment> {
 }
 
 #[cfg(target_os = "linux")]
-fn route(base: &Path, install: prelude::Install, environment: Environment) -> Result<Launch> {
+fn route(base: &Path, files: prelude::GameFiles, environment: Environment) -> Result<Launch> {
     use std::os::unix::fs::PermissionsExt;
 
     // These stand-ins run only the native demo.
@@ -129,7 +129,7 @@ fn route(base: &Path, install: prelude::Install, environment: Environment) -> Re
     let runner = base.join("umu-run");
     fs::write(&runner, "#!/bin/sh\nexec \"$@\"\n")?;
     fs::set_permissions(&runner, fs::Permissions::from_mode(0o700))?;
-    Ok(Launch::umu(install, prelude::Prefix::open(&prefix)?, prelude::Umu::new(runner, distribution)))
+    Ok(Launch::umu(files, prelude::Prefix::open(&prefix)?, prelude::Umu::new(runner, distribution)))
 }
 
 fn client(stop: &Path) -> Result<()> {

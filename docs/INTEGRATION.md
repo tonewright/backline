@@ -18,6 +18,9 @@ For a runtime outside the game, see [external activation](ACTIVATION.md).
 | Overtone | Establish runtime initialization and rendering in the selected client. |
 
 Use `backline_deploy::prelude` so the launch and observation types match.
+Prelude's `GameFiles` describes the checked game folder. A `prelude::LaunchTarget`
+pairs those files with Windows or a Proton prefix. Backline's `Target` adds the
+deployment policy and mod library. An `Installation` refers to a stored registration.
 A bound command includes the route, Steam library and app ID where applicable.
 Reviewed manual Play requires the Rust API.
 
@@ -31,7 +34,7 @@ that source. The inert example accepts explicit paths without any hints.
 | --- | --- |
 | `kuro` | On Windows, read caller-supplied Kuro records through Prelude. |
 | `hoyoplay_id` | Pass the supplied product ID to the HoYoPlay reader. |
-| `steam_folder` | Survey Steam manifests and check this fallback basename under each trusted library's `steamapps/common`. Only manifests identify routes. |
+| `steam_folder` | Survey Steam manifests and check this fallback basename under each trusted library's `steamapps/common`. Only direct manifest matches identify launch routes. |
 | `matches_folder_name` | Filter immediate entries of user-selected containers before guarded lookup. |
 
 ```rust
@@ -72,10 +75,15 @@ fn survey(store: &Deployment, game: Game, steam: &Steam) -> Result<Vec<(Candidat
 }
 ```
 
+When using `prelude::Search::OneLevel`, check `candidate.is_nested()`. Nested
+matches can identify files for inspection. Steam cannot launch a specific child directory.
+
 Use `Deployment::open_user()` for guarded discovery of both games. Keep each Steam
 candidate even when several share a directory. A guard refusal never authorizes
 an unguarded retry.
-Use the same callback for `Game::locate_guarded`. The pass protects registration and excludes
+Use the same callback with `description.at_guarded(root, acquire)` for a known
+root or `description.locate_guarded(folder, acquire)` for a possible parent.
+The pass protects registration and excludes
 cooperating starts. The lookup guard protects the destination during each read. A missing nested
 directory has no identity. An unregistered directory has no binding IDs. Neither grants write access.
 
@@ -345,7 +353,7 @@ Use `backline_deploy::prelude` so the types match. The [Play example](../example
 runs the whole sequence.
 
 1. Under a read guard, call `game.description()?.at(&root)?` and build a `Launch`.
-   Check the [route](https://github.com/tonewright/prelude/blob/d9ef14288bafd69f657bef7840d62d3bf32d5d23/docs/INTEGRATIONS.md)
+   Check the [route](https://github.com/tonewright/prelude/blob/418ceeac7d545e23ff9c85df0093d6e5827342af/docs/INTEGRATIONS.md)
    and drop the guard before reserving.
 2. After reserving, call `install.begin_launch(&reservation.token, launch)`. Backline checks the
    title, installation, prefix and command before consuming the token.

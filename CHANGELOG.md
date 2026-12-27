@@ -1,13 +1,15 @@
 # Changelog
 
-## 0.1.0 · Unreleased
+## 0.1.0 · 2026-12-27
 
-### Breaking changes
+### Upgrading from earlier Git revisions
 
+- The Prelude v0.1.0 re-export now names its file and launch types `GameFiles` and
+  `LaunchTarget`. Backline's `Target`, `Installation` and saved registrations are unchanged.
+  Proton launches require guest mappings for both the starter and client.
 - Backline now ships only the Rust library. Move command-line integrations
   to Stagehand. The former `backline rpc` requests and Linux executable
   archive are retired. Review the new workflow before switching callers.
-
 - Both games use [Standalone](docs/ONE-WAY-IN.md) for game-local deployment.
   Backline is the sole writer. Remove Proxy, ownership transfer, delegation,
   migration trials and add-on relocation from callers. Preserve unsupported
@@ -26,7 +28,6 @@
 
 - Bind an existing runner to its effective arguments, tools and presentation
   with `prepare_runner` and `begin_runner`. Keep manual Play separate.
-
 - Verify signed releases, list missing artifacts and reuse verified imports.
   `Deployment::accepted_catalog` exposes the verified sequence, digest,
   exact bytes and signature even after a release refusal. `Source::at_catalog`

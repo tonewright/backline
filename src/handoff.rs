@@ -60,7 +60,7 @@ enum Source<'a> {
     Local(&'a mut Session),
 }
 
-fn selection_id(target: &prelude_launch::Target, tag: Option<&str>) -> Result<String> {
+fn selection_id(target: &prelude_launch::LaunchTarget, tag: Option<&str>) -> Result<String> {
     let paths = (target.install().root(), target.prefix().map(|p| p.root()));
     match tag {
         Some(tag) => files::fingerprint(&(paths, tag)),

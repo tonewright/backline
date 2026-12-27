@@ -127,7 +127,7 @@ rejection of a changed file.
 | SHA-256 of 64 MiB in memory, 30 trials | 25.92 / 26.45 ms | 27.84 / 28.93 ms |
 | Detect a 64 MiB changed occupant, 30 trials | 53.70 / 63.34 ms | 32.90 / 35.90 ms |
 
-Before the [Prelude collector update](https://github.com/tonewright/prelude/blob/d9ef14288bafd69f657bef7840d62d3bf32d5d23/docs/COST.md),
+Before the [Prelude collector update](https://github.com/tonewright/prelude/blob/418ceeac7d545e23ff9c85df0093d6e5827342af/docs/COST.md),
 Windows medians were 25.92 ms for a snapshot, 27.41 ms for preview and 42.48 ms for reservation
 and cancellation.
 Locks and receipts also changed. Use Prelude's paired test to isolate the collector.
