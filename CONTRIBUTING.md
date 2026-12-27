@@ -13,10 +13,12 @@ uses Stagehand's index reader.
 
 Keep the README examples runnable. `cargo test` compiles the Rust snippets
 in the README and integration guides. `tools/checks.py` checks local links,
-heading anchors, the Prelude pin and the library-only Cargo target.
+heading anchors, the Prelude pin and the library-only Cargo target. `tools/checks`
+checks sources and the index with [Metronome](https://github.com/tonewright/metronome).
 
 ```sh
 python tools/checks.py
+cargo test --locked --manifest-path tools/checks/Cargo.toml
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo run --locked --example launcher
