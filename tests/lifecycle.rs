@@ -57,6 +57,25 @@ fn apply(install: &Installation, intent: Intent) -> u64 {
 }
 
 #[test]
+fn deployment_intents_reject_layout_selection_and_retired_writers() {
+    assert!(serde_json::from_str::<Environment>(r#"{"kind":"windows","prefix":"ignored"}"#).is_err());
+    for input in [
+        r#"{"action":"install","layout":"standalone","release":"1"}"#,
+        r#"{"action":"ensure","layout":"proxy","release":"1"}"#,
+        r#"{"action":"remove","layout":"proxy"}"#,
+        r#"{"action":"disable","release":"1"}"#,
+        r#"{"action":"repair","owner":"other"}"#,
+        r#"{"action":"migrate_layout","layout":"standalone"}"#,
+        r#"{"action":"rollback_layout"}"#,
+        r#"{"action":"delegate","owner":"other"}"#,
+        r#"{"action":"reclaim","owner":"other"}"#,
+        r#"{"action":"set_addon","proxy":"dxgi","enabled":false}"#,
+    ] {
+        assert!(serde_json::from_str::<Intent>(input).is_err(), "{input}");
+    }
+}
+
+#[test]
 fn local_runner_rechecks_fresh_inputs_and_rejects_all_other_dispatch_paths() {
     use backline_deploy::{LaunchProfile, PresentationIdentity};
 

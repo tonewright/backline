@@ -107,7 +107,7 @@ pub(crate) enum ExternalPolicy {
 }
 
 impl Game {
-    /// Built-in descriptions in CLI order, including the inert example.
+    /// Built-in descriptions, including the inert example.
     pub const ALL: &'static [Self] = &[Self::Wuwa, Self::Zzz, Self::Example];
 
     pub(crate) fn spec(self) -> &'static Description {

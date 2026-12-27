@@ -90,7 +90,7 @@ field. Upgrade all participating callers together. Older readers may refuse the 
    `can_reactivate` permits a separate `reactivate(&revision)` after revalidation.
    Inspect the original files before deploying or starting.
 
-This recovery path covers game-local WuWa and ZZZ. See [CLI operations](PROTOCOL.md#ownership-and-recovery).
+This recovery path covers game-local WuWa and ZZZ.
 
 ## Recover a deployment
 
@@ -137,5 +137,4 @@ launch requests first**, including unused bound requests. If you cannot confirm 
 the hold in place.
 
 After explicit operator confirmation, read `hold_revision` from `status` on the owning registration.
-In Rust call `install.reconcile_cancelled(&hold_revision)`. The CLI also requires
-`owner_stopped: true`. Backline requires a fresh idle scan and refuses a stale revision.
+Call `install.reconcile_cancelled(&hold_revision)`. Backline requires a fresh idle scan and refuses a stale revision.

@@ -45,4 +45,4 @@ Preserve the receipt, original files and pending journal. Follow
 [deployment recovery](PLACEMENT.md#recover-a-deployment) for interrupted
 writes and [launch recovery](PLACEMENT.md#recover-a-launch) for unresolved
 starts. On `permission_refused`, stop and check directory access. Never
-elevate the RPC executable or use a helper to bypass a refusal.
+elevate the launcher or use a helper to bypass a refusal.

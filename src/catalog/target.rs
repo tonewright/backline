@@ -18,6 +18,7 @@ use crate::{Error, Game, Result, files};
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Environment {
     /// Native Windows known folders.
+    #[serde(deserialize_with = "crate::no_fields")]
     Windows,
     /// Existing Wine prefix and an explicit account.
     Proton {

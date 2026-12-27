@@ -1,7 +1,7 @@
 # Integrate a launcher
 
 Use this guide to add game-local deployment and launch tracking to a Rust
-launcher. For other languages, see the [JSON commands](PROTOCOL.md).
+launcher. For other languages, use Stagehand's integration interface.
 For a runtime outside the game, see [external activation](ACTIVATION.md).
 
 1. [Find the game](#select-discovery-sources) and [register the chosen installation](#register-an-installation).
@@ -82,7 +82,7 @@ directory has no identity. An unregistered directory has no binding IDs. Neither
 Select an ID explicitly. Hold `store.target(id)?.read_guard()?` for prefix and product reads.
 Use `guard.registration()?` to revalidate the original typed target, view, physical directory and
 shared binding IDs. Compare these with the reviewed selection. Drop all guards before reserving
-or changing anything. JSON callers receive snapshots only.
+or changing anything.
 
 ## Register an installation
 
@@ -218,6 +218,27 @@ Record the game, layout, machine, artifact list and both catalog fields with app
 Verify the exact signed bytes against the updater catalog. The sequence alone cannot
 identify a conflicting copy. Refresh both stores again before authorizing deployment.
 
+## Review changes
+
+Use `install.review(intent)?` for game-local changes. Inspect the returned
+`inspection` and `plan` together. Check `plan.ready()`, the affected
+`bindings` and every step before approval. A receipt change can advance
+the generation without changing files.
+
+Ready WuWa and ZZZ plans include `plan.local` for installation, updates,
+repair and removal. This includes unchanged Ensure and supported v1 ZZZ
+receipts. Blocked plans omit it.
+
+Compare `local.before` and `local.after`. Each inventory includes the release,
+layout, file hashes by basename, borrowed names and original compiler.
+Inventories also contain unowned files. After removal, the release and layout
+are absent. The file list still includes retained support and restored originals.
+Use the reviewed steps and previous ownership to determine which files belong
+to the deployment.
+
+Call `plan.apply(&install)?` after approval. Keep the revision and binding
+for [recovery](PLACEMENT.md#recover-a-deployment).
+
 ## Check game arguments
 
 After profile setup, pass the final argument list to `install.preflight(&arguments)`.
@@ -301,8 +322,8 @@ every texture file or detect a pending update outside Backline.
 ## Start a game
 
 Hold `install.read_guard()?` while reading game files. Call `guard.check()?` between batches.
-Stop all readers and drop the guards before writing or preparing a start. A CLI status reply
-cannot keep a lock after the process exits.
+Stop all readers and drop the guards before writing or preparing a start. A saved status snapshot
+holds no lock.
 
 For `managed_external`, follow [external activation](ACTIVATION.md#start-once).
 For `game_local`, choose **one** reservation method.
@@ -346,7 +367,7 @@ before continuing once. Do not start a second runner or fall back on refusal.
 
 Use `begin_dispatch` only for an ordinary `prepare_current` or `prepare_start`
 reservation. Save the session ID privately and start the game once.
-Poll `observe` or `observe_with_snapshot` with that ID. See [the Python example](../examples/external.py).
+Poll `observe` or `observe_with_snapshot` with that ID.
 
 On Linux a matching thread label can report `Running` and block writes. Only
 a complete client basename from the executable arguments confirms an external
@@ -357,3 +378,27 @@ For incomplete or shortened names use `Snapshot::failed` or `Snapshot::capture`.
 Steam uses the recorded app ID and the player's Steam options. An existing Steam process may
 ignore new environment variables. For non-Steam Proton launches, keep the same prefix and runner
 throughout. Your launcher must map its arguments to the selected game.
+
+## Handle failures
+
+Use `Error::code()` for program decisions. Display text can change.
+
+| Code | Next step |
+| --- | --- |
+| `busy`, `active`, `activity_unknown` | Wait. Keep files unchanged. |
+| `stale_plan`, `conflict` | Inspect again and request fresh approval. A consumed token is also stale. |
+| `setup_required`, `layout_unverified`, `unsafe_path` | Correct the selection or report an unsupported layout. |
+| `release_rejected` | Check signature, expiry, version, compatibility and staged files. |
+| `cancelled` | Inspect the committed state. |
+| `missing_original` | Keep the receipt and recover the original from a trusted backup. |
+| `shared_store_required` | Resolve the shared per-user store before retrying. |
+| `replacement_review_required` | Review the obsolete registration and its replacement separately. |
+| `quarantined` | Inspect retirement. Reactivation needs the original directory. |
+| `registration_uncertain` | Check disk state and look up the registration under a guard before retrying. |
+| `permission_refused`, `io` | Check access and disk state. Never elevate the launcher. |
+| `record_invalid`, `recovery_required` | Preserve state and follow [deployment recovery](PLACEMENT.md#recover-a-deployment). |
+
+**Lost reply or timeout?** Check `status.generation` and `last_revision`. A matching revision
+confirms the last state-changing plan. No-ops leave it unchanged. Later changes can obscure
+earlier results. Installation may have succeeded even if reservation failed.
+Never repeat dispatch. Follow [launch recovery](PLACEMENT.md#recover-a-launch).

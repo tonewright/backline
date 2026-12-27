@@ -41,7 +41,7 @@ fn preview(store: &Deployment, game: Game, install: &Installation,
    pending work and active launches.
 2. Use `Install` for a fresh local selection, `Ensure` to install or update,
    `Repair` to restore missing owned files and `Remove` for the last binding.
-   Review the plan and both [inventories](PROTOCOL.md#review-changes).
+   Review the plan and both [inventories](INTEGRATION.md#review-changes).
    A matching DLL alone never establishes ownership.
 3. Drop read guards. Explain borrowed files and original compiler restoration
    before asking for approval. Stop if the plan is blocked. A failed repair

@@ -18,6 +18,10 @@ struct Integration;
 #[doc = include_str!("../docs/ONE-WAY-IN.md")]
 struct Standalone;
 
+#[cfg(doctest)]
+#[doc = include_str!("../docs/ACTIVATION.md")]
+struct ExternalActivation;
+
 mod access;
 mod acquisition;
 mod activation;
@@ -162,6 +166,16 @@ pub struct Progress<'a> {
 
 /// Outcomes of Backline operations.
 pub type Result<T> = std::result::Result<T, Error>;
+
+// Serde otherwise skips extra fields on internally tagged unit variants,
+// even with deny_unknown_fields on the enum.
+fn no_fields<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Result<(), D::Error> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Empty {}
+
+    <Empty as serde::Deserialize>::deserialize(input).map(|_| ())
+}
 
 // A Linux test child can briefly retain another thread's file locks between fork and exec.
 #[cfg(all(test, target_os = "linux"))]

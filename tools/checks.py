@@ -23,6 +23,8 @@ manifest = ROOT / "Cargo.toml"
 command = ["cargo", "metadata", "--locked", "--offline", "--format-version", "1", "--no-deps"]
 packages = json.loads(subprocess.check_output(command, cwd=ROOT))["packages"]
 check(manifest, len(packages) == 1, "keep a single standalone crate")
+kinds = [kind for target in packages[0]["targets"] for kind in target["kind"]]
+check(manifest, kinds.count("lib") == 1 and "bin" not in kinds, "Backline ships a Rust library only")
 deps = packages[0]["dependencies"]
 prelude = None
 for dep in deps:
@@ -44,30 +46,6 @@ for folder in ("src", "tests", "examples", "benches"):
             check(path, "std::os::" not in text and "windows_sys::" not in text, "move OS calls to a platform module")
         if folder == "src":
             check(path, not re.search(r"\bunsafe\s*\{|allow\(unsafe_code\)", text), "unexpected unsafe code")
-
-schema_path = ROOT / "docs/request.schema.json"
-schema = json.loads(schema_path.read_text(encoding="utf-8"))
-for field, size in (("target", 112), ("revision", 64)):
-    pattern = re.compile(schema["$defs"][field]["pattern"])
-    check(schema_path, pattern.fullmatch("a1" * (size // 2)), f"refuses valid {field}")
-    for invalid in ("0" * (size - 1), "0" * (size + 1), "g" * size):
-        check(schema_path, not pattern.fullmatch(invalid), f"accepts invalid {field}")
-for variant in schema["properties"]["request"]["oneOf"]:
-    for field, spec in variant["properties"].items():
-        if field in {"game", "target", "revision", "hold_revision"}:
-            key = "revision" if field == "hold_revision" else field
-            check(schema_path, spec == {"$ref": f"#/$defs/{key}"}, f"use the shared {key} definition")
-
-# Keep the operation names and request fields in the CLI tables in sync with the schema.
-protocol = ROOT / "docs/PROTOCOL.md"
-rows = dict(re.findall(r"^\| `(\w+)` \| ([^|\n]+)\| .+ \|$", protocol.read_text(encoding="utf-8"), re.MULTILINE))
-for variant in schema["properties"]["request"]["oneOf"]:
-    fields = variant["properties"]
-    name = fields["op"]["const"]
-    row = rows.pop(name, None)
-    check(protocol, row is not None and set(re.findall(r"`(\w+)`", row)) == set(fields) - {"op"},
-          f"missing or incorrect fields for {name}")
-check(protocol, not rows, f"unknown operations {sorted(rows)}")
 
 
 @cache

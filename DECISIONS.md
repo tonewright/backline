@@ -8,8 +8,8 @@
 | Find and guard installations, register and deploy | [Launcher integration](docs/INTEGRATION.md) |
 | Reconcile signed catalogs and stage a reviewed release | [Stagehand integration](docs/CATALOG.md) |
 | Bind an external runtime to a runner or Prelude launch | [External activation](docs/ACTIVATION.md) |
-| Compare files before and after deployment | [Joint review](docs/CATALOG.md#shared-native-deployment-preview) and [game-local previews](docs/PROTOCOL.md#review-changes) |
-| Look up a JSON request or error | [CLI reference](docs/PROTOCOL.md) |
+| Compare files before and after deployment | [Joint review](docs/CATALOG.md#shared-native-deployment-preview) and [game-local previews](docs/INTEGRATION.md#review-changes) |
+| Respond to deployment errors | [Error codes](docs/INTEGRATION.md#handle-failures) |
 | Restore originals or recover a failed launch | [Placement and recovery](docs/PLACEMENT.md) |
 | Deploy Standalone for WuWa and ZZZ | [ONE-WAY-IN](docs/ONE-WAY-IN.md) |
 | Review manual Play on a current Standalone binding | [Current binding API](docs/INTEGRATION.md#review-routine-manual-play) |

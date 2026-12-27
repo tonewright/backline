@@ -4,13 +4,18 @@
 
 ### Breaking changes
 
+- Backline now ships only the Rust library. Move command-line integrations
+  to Stagehand. The former `backline rpc` requests and Linux executable
+  archive are retired. Review the new workflow before switching callers.
+
 - Both games use [Standalone](docs/ONE-WAY-IN.md) for game-local deployment.
   Backline is the sole writer. Remove Proxy, ownership transfer, delegation,
   migration trials and add-on relocation from callers. Preserve unsupported
   records, journals and original files.
 - Select acquisition and eviction through `store.source(game)`. Omit `layout`
-  from installation and acquisition requests. The CLI rejects obsolete fields.
-  Check the returned layout and refresh outstanding approvals.
+  from installation and acquisition requests.
+  Check the returned layout and refresh outstanding approvals. Unknown
+  fields on unit actions and Windows environment records are now rejected.
 - Use `Deployment::open_user()` for guarded discovery and deployment on both
   games. Review [replaced directories](docs/PLACEMENT.md#review-a-replaced-directory)
   separately before registering a replacement.
@@ -50,10 +55,3 @@
 - Re-export [Prelude](NOTICES.md). Use direct Windows client handles for
   observation. Linux thread labels block writes while visible but cannot
   confirm a client start by themselves.
-
-### Tools and examples
-
-- Use `backline-deploy` from Rust or `backline rpc` for [JSON requests](docs/PROTOCOL.md).
-- Exercise deployment and launch tracking with disposable Rust and Python
-  clients. Test signed fixtures and interrupted writes separately.
-- Package the Linux CLI with corresponding source and notices in CI.

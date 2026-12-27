@@ -2,9 +2,9 @@
 
 ## Verify Standalone deployment
 
-Backline passed 106 tests on Windows and 111 on Linux under WSL, including
-seven doctests per platform. Both runs passed Clippy, rustdoc, the Rust
-and Python examples and nine catalog checks. The tests use temporary
+Backline passed 104 tests on Windows and 109 on Linux under WSL, including
+eight doctests per platform. Both runs passed Clippy, rustdoc, both Rust
+examples and nine catalog checks. The tests use temporary
 directories, a test signer and inert files. Live games and production
 release files require separate verification.
 
@@ -53,18 +53,9 @@ The product updater, platform trust and live installation remain untested here.
 
 ## Check a signed release
 
-Use an authorized local copy of the signed index, detached signature and all required artifacts.
-The [script](../tools/check_release.py) creates disposable installations.
-
-```sh
-cargo build --release --locked
-python3 tools/check_release.py target/release/backline /path/to/import VERSION
-```
-
-On Windows use `python` and append `.exe` to the executable.
-
-This separate script requires external release material. Inert test results
-do not establish production runtime compatibility or host cutover.
+Use Stagehand’s signed integration fixture with an authorized detached import.
+Keep production material out of this checkout. Backline’s standard suite uses
+a test signer and never loads runtime binaries.
 
 ## Measure local costs
 
@@ -121,7 +112,7 @@ the cause of that variability or establish a game performance budget.
 
 Run `cargo bench --locked --bench plan`. The [benchmark](../benches/plan.rs) warms each operation
 once and uses temporary files on NTFS or WSL's ext4. The table shows median and 95th percentile.
-It excludes CLI startup, real release parsing and actual DLLs. The 64 MiB file test measures
+It excludes real release parsing and actual DLLs. The 64 MiB file test measures
 rejection of a changed file.
 
 | Operation | Windows p50 / p95 | WSL p50 / p95 |

@@ -13,7 +13,7 @@ uses Stagehand's index reader.
 
 Keep the README examples runnable. `cargo test` compiles the Rust snippets
 in the README and integration guides. `tools/checks.py` checks local links,
-heading anchors and the CLI reference against the request schema.
+heading anchors, the Prelude pin and the library-only Cargo target.
 
 ```sh
 python tools/checks.py
@@ -21,9 +21,6 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo run --locked --example launcher
 cargo run --locked --example play
-cargo build --locked
-python examples/external.py target/debug/backline.exe
-python examples/managed.py target/debug/backline.exe
 cargo doc --locked --no-deps
 cargo bench --locked --bench plan --no-run
 ```
@@ -40,16 +37,3 @@ Use a Conventional Commit subject of at most 72 characters. State the reason and
 the body. Include `Release-note:` and `Reviewed:` trailers. List only completed reviews.
 Contributions follow the [project license](LICENSE) and
 [Developer Certificate of Origin](https://developercertificate.org).
-
-## Linux CLI archive
-
-Run `bash tools/package_linux.sh` on Linux x86_64. It builds the committed revision,
-packages the CLI with source and notices, then tests the unpacked CLI. The archive includes
-the locked dependencies. To rebuild without the network, run `cargo build --frozen --release`
-from the extracted `source/` directory with the pinned toolchain installed.
-
-CI builds on Ubuntu 24.04 and saves the archive as a workflow artifact. Build from source
-for older system libraries. The archive excludes runtime and game files.
-
-Verify the source of the archive separately. To check for transfer errors before extraction,
-run `sha256sum --check backline-linux-x86_64.sha256` from `target/dist`.

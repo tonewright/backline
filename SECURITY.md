@@ -3,8 +3,8 @@
 ## Protect the installation
 
 Run Backline as the normal user. Use a trusted launcher, prefix, import directory and writable
-local installation. Verify the executable path and control its environment. Never elevate the CLI,
-expose it as a remote service or forward untrusted requests.
+local installation. Verify the executable path and control its environment. Never elevate a
+launcher to bypass a refusal, expose deployment as a remote service or forward untrusted requests.
 
 Keep state, backups and profiles private. Never import another account's records.
 Backline assumes cooperative writers and local storage. It cannot protect against malicious

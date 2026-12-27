@@ -8,15 +8,11 @@ the runner can do both before offering this placement to players.
 This guide covers where the runtime lives. For a player pressing Play in
 the game launcher with a game-local runtime, see [manual Play](INTEGRATION.md#review-routine-manual-play).
 
-The [Python example](../examples/managed.py) uses a text file as its runtime.
-See the [request schema](request.schema.json) for accepted fields.
-
 ## Before installing
 
-1. Call `capabilities`. Require `managed_external` in `placements` and `1` in `activation`.
-   Check that your adapter supports the game, release, architecture and runner.
+1. Check that your adapter supports the game, release, architecture and runner.
 2. Check [graphics conflicts](#check-graphics-conflicts) before downloading.
-3. [Register](INTEGRATION.md#register-an-installation) with `"placement": "managed_external"`.
+3. [Register](INTEGRATION.md#register-an-installation) with `Placement::ManagedExternal`.
    On Proton, the prefix must map the game, library and Backline state. Also check that the
    runner can see those paths inside its sandbox.
 4. [Configure the profile](INTEGRATION.md#configure-the-profile), stage the selected release and
@@ -28,30 +24,25 @@ Backline never switches automatically.
 
 ## Check graphics conflicts
 
-Send the actual game arguments and all enabled tools, including configuration writers.
-This WuWa example reports a D3D11 requirement, competing DXGI proxies and two writers of
-`UserEngine.ini`.
+Pass the effective game arguments and all enabled tools, including
+configuration writers, to `LaunchProfile::conflicts`. This WuWa profile
+reports competing renderers, DXGI proxies and writers of `UserEngine.ini`.
 
-```json
-{
-  "v": 1,
-  "id": "review",
-  "request": {
-    "op": "conflicts",
-    "game": "wuwa",
-    "profile": {
-      "arguments": ["-dx12", "-krqlv=hd"],
-      "tools": [
-        {"id":"overlay", "api":"d3d11", "claims":["dxgi","user_engine_ini"]},
-        {"id":"upscaler", "claims":["dxgi","user_engine_ini"]}
-      ]
-    }
-  }
-}
+```rust
+use backline_deploy::{Game, GraphicsApi, GraphicsTool, LaunchProfile, Resource};
+
+let tool = |id: &str, api| GraphicsTool {
+    id: id.into(), api, claims: vec![Resource::Dxgi, Resource::UserEngineIni],
+};
+let profile = LaunchProfile {
+    arguments: vec!["-dx12".into(), "-krqlv=hd".into()],
+    tools: vec![tool("overlay", Some(GraphicsApi::D3d11)), tool("upscaler", None)],
+};
+assert!(!profile.conflicts(Game::Wuwa).unwrap().is_empty());
 ```
 
 Tool IDs are unique and case-sensitive. `runtime` is reserved. Omit `api` for a tool that accepts
-either renderer. Use `"tools": []` only when no tools are active.
+either renderer. Use an empty `tools` list only when no tools are active.
 
 | Result | Meaning |
 | --- | --- |
@@ -68,8 +59,7 @@ one of those names can block activation. This placement also refuses game-local 
 
 ## Start once
 
-For new CLI integrations, require `1` in both `capabilities.activation` and
-`capabilities.presentation`. A **presentation** is the launcher's digest of
+A **presentation** is the launcher's digest of
 the reviewed command, profile and runner information. Backline checks that
 the caller supplies the same digest when consuming the reservation.
 
@@ -79,21 +69,20 @@ the caller supplies the same digest when consuming the reservation.
 | Rust caller starting Prelude | `prepare_bound_activation_launch` | `begin_bound_activation_launch` |
 
 1. Use [guarded discovery](INTEGRATION.md#find-an-existing-registration) to select the binding.
-   Call `guard.preview_activation(&profile)?` in Rust or `preview_activation`
-   over JSON. This checks the selected bundle without reserving it.
+   Call `guard.preview_activation(&profile)?` under the read guard. This checks the selected bundle without reserving it.
 2. Build the actual command and profile together. Verify the runner, client and wrapper coverage,
    effective options, graphics provider and prefix session. Require evidence that the runner can
    see the bundle. If the client needs a challenge, generate it now, independently of the token.
 3. Hash a versioned, deterministic description of those inputs, the full preview, binding and tool
-   choices. Pass `presentation` as `{"v":1,"sha256":"<64 lowercase hex digits>"}`. Keep this review private.
+   choices. Use `PresentationIdentity` with `v: 1` and a lowercase SHA-256 digest. Keep this review private.
 4. Release read guards. Reserve with the release, profile and presentation. Compare the returned
    activation with the **entire** preview. A repair can move identical bytes to a new directory.
 5. Recheck the runner and recompute the presentation from the retained selection and live runner
    evidence. While reserved, Backline blocks new read guards and rechecks its own files at dispatch.
    Cancel on any mismatch before beginning. Never retry through a different start method.
 6. Consume once with the token, profile and fresh presentation. An existing runner continues its
-   own client launch on a fresh `dispatch_once: true`. Save `session` privately and call `observe`
-   until idle. Never invoke the runner again. See [managed.py](../examples/managed.py).
+   own client launch on a successful `Dispatch`. Save `session` privately and call `observe`
+   until idle. Never invoke the runner again.
 
 For a Prelude start, also pass `&launch` at reservation and move that same request into dispatch.
 Save the returned binding, call `start` once and use `observe_session`. Backline compares the route,
@@ -106,15 +95,15 @@ If a begin reply is lost, follow [launch recovery](PLACEMENT.md#recover-a-launch
 
 ## Compatibility with existing adapters
 
-The original CLI calls below bind the profile and bundle only. They cannot
+The profile-only Rust methods below bind the profile and bundle only. They cannot
 consume reservations that include a presentation.
 
-1. Call `prepare_activation(target, release, profile)`. Keep the returned `token`, `report` and
+1. Call `prepare_activation(release, &profile)`. Keep the returned `token`, `report` and
    `activation` private. Check the fields below before building the launch command.
 2. If the user backs out or the adapter rejects the layout, `cancel` the unused token.
-3. Call `begin_activation(target, token, profile)` with the **same profile**, including argument
+3. Call `begin_activation(&token, &profile)` with the **same profile**, including argument
    and tool order. Backline rechecks the release, files, settings, mapping and tools.
-4. Only a fresh `dispatch_once: true` permits one start. Save `session` privately, start the game
+4. Only a fresh `Dispatch` permits one start. Save `session` privately, start the game
    and poll `observe` until idle. If the reply is lost, follow [launch recovery](PLACEMENT.md#recover-a-launch).
 
 | `activation` field | What to check |

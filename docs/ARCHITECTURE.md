@@ -19,9 +19,9 @@ external session to the host. It never downloads, elevates or starts the game.
 
 ## Keep policy in the catalog
 
-The public `Game` selects a compiled description. The CLI serializes `Game::ALL`
-and checks `supports_standalone`. A schema test compares the game list
-with the JSON contract. The example is a disposable fixture. Exclude it from
+The public `Game` selects a compiled description. Callers enumerate `Game::ALL`
+and check `supports_standalone` for the selected placement. Stagehand
+owns the process interface for other languages. The example is a disposable fixture. Exclude it from
 a product picker. Settings coordination checks all descriptions sharing the
 runtime profile.
 

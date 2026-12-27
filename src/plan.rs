@@ -23,10 +23,13 @@ pub enum Intent {
         release: String,
     },
     /// Suspend a managed external runtime without releasing its files. Ensure enables it again.
+    #[serde(deserialize_with = "crate::no_fields")]
     Disable,
     /// Reconcile the current managed version.
+    #[serde(deserialize_with = "crate::no_fields")]
     Repair,
     /// Restore originals and remove unchanged owned files.
+    #[serde(deserialize_with = "crate::no_fields")]
     Remove,
 }
 

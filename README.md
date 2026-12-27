@@ -12,12 +12,12 @@
 <p align="center">
   <a href="#try-it-without-a-game">Try it</a> ·
   <a href="#library">Library</a> ·
-  <a href="#command-line">Command line</a> ·
+  <a href="#other-languages">Other languages</a> ·
   <a href="#guides">Guides</a> ·
   <a href="docs/ARCHITECTURE.md">Design</a>
 </p>
 
-Backline is a Rust library and JSON command-line tool for launchers that support
+Backline is a Rust library for launchers and mod managers that support
 **Wuthering Waves** and **Zenless Zone Zero**. On Linux the launcher runs natively
 and the game runs through Proton.
 
@@ -75,18 +75,13 @@ fn ensure(install: &Installation, release: String, confirm: impl FnOnce(&Deploym
 inspect them and request a new review. Keep [one deployment writer](docs/COMPATIBILITY.md)
 and use `Deployment::open_user()` in every participating process.
 
-## Command line
+## Other languages
 
-From the checkout, ask Backline which games and operations it supports.
-This request reads no installation files.
-
-```sh
-echo '{"v":1,"id":"check","request":{"op":"capabilities"}}' | cargo run --locked -- rpc
-```
-
-Your launcher can run `backline rpc` once per [JSON request](docs/PROTOCOL.md).
-Write the request to standard input, close it and read the reply from standard output.
-The [Python example](examples/external.py) runs a complete session with a test client.
+Stagehand owns the command-line integration for mod managers and runners.
+Use a Stagehand build that advertises the integration you need. A manager can
+deploy the runtime and configure the library without starting a game.
+A runner can [reserve the current deployment](docs/INTEGRATION.md#start-through-another-launcher)
+and continue once after approval.
 
 ## Guides
 
