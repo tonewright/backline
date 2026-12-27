@@ -10,6 +10,7 @@ use cap_std::fs::Dir;
 use prelude_launch::Prefix;
 use serde::{Deserialize, Serialize};
 
+use super::ExternalPolicy;
 use crate::{Error, Game, Result, files};
 
 /// Where a Windows runtime observes its paths.
@@ -95,6 +96,28 @@ fn overlaps(a: &Path, b: &Path) -> bool {
 }
 
 impl Target {
+    /// Whether this placement supports review of a replaced physical registration.
+    /// Use [crate::Installation::retirement] to check its actual state.
+    pub fn supports_replacement_review(&self) -> bool {
+        self.placement == Placement::GameLocal && self.game.uses_overtone_custody()
+    }
+
+    /// Whether this target has an external trial policy. Checks no files or live state.
+    /// Binding, profile, content and rollback checks still apply at review and reservation.
+    pub fn supports_external_trial(&self) -> bool {
+        self.external_policy().is_some()
+    }
+
+    pub(crate) fn external_policy(&self) -> Option<ExternalPolicy> {
+        if self.placement != Placement::GameLocal {
+            return None;
+        }
+        let policy = self.game.spec().external?;
+        match policy {
+            ExternalPolicy::WindowsWuwa => (self.environment == Environment::Windows).then_some(policy),
+        }
+    }
+
     pub(crate) fn destination(&self) -> Result<(Dir, [u64; 2])> {
         self.game.binaries(files::directory(&files::absolute(&self.root)?)?)
     }

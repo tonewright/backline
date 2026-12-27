@@ -26,9 +26,9 @@ Verify those properties before mixing writers.
 
 Call `target.game.uses_overtone_custody()` to select the lock path. This
 reads the same trusted description used by registration and plan review.
-WuWa returns true. ZZZ and the example return false. A true result
-indicates lock ordering only. Check `target.placement == Placement::GameLocal`
-separately before reviewing a replacement for retirement.
+WuWa returns true. ZZZ and the example return false.
+Use `target.supports_replacement_review()` to include the game-local
+placement requirement before requesting retirement.
 
 For custody games, drop any Backline read guard before calling
 `Installation::plan`. Reacquire the guard and compare the registration
@@ -158,7 +158,6 @@ Use the Stagehand checkout above with the existing disposable test inputs. Its
 and a populated Cargo cache. Never point the fixture at installed software.
 
 ```powershell
-Set-Location V:\backline
 python tools/checks.py
 cargo test --locked --offline --lib ownership
 cargo test --locked --offline --lib registration::tests

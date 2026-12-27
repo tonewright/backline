@@ -4,6 +4,7 @@
 | --- | --- |
 | Follow a deployment from trusted description to recovery | [Architecture](docs/ARCHITECTURE.md) |
 | Try a local example | [Quickstart](README.md) |
+| Choose discovery sources from the game catalog | [Discovery hints](docs/INTEGRATION.md#select-discovery-sources) |
 | Find and guard installations, register and deploy | [Launcher integration](docs/INTEGRATION.md) |
 | Reconcile signed catalogs and stage a reviewed release | [Stagehand catalog handoff](docs/CATALOG.md) |
 | Bind an external runtime to a runner or Prelude launch | [External activation](docs/ACTIVATION.md) |

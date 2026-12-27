@@ -63,6 +63,11 @@
 
 ### Launchers
 
+- Select discovery sources with `Game::discovery_hints()`. Match candidate
+  folder names without allocating a lowercase string per entry. Check
+  `Target::supports_replacement_review()` and `Target::supports_external_trial()`
+  before offering their respective reviews.
+
 - Coordinate readers and launches through the Rust API and [JSON CLI](docs/PROTOCOL.md).
   Report the last committed revision for lost replies.
 - Check arguments, texture tiers, graphics tool conflicts and competing settings writers.

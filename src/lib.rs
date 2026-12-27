@@ -52,7 +52,7 @@ pub use addons::{Addon, Proxy, Relocation, Tool};
 pub use access::{ReadGuard, Registration};
 pub use discovery::{DiscoveryGuard, LookupGuard};
 pub use cache::Eviction;
-pub use catalog::{Environment, Game, Placement, Requirements, RuntimeLayout, Target, View};
+pub use catalog::{DiscoveryHints, Environment, Game, Placement, Requirements, RuntimeLayout, Target, View};
 pub use handoff::{Activity, Dispatch, Reservation};
 pub use plan::{Action, Intent, Plan, Step};
 pub use presentation::PresentationIdentity;

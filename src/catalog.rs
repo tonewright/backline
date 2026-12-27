@@ -11,6 +11,7 @@ pub(crate) use slots::{ADDONS, RUNTIME_V1, Slot};
 pub(crate) use target::Opened;
 pub use target::{Environment, Placement, Target, View};
 
+use std::ffi::OsStr;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
@@ -44,7 +45,30 @@ pub(crate) struct Description {
     graphics: &'static [&'static str],
     incompatible: &'static [&'static str],
     pub textures: Option<TexturePolicy>,
-    pub external: Option<ExternalPolicy>,
+    external: Option<ExternalPolicy>,
+    discovery: Option<DiscoveryHints>,
+}
+
+/// Optional installation sources for a host's discovery pass. Hints grant no authority.
+/// Validate each candidate with Prelude and keep distinct manifest routes separate.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DiscoveryHints {
+    /// Accept Kuro installation records from the Windows reader.
+    pub kuro: bool,
+    /// Product identifier for the HoYoPlay reader, when applicable.
+    pub hoyoplay_id: Option<&'static str>,
+    /// Enable Steam discovery with this additional folder hint under steamapps/common.
+    /// A folder match alone supplies neither an app ID nor a launch route.
+    pub steam_folder: Option<&'static str>,
+    keyword: &'static str,
+}
+
+impl DiscoveryHints {
+    /// Match an immediate entry name using the game's ASCII keyword, ignoring ASCII case.
+    pub fn matches_folder_name(&self, name: impl AsRef<OsStr>) -> bool {
+        let word = self.keyword.as_bytes();
+        name.as_ref().as_encoded_bytes().windows(word.len()).any(|part| part.eq_ignore_ascii_case(word))
+    }
 }
 
 // These select reviewed validators, never caller-provided paths or flags.
@@ -108,6 +132,9 @@ impl Game {
             incompatible: &["-dx11", "-d3d11"],
             textures: Some(TexturePolicy::Wuwa),
             external: Some(ExternalPolicy::WindowsWuwa),
+            discovery: Some(DiscoveryHints {
+                kuro: true, hoyoplay_id: None, steam_folder: Some("Wuthering Waves"), keyword: "wuthering",
+            }),
         };
         static ZZZ: Description = Description {
             images: ["ZenlessZoneZero.exe"; 2],
@@ -123,6 +150,9 @@ impl Game {
             incompatible: &["-force-d3d11"],
             textures: None,
             external: None,
+            discovery: Some(DiscoveryHints {
+                kuro: false, hoyoplay_id: Some("nap_global"), steam_folder: None, keyword: "zenless",
+            }),
         };
         static EXAMPLE: Description = Description {
             images: ["Backline-Example.exe"; 2],
@@ -138,12 +168,19 @@ impl Game {
             incompatible: &[],
             textures: None,
             external: None,
+            discovery: None,
         };
         match self {
             Self::Wuwa => &WUWA,
             Self::Zzz => &ZZZ,
             Self::Example => &EXAMPLE,
         }
+    }
+
+    /// Optional sources beyond explicit paths and generic launcher records.
+    /// The inert example has no discovery hints.
+    pub fn discovery_hints(self) -> Option<&'static DiscoveryHints> {
+        self.spec().discovery.as_ref()
     }
 
     /// Arguments the launch owner must reconcile with the chosen route before preparing.

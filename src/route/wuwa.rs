@@ -6,12 +6,9 @@ use cap_std::fs::Dir;
 
 use super::{ExternalOptions, GraphicsSelection, Policy};
 use crate::catalog::wuwa::{HD, SD, UHD};
-use crate::{Environment, Error, Result, files, store::Record};
+use crate::{Error, Result, files, store::Record};
 
 pub(super) fn external(record: &Record, options: &[String]) -> Result<ExternalOptions> {
-    if record.target.environment != Environment::Windows {
-        return Err(Error::Blocked);
-    }
     let selected = record.target.game.requirements().select(options, Policy::External)?;
     let tier = selected.tier.ok_or(Error::Blocked)?;
     let content = content(record, tier, Policy::External)?;

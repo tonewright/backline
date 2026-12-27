@@ -3,6 +3,7 @@
 
 //! End-to-end public API costs on a local disposable installation.
 
+use std::ffi::OsString;
 use std::fs;
 use std::hint::black_box;
 use std::time::{Duration, Instant};
@@ -21,7 +22,27 @@ fn measure(label: &str, count: usize, mut run: impl FnMut()) {
     println!("{label:<34} p50 {:>11?}  p95 {:>11?}  n={count}", samples[count / 2], samples[count * 95 / 100]);
 }
 
+fn discovery() {
+    let names: Vec<_> = (0..1000).map(|i| OsString::from(if i % 20 == 0 {
+        format!("Games WUTHERING Waves - {i}")
+    } else {
+        format!("Other Game Location {i}")
+    })).collect();
+    let hints = Game::Wuwa.discovery_hints().unwrap();
+    // Compare the same entry names with the original Stagehand picker.
+    let word = black_box("wuthering");
+    measure("lowercase 1,000 folder names", 1000, || {
+        let count = black_box(&names).iter().filter(|n| n.to_string_lossy().to_ascii_lowercase().contains(word)).count();
+        assert_eq!(count, 50);
+    });
+    measure("filter 1,000 folder names", 1000, || {
+        let count = black_box(&names).iter().filter(|n| hints.matches_folder_name(n)).count();
+        assert_eq!(count, 50);
+    });
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    discovery();
     let scratch = tempfile::tempdir()?;
     let store = Deployment::open(scratch.path().join("state"))?;
     let root = scratch.path().join("game");

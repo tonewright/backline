@@ -22,6 +22,31 @@ rules. The Overtone handoff identifies a deployment owner. These stay explicit
 because file placement and restoration depend on them. The v1 CLI exposes
 generic dispatch and managed activation. The reviewed trial is Rust-only.
 
+## Select discovery sources
+
+Keep explicit roots, manual paths and generic launcher records in the host.
+Use `game.discovery_hints()` to add optional sources. A missing hint skips
+that source. The inert example accepts explicit paths without any hints.
+
+| Hint | Host action |
+| --- | --- |
+| `kuro` | On Windows, read caller-supplied Kuro records through Prelude. |
+| `hoyoplay_id` | Pass the supplied product ID to the HoYoPlay reader. |
+| `steam_folder` | Survey Steam manifests and check this fallback basename under each trusted library's `steamapps/common`. Only manifests identify routes. |
+| `matches_folder_name` | Filter immediate entries of user-selected containers before guarded lookup. |
+
+```rust
+use backline_deploy::Game;
+use std::ffi::OsStr;
+
+fn candidate_name(game: Game, name: &OsStr) -> bool {
+    game.discovery_hints().is_some_and(|hints| hints.matches_folder_name(name))
+}
+```
+
+Preserve source priority and report ambiguity. Verify every candidate's
+executables and physical directory before grouping or selecting it.
+
 ## Find an existing registration
 
 For one root, use `store.lookup_guarded(game, absolute_root)`. For several candidates,
@@ -62,8 +87,10 @@ or changing anything. JSON callers receive snapshots only.
 ## Register an installation
 
 Use `Deployment::open_user()` in every application managing the same installation.
-WuWa requires this shared path. For an existing Overtone deployment or a replaced folder,
-follow the [ownership review](CUSTODY.md) before deploying.
+When `target.game.uses_overtone_custody()` is true, follow the shared
+[lock order](CUSTODY.md#lock-order). For a stale registration, check
+`target.supports_replacement_review()` before asking the existing binding for
+`retirement()`. A stale path alone never authorizes registration or retirement.
 Ask the player for the game root and a separate mod library. Both must exist.
 
 ```rust
@@ -213,7 +240,9 @@ responsibility.
 ### Review an external trial
 
 The host selects and verifies the launcher. Backline selects policy from the
-registered target. A caller cannot opt another game into implicit graphics.
+registered target. Use `target.supports_external_trial()` to decide whether
+to offer review for that game, environment and placement. Preflight still
+checks the binding and current evidence.
 External here describes who starts the game. The files remain game-local.
 For runtime files outside the game use [managed activation](ACTIVATION.md).
 

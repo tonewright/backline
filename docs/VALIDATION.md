@@ -37,14 +37,21 @@ They do not qualify gameplay or a specific published Standalone runtime.
 
 ## Verify catalog policy and recovery
 
-The full offline suites passed 112 tests on Windows and 119 on Linux including
-seven doctests each. Source checks, Clippy, rustdoc, both Rust and Python
+The full offline suites passed 115 tests on Windows and 122 on Linux including
+eight doctests each. Source checks, Clippy, rustdoc, both Rust and Python
 examples and the nine catalog checks passed. Disposable copies of Stagehand
-`99a4ff435552213ac5f9f91303efccdd2deaeff2` used a path dependency on Backline.
+`0ff1dd7e1b6bf9891f76ea5a227cc54f4efdf3fc` used a path dependency on Backline.
 Each host passed eleven `products::tests` cases and two consumer tests covering
 the empty catalog, Prelude handoff, custody capability and Stagehand's Standalone
 install default for WuWa and ZZZ. Both layout images compiled through the
 Backline re-export. No product setup executable or game was run.
+
+In these disposable copies, the shared discovery and registration modules
+used Backline capabilities in place of game ID checks. Seven selected parity
+tests passed on Windows and five on Linux. They covered source priority,
+ambiguity, incomplete surveys, Steam fallback and distinct routes, and the
+fresh install default. Windows also covered Kuro and Epic records and denied
+access. These checks leave the Stagehand checkout unchanged.
 
 Run `cargo test --locked --offline --lib one_way` for the inert deployment
 fixtures. The ZZZ tests reproduce the earlier v2 install approval, apply it
@@ -162,6 +169,20 @@ For external placement, the test checked each artifact, the manifest and applica
 mapping. After disabling, removing and collecting the runtime, game files matched byte for byte.
 
 ## Measure local costs
+
+The [plan benchmark](../benches/plan.rs) compares Stagehand's original
+lowercase substring search with `DiscoveryHints::matches_folder_name`.
+Each sample filters the same 1,000 in-memory names with 50 matches.
+The optimized runs below took 1,000 samples per method. The new matcher
+reads ASCII bytes directly and allocates no temporary strings.
+
+| Host | Lowercase search p50 / p95 | Discovery hint p50 / p95 |
+| --- | ---: | ---: |
+| Windows x64 | 92.2 / 123.5 µs | 21.9 / 31.6 µs |
+| Ubuntu x64 under WSL | 54.2 / 102.5 µs | 16.8 / 26.0 µs |
+
+The comparison excludes directory enumeration, file verification and process
+observation. It measures only the name filter.
 
 The catalog comparison used separate optimized Windows builds of
 `27291a6` and `da57d89`. The table shows the median of five run

@@ -25,6 +25,12 @@ with the JSON contract. The example is a disposable fixture. Exclude it from
 a product picker. Settings coordination checks all descriptions sharing the
 runtime profile.
 
+Use [discovery hints](INTEGRATION.md#select-discovery-sources) to filter
+candidate paths. Stagehand controls which sources it can read, ordering,
+grouping and consent. The Overtone transfer protocol and its writer checks
+remain specific to the WuWa adapter. A discovery hint, custody requirement
+or trial capability alone cannot qualify a game for that protocol.
+
 The catalog selects the launch validators. [WuWa](../src/route/wuwa.rs) owns
 its launcher metadata format, texture directories and Windows trial rules.
 The common parser rejects malformed and misplaced tier switches even for a

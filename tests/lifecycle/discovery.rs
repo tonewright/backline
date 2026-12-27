@@ -5,6 +5,51 @@ use super::*;
 use backline_deploy::prelude::Steam;
 
 #[test]
+fn discovery_hints_filter_sources_without_selecting_an_installation() {
+    let wuwa = Game::Wuwa.discovery_hints().unwrap();
+    let zzz = Game::Zzz.discovery_hints().unwrap();
+    assert!(Game::Example.discovery_hints().is_none());
+    assert!(wuwa.kuro && !zzz.kuro);
+    assert_eq!(wuwa.hoyoplay_id, None);
+    assert_eq!(zzz.hoyoplay_id, Some("nap_global"));
+    assert_eq!(wuwa.steam_folder, Some("Wuthering Waves"));
+    assert_eq!(zzz.steam_folder, None);
+    for name in ["", "WUTHERING", "游戏 zEnLeSs Zone", "wutherin", "Zenless Wuthering A", "Other"] {
+        let lower = name.to_ascii_lowercase();
+        assert_eq!(wuwa.matches_folder_name(name), lower.contains("wuthering"));
+        assert_eq!(zzz.matches_folder_name(name), lower.contains("zenless"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let name = std::ffi::OsStr::from_bytes(b"\xffWuthering");
+        assert!(wuwa.matches_folder_name(name));
+        assert!(!zzz.matches_folder_name(name));
+    }
+}
+
+#[test]
+fn target_capabilities_require_the_correct_placement_and_environment() {
+    let mut target = Target {
+        game: Game::Wuwa, placement: Placement::GameLocal, environment: Environment::Windows,
+        root: PathBuf::new(), library: PathBuf::new(),
+    };
+    for &game in Game::ALL {
+        target.game = game;
+        for placement in [Placement::GameLocal, Placement::ManagedExternal, Placement::PrefixOnly] {
+            target.placement = placement;
+            let local = game == Game::Wuwa && placement == Placement::GameLocal;
+            target.environment = Environment::Windows;
+            assert_eq!(target.supports_replacement_review(), local);
+            assert_eq!(target.supports_external_trial(), local);
+            target.environment = Environment::Proton { prefix: PathBuf::new(), guest_user: "user".into() };
+            assert_eq!(target.supports_replacement_review(), local);
+            assert!(!target.supports_external_trial());
+        }
+    }
+}
+
+#[test]
 fn unregistered_lookup_excludes_registration_without_selecting_a_binding() {
     let f = fixture();
     f.install.unregister().unwrap();

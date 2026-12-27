@@ -8,7 +8,7 @@ use std::ffi::OsString;
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{ExternalPolicy, TexturePolicy};
-use crate::{Error, Installation, Placement, Requirements, Result, store::Record};
+use crate::{Error, Installation, Requirements, Result, store::Record};
 
 /// What the external route requests. Neither case establishes the active renderer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -109,11 +109,10 @@ pub(crate) struct ExternalOptions {
 }
 
 pub(crate) fn external(record: &Record, options: &[String]) -> Result<ExternalOptions> {
-    let target = &record.target;
-    if target.placement != Placement::GameLocal || !record.others.is_empty() {
+    if !record.others.is_empty() {
         return Err(Error::Blocked);
     }
-    match target.game.spec().external.ok_or(Error::Blocked)? {
+    match record.target.external_policy().ok_or(Error::Blocked)? {
         ExternalPolicy::WindowsWuwa => wuwa::external(record, options),
     }
 }
