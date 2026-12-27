@@ -31,6 +31,12 @@ priority and guarded revalidation in Stagehand.
 
 ## Shared native deployment preview
 
+Call `install.review(intent)?` for game-local operations. Its `inspection` and
+`plan` share a single observation. Keep `inspect()` for inventory alone and
+`plan(intent)` for a plan alone. Managed external bundles use separate reads.
+Refresh outstanding approvals. Both games bind directory and guest mappings,
+and a release with a changed manifest at the same installed version is refused.
+
 For WuWa and ZZZ, require `plan.ready()` and use `plan.local.as_ref()` for
 the reviewed `LayoutPreview`. Both games supply inventories on
 install, ensure (including no change), repair and last removal. Supported

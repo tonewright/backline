@@ -173,9 +173,7 @@ pub(crate) fn build(
         generation: old.generation,
         ..Receipt::default()
     };
-    // Removal has only the old layout. Inferred legacy defaults are never explicit.
-    let explicit = old.layout.or(next.layout);
-    let strict = game.strict_layout(explicit);
+    let local_runtime = old.selected(game).is_some() || next.selected(game).is_some();
     let mut changes = Vec::new();
     let mut steps = Vec::new();
     // Retire old activation in reverse dependency order before installing replacements.
@@ -191,8 +189,7 @@ pub(crate) fn build(
             && wanted == before {
             artifact.check_size(*size)?;
         }
-        if strict && (ours.is_none() && before.is_some() && matches!(slot, Slot::Dxgi | Slot::Startup)
-            || ours.is_some_and(|o| before.is_none() && o.borrowed && intent != Intent::Remove)) {
+        if local_runtime && game.spec().extended_graphics && !game.runtime_slot(slot) && before.is_some() {
             steps.push(Step { name: slot.name().into(), action: Action::Block, reason: Some("layout_conflict") });
             continue;
         }
@@ -226,13 +223,8 @@ pub(crate) fn build(
         next.generation = old.generation.checked_add(1).ok_or(crate::Error::Record)?;
     }
     let ready = !steps.iter().any(|s| s.action == Action::Block);
-    let local = (ready && (old.selected(game).is_some() || next.selected(game).is_some()))
-       .then(|| crate::LayoutPreview::new(game, old, &next, &seen, &changes));
-    let revision = if explicit.is_some() {
-        files::fingerprint(&(2, id, &intent, old, &next, release, &seen, &steps))?
-    } else {
-        files::fingerprint(&(1, id, &intent, old, release, &seen, &steps))?
-    };
+    let local = (ready && local_runtime).then(|| crate::LayoutPreview::new(game, old, &next, &seen, &changes));
+    let revision = files::fingerprint(&(2, id, &intent, old, &next, release, &seen, &steps))?;
     let original_compiler = next.slots.get(&Slot::Compiler).and_then(|item| item.original.clone());
     Ok(Plan {
         bundle: None, layout: next.selected(game), local,

@@ -29,9 +29,11 @@ Use [discovery hints](INTEGRATION.md#select-discovery-sources) to filter
 candidate paths. Stagehand controls which sources it can read, ordering,
 grouping and consent.
 
-Both games deploy the same Standalone runtime. The catalog sets the schema
-and scan requirements, allowed destination slots, replacement review, store
-requirements and launch policy. Windows WuWa supports reviewed manual Play.
+Both games deploy the same Standalone runtime, require the shared store
+and support game-local replacement review. Compiled descriptions specify
+schema requirements, graphics conflicts, read-only tool slots, historical
+receipt interpretation and launch policy. Windows WuWa supports reviewed
+manual Play.
 Direct starts still require explicit graphics. [Current Play](INTEGRATION.md#review-routine-manual-play)
 binds fresh options, profile and content evidence to a signed unchanged deployment.
 
@@ -41,6 +43,12 @@ Inspecting a name never grants permission to replace it. A receipt can claim
 only the supported runtime slots. Graphics tools and foreign proxies are
 observed for conflicts. No file is relocated to clear a conflict. Recovery
 checks every destination and both digests before touching the first file.
+
+`Installation::review` builds the game-local inspection and plan from one
+locked inventory. A passive removal can leave unrelated activation tools in
+place even when inspection reports them. The plan binds the registered target,
+guest view and affected bindings. The writer verifies retained files and
+changed destinations again before committing a changed local receipt.
 
 The [store](../src/store.rs) owns registrations, backups and the journal.
 A single writer still needs locks because several processes can use Backline.

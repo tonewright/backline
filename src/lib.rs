@@ -61,7 +61,7 @@ pub use registration::RegistrationPlan;
 pub use retirement::{DirectoryState, Retirement};
 pub use release::{Artifact, Release};
 pub use store::{Deployment, Installation, Status};
-pub use transaction::{Inspection, Occupant, PendingDeployment, Report};
+pub use transaction::{DeploymentReview, Inspection, Occupant, PendingDeployment, Report};
 pub use route::GraphicsSelection;
 pub use external::{ExternalCurrentReview, ExternalPreflight};
 

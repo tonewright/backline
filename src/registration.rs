@@ -67,7 +67,7 @@ impl Deployment {
             if &record.target != target || record.view != opened.view {
                 return Err(Error::Setup("destination is already bound to another selection"));
             }
-        } else if target.game.spec().replacement_review {
+        } else if !target.game.is_example() {
             let root = files::absolute(&target.root)?;
             self.records(|old_key, old| {
                 if old.target.game == target.game && (old.target.root == target.root

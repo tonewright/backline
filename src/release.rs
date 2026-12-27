@@ -207,10 +207,9 @@ pub(crate) fn select(index: &Index, game: Game, version: &str, layout: Option<Ru
 
     let selected = layout.or_else(|| game.runtime_layouts(crate::Placement::GameLocal).first().copied())
         .ok_or(Error::Release("no signed runtime layout"))?;
-    let strict = game.strict_standalone();
     let mut artifacts = Vec::new();
     for &slot in game.slots() {
-        if !selected.includes(slot) {
+        if !game.runtime_slot(slot) {
             continue;
         }
         let name = match slot {
@@ -227,7 +226,7 @@ pub(crate) fn select(index: &Index, game: Game, version: &str, layout: Option<Ru
         };
         let mut files = row.file.iter().filter(|a| a.name == name);
         let Some(asset) = files.next() else {
-            if !strict && slot == Slot::Schema {
+            if !game.spec().schema_required && slot == Slot::Schema {
                 continue;
             }
             return Err(Error::Release("runtime lacks a required module"));

@@ -24,11 +24,6 @@ impl Receipt {
 }
 
 impl Record {
-    // Approval binding and final readback follow the same policy as the initial scan.
-    pub(crate) fn strict_layout(&self, next: Option<RuntimeLayout>) -> bool {
-        self.target.game.strict_layout(self.current.layout.or(next))
-    }
-
     pub(crate) fn validate_layout(&self) -> Result<()> {
         let old = &self.current;
         let game = self.target.game;
@@ -64,7 +59,7 @@ impl Record {
             Intent::Disable | Intent::Remove => return Ok(None),
         };
         let release = store.source(game, layout)?.release(version, installed)?;
-        if game.strict_layout(old.layout) && old.version.as_deref() == Some(version) {
+        if old.selected(game).is_some() && old.version.as_deref() == Some(version) {
             exact(&release, &old.slots)?;
         }
         Ok(Some(release))
@@ -73,7 +68,7 @@ impl Record {
 
 fn check_slots(game: Game, slots: &BTreeMap<Slot, Ownership>) -> Result<()> {
     if !slots.contains_key(&Slot::D3d12) || !slots.contains_key(&Slot::Compiler)
-        || game.strict_standalone() && !slots.contains_key(&Slot::Schema) {
+        || game.spec().schema_required && !slots.contains_key(&Slot::Schema) {
         return Err(Error::Record);
     }
     for (slot, item) in slots {

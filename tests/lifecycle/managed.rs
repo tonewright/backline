@@ -16,6 +16,7 @@ fn runtime(install: &Installation) -> String {
 #[test]
 fn shared_copies_survive_disable_rollback_and_uninstall() {
     let f = managed();
+    assert!(matches!(f.install.review(ensure("demo-1")), Err(Error::Blocked)));
     apply(&f.install, ensure("demo-1"));
     let first = runtime(&f.install);
     let mut other = f.target.clone();

@@ -164,7 +164,7 @@ impl Deployment {
     }
 
     pub(crate) fn check_store(&self, game: Game) -> Result<()> {
-        if game.spec().shared_store && !self.user_store.as_ref().is_some_and(|path| {
+        if !game.is_example() && !self.user_store.as_ref().is_some_and(|path| {
             path.is_absolute() && path.canonicalize().as_ref().ok() == Some(&self.base)
         }) {
             return Err(Error::SharedStoreRequired);

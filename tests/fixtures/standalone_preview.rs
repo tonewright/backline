@@ -188,8 +188,11 @@ fn zzz_binds_the_v2_inventory_and_preserves_its_scan_policy() {
     let v2 = files::fingerprint(&(2, f.install.id(), &plan.intent, &old, &plan.next, Some(&release),
                                   &seen, &plan.steps)).unwrap();
     let prior = files::fingerprint(&(&v2, &plan.bindings)).unwrap();
-    assert_eq!(plan.revision, prior);
-    f.install.apply(install(), &prior).unwrap();
+    let record = f.install.record().unwrap();
+    let bound = files::fingerprint(&(&prior, &record.target, &record.view, &record.others)).unwrap();
+    assert_eq!(plan.revision, bound);
+    assert!(matches!(f.install.apply(install(), &prior), Err(Error::Stale)));
+    plan.apply(&f.install).unwrap();
 
     fs::write(f.bin.join("dxgi.dll"), b"foreign").unwrap();
     let blocked = f.install.plan(Intent::Repair).unwrap();
@@ -239,4 +242,55 @@ fn parked_tools_match_inspection_without_becoming_owned() {
     assert!(matches!(previous.apply(&f.install), Err(Error::Stale)));
     f.commit(Intent::Remove);
     assert_eq!(fs::read(&path).unwrap(), b"changed");
+}
+
+#[test]
+fn joint_review_matches_independent_reads_and_requires_fresh_approval() {
+    for game in [Game::Wuwa, Game::Zzz] {
+        let f = Fixture::new(game);
+        f.stage(Standalone, "1");
+        let check = |intent: Intent| {
+            let review = f.install.review(intent.clone()).unwrap();
+            let inspect = f.install.inspect().unwrap();
+            assert_eq!(serde_json::to_value(&review.inspection).unwrap(), serde_json::to_value(inspect).unwrap());
+            assert_eq!(review.plan.revision, f.install.plan(intent).unwrap().revision);
+            if let Some(local) = &review.plan.local {
+                assert_eq!(local.before.files, review.inspection.slots.iter()
+                    .filter_map(|s| s.sha256.clone().map(|hash| (s.name, hash))).collect());
+            }
+            review.plan
+        };
+        let approved = check(install());
+        let proxy = f.bin.join("d3d11.dll");
+        fs::write(&proxy, "unmanaged").unwrap();
+        assert!(!check(install()).ready());
+        assert!(matches!(approved.apply(&f.install), Err(Error::Stale)));
+        fs::remove_file(&proxy).unwrap();
+        check(install()).apply(&f.install).unwrap();
+        assert!(!check(Intent::Ensure { release: "1".into() }).changed());
+        fs::remove_file(f.bin.join("d3d12.dll")).unwrap();
+        check(Intent::Repair).apply(&f.install).unwrap();
+        fs::write(&proxy, "unmanaged").unwrap();
+        assert_eq!(check(Intent::Remove).ready(), game == Game::Zzz);
+        fs::remove_file(&proxy).unwrap();
+        check(Intent::Remove).apply(&f.install).unwrap();
+    }
+}
+
+#[test]
+fn same_version_cannot_redefine_an_installed_runtime() {
+    for game in [Game::Wuwa, Game::Zzz] {
+        let f = Fixture::new(game);
+        f.fresh(Standalone);
+        let old = files::hash(package(RUNTIME, "1").as_bytes());
+        f.publish(&catalog(2).replace(&old, &files::hash(b"different runtime")));
+        let source = f.install.store.source(game, Some(Standalone)).unwrap();
+        source.resolve("1", f.temp.path()).unwrap();
+        let before = f.inventory();
+        for intent in [Intent::Repair, Intent::Ensure { release: "1".into() }] {
+            assert!(matches!(f.install.review(intent), Err(Error::Release("signed layout differs from receipt"))));
+        }
+        f.install.plan(Intent::Remove).unwrap();
+        assert_eq!(f.inventory(), before);
+    }
 }

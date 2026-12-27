@@ -7,7 +7,7 @@ mod slots;
 mod target;
 
 pub use slots::RuntimeLayout;
-pub(crate) use slots::{ADDONS, LOCAL_SLOTS, Slot};
+pub(crate) use slots::{TOOL_SLOTS, LOCAL_SLOTS, Slot};
 pub(crate) use target::Opened;
 pub use target::{Environment, Placement, Target, View};
 
@@ -37,11 +37,10 @@ pub(crate) struct Description {
     pub hold: &'static str,
     pub section: Option<&'static str>,
     pub console: Option<[&'static str; 3]>,
-    pub replacement_review: bool,
-    pub shared_store: bool,
+    pub schema_required: bool,
+    pub extended_graphics: bool,
     pub accepts_layoutless_local: bool,
-    pub addons: &'static [Slot],
-    local: LocalRuntime,
+    pub tool_slots: &'static [Slot],
     observer: OnceLock<prelude_launch::Game>,
     graphics: &'static [&'static str],
     incompatible: &'static [&'static str],
@@ -107,13 +106,6 @@ pub(crate) enum ExternalPolicy {
     WindowsWuwa,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum LocalRuntime {
-    StrictStandalone,
-    Standalone,
-    Example,
-}
-
 impl Game {
     /// Built-in descriptions in CLI order, including the inert example.
     pub const ALL: &'static [Self] = &[Self::Wuwa, Self::Zzz, Self::Example];
@@ -125,11 +117,10 @@ impl Game {
             hold: "wuwa-start.json",
             section: Some("Game.wuwa"),
             console: Some(["Client", "Config", "UserEngine.ini"]),
-            replacement_review: true,
-            shared_store: true,
+            schema_required: true,
+            extended_graphics: true,
             accepts_layoutless_local: false,
-            addons: ADDONS,
-            local: LocalRuntime::StrictStandalone,
+            tool_slots: TOOL_SLOTS,
             observer: OnceLock::new(),
             graphics: &["-dx12", "-d3d12"],
             incompatible: &["-dx11", "-d3d11"],
@@ -145,11 +136,10 @@ impl Game {
             hold: "zzz-start.json",
             section: Some("Game.zzz"),
             console: None,
-            replacement_review: true,
-            shared_store: true,
+            schema_required: false,
+            extended_graphics: false,
             accepts_layoutless_local: true,
-            addons: &[],
-            local: LocalRuntime::Standalone,
+            tool_slots: &[],
             observer: OnceLock::new(),
             graphics: &["-force-d3d12"],
             incompatible: &["-force-d3d11"],
@@ -165,11 +155,10 @@ impl Game {
             hold: "example-start.json",
             section: None,
             console: None,
-            replacement_review: false,
-            shared_store: false,
+            schema_required: false,
+            extended_graphics: false,
             accepts_layoutless_local: true,
-            addons: &[],
-            local: LocalRuntime::Example,
+            tool_slots: &[],
             observer: OnceLock::new(),
             graphics: &[],
             incompatible: &[],
@@ -202,42 +191,28 @@ impl Game {
 
     /// Supported game-local layouts. Empty for other placements.
     pub fn runtime_layouts(self, placement: Placement) -> &'static [RuntimeLayout] {
-        use RuntimeLayout::*;
-        if placement != Placement::GameLocal {
-            return &[];
+        if placement == Placement::GameLocal && !self.is_example() {
+            &[RuntimeLayout::Standalone]
+        } else {
+            &[]
         }
-        match self.spec().local {
-            LocalRuntime::StrictStandalone | LocalRuntime::Standalone => &[Standalone],
-            LocalRuntime::Example => &[],
-        }
-    }
-
-    pub(crate) fn strict_standalone(self) -> bool {
-        self.spec().local == LocalRuntime::StrictStandalone
-    }
-
-    pub(crate) fn strict_layout(self, layout: Option<RuntimeLayout>) -> bool {
-        layout.is_some() && self.strict_standalone()
     }
 
     pub(crate) fn is_example(self) -> bool {
-        self.spec().local == LocalRuntime::Example
+        self == Self::Example
     }
 
     // Scan the full runtime inventory, including conflicting names we cannot write.
     pub(crate) fn slots(self) -> &'static [Slot] {
-        match self.spec().local {
-            LocalRuntime::StrictStandalone | LocalRuntime::Standalone => LOCAL_SLOTS,
-            LocalRuntime::Example => &[Slot::Example],
-        }
+        if self.is_example() { &[Slot::Example] } else { LOCAL_SLOTS }
     }
 
     pub(crate) fn runtime_slot(self, slot: Slot) -> bool {
         if self.is_example() {
-            return slot == Slot::Example;
+            slot == Slot::Example
+        } else {
+            matches!(slot, Slot::Compiler | Slot::Schema | Slot::D3d12)
         }
-        self.slots().contains(&slot) && self.runtime_layouts(Placement::GameLocal).iter()
-            .any(|layout| layout.includes(slot))
     }
 
     pub(crate) fn images(self) -> [&'static str; 2] {

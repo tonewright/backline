@@ -4,6 +4,10 @@
 
 ### Standalone deployment
 
+- Review game-local files and changes in one pass with `Installation::review`.
+  Refresh approvals for both games. Updates that change the installed file
+  digests require a distinct release version.
+
 - Require the shared user store and replacement review for both games.
   Check retained files before commit and include parked WuWa tools and
   supported v1 ZZZ deployments in reviewed inventories.

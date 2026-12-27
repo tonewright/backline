@@ -50,7 +50,7 @@ pub(crate) const LOCAL_SLOTS: &[Slot] = &[
     Slot::Compiler, Slot::Schema, Slot::D3d12, Slot::Dxgi, Slot::Startup,
 ];
 
-pub(crate) const ADDONS: &[Slot] = &[
+pub(crate) const TOOL_SLOTS: &[Slot] = &[
     Slot::ReshadeDxgi, Slot::ReshadeD3d12, Slot::Winmm,
     Slot::DisabledDxgi, Slot::DisabledD3d12, Slot::DisabledWinmm,
 ];
@@ -61,10 +61,4 @@ pub(crate) const ADDONS: &[Slot] = &[
 pub enum RuntimeLayout {
     /// Single D3D12 runtime with no DXGI or startup module.
     Standalone,
-}
-
-impl RuntimeLayout {
-    pub(crate) fn includes(self, slot: Slot) -> bool {
-        matches!(slot, Slot::Compiler | Slot::Schema | Slot::D3d12)
-    }
 }

@@ -12,7 +12,7 @@ use scan::{Scan, observe, scan_directory};
 
 use crate::cache::verify;
 use crate::catalog::Opened;
-use crate::plan::{self, Change};
+use crate::plan::{self, Change, Observation};
 use crate::store::Record;
 use crate::{Error, Game, Installation, Intent, Plan, Result, files};
 
@@ -72,25 +72,23 @@ impl Journal {
     }
 }
 
-impl Installation {
-    /// Inventory a registered installation while idle, including unowned files.
-    pub fn inspect(&self) -> Result<Inspection> {
-        let (_lock, record) = self.access(crate::access::Mode::Read)?;
-        let opened = self.opened(&record, true)?;
+/// A game-local inspection and plan from one locked file inventory.
+#[derive(Debug, Serialize)]
+pub struct DeploymentReview {
+    /// Occupants at the time of review, including unowned files.
+    pub inspection: Inspection,
+    /// Proposed changes. Check readiness and revalidate the revision at apply.
+    pub plan: Plan,
+}
+
+impl Inspection {
+    fn local(record: &Record, observed: &Observation) -> Self {
         let game = record.target.game;
-        if record.target.placement == crate::Placement::ManagedExternal {
-            return self.inspect_bundle(&record, &opened.dir);
-        }
-        let scan = if game.strict_layout(record.current.layout) {
-            Scan::Layout
-        } else {
-            Scan::Active
-        };
-        let mut observed = observe(&opened.dir, game, scan)?;
-        if let Some(layout) = record.current.layout && game.strict_standalone() {
+        let mut conflicts = observed.conflicts.clone();
+        if game.spec().extended_graphics {
             for &slot in game.slots() {
-                if !layout.includes(slot) && observed.files.contains_key(&slot) {
-                    observed.conflicts.push(slot.name());
+                if !game.runtime_slot(slot) && observed.files.contains_key(&slot) {
+                    conflicts.push(slot.name());
                 }
             }
         }
@@ -103,12 +101,46 @@ impl Installation {
                 owned: !drifted && entry.is_some_and(|owned| !owned.borrowed),
             }
         }).collect();
-        for slot in game.spec().addons {
+        for slot in game.spec().tool_slots {
             if let Some(hash) = observed.files.get(slot) {
                 slots.push(Occupant { name: slot.name(), sha256: Some(hash.clone()), drifted: false, owned: false });
             }
         }
-        Ok(Inspection { layout: record.current.selected(game), slots, conflicts: observed.conflicts })
+        Self { layout: record.current.selected(game), slots, conflicts }
+    }
+}
+
+impl Installation {
+    /// Inventory a registered installation while idle, including unowned files.
+    pub fn inspect(&self) -> Result<Inspection> {
+        let (_lock, record) = self.access(crate::access::Mode::Read)?;
+        let opened = self.opened(&record, true)?;
+        let game = record.target.game;
+        if record.target.placement == crate::Placement::ManagedExternal {
+            return self.inspect_bundle(&record, &opened.dir);
+        }
+        let seen = observe(&opened.dir, game, Scan::active(game))?;
+        Ok(Inspection::local(&record, &seen))
+    }
+
+    /// Review one game-local operation. Managed external selections use separate bundle inspection.
+    /// The lock ends on return. Apply always reopens the target and checks the approved revision.
+    pub fn review(&self, intent: Intent) -> Result<DeploymentReview> {
+        let (_lock, record) = self.access(crate::access::Mode::Review)?;
+        record.require_settled()?;
+        if record.target.placement != crate::Placement::GameLocal {
+            return Err(Error::Blocked);
+        }
+        let opened = self.opened(&record, intent == Intent::Remove)?;
+        let game = record.target.game;
+        let mut seen = observe(&opened.dir, game, Scan::active(game))?;
+        let inspection = Inspection::local(&record, &seen);
+        // Keep activation-only findings visible without blocking passive removal.
+        if matches!(Scan::for_plan(&record, &intent), Scan::Passive) {
+            seen.conflicts.clear();
+        }
+        let plan = self.local_plan(&record, intent, false, seen)?;
+        Ok(DeploymentReview { inspection, plan })
     }
 
     /// Inspect a fixed set of destinations. Does not stage, repair, reserve or write.
@@ -131,24 +163,21 @@ impl Installation {
     }
 
     pub(crate) fn inspect_opened(&self, record: &Record, intent: Intent, opened: &Opened, installed: bool) -> Result<Plan> {
-        let game = record.target.game;
-        let release = record.desired(&self.store, &intent, installed)?;
         if record.target.placement == crate::Placement::ManagedExternal {
+            let release = record.desired(&self.store, &intent, installed)?;
             let plan = self.bundle_plan(record, Some(&opened.dir), intent, release, installed)?;
             return self.bind_plan(record, plan);
         }
+        let seen = observe(&opened.dir, record.target.game, Scan::for_plan(record, &intent))?;
+        self.local_plan(record, intent, installed, seen)
+    }
+
+    fn local_plan(&self, record: &Record, intent: Intent, installed: bool, seen: Observation) -> Result<Plan> {
         if intent == Intent::Disable {
             return Err(Error::Blocked);
         }
-        let layout = release.as_ref().and_then(crate::Release::layout);
-        let scan = if record.strict_layout(layout) {
-            Scan::Layout
-        } else if release.is_some() {
-            Scan::Active
-        } else {
-            Scan::Passive
-        };
-        let seen = observe(&opened.dir, game, scan)?;
+        let game = record.target.game;
+        let release = record.desired(&self.store, &intent, installed)?;
         let plan = self.bind_plan(record, plan::build(game, self.id(), intent, &record.current, release.as_ref(), seen)?)?;
         if !installed && plan.ready() && !plan.changes.is_empty() {
             let cache = files::directory(&self.store.objects())?;
@@ -165,7 +194,7 @@ impl Installation {
     fn bind_plan(&self, record: &Record, mut plan: Plan) -> Result<Plan> {
         plan.bindings = record.bindings(self.id());
         plan.revision = files::fingerprint(&(&plan.revision, &plan.bindings))?;
-        if record.strict_layout(plan.next.layout) && plan.ready() {
+        if plan.local.is_some() {
             plan.revision = files::fingerprint(&(&plan.revision, &record.target, &record.view, &record.others))?;
         }
         if plan.intent == Intent::Remove && !record.others.is_empty() {
@@ -254,14 +283,7 @@ impl Installation {
             if !game.is_example() {
                 let local = plan.local.as_ref().ok_or(Error::Record)?;
                 let opened = self.opened(record, plan.intent == Intent::Remove)?;
-                let scan = if record.strict_layout(plan.next.layout) {
-                    Scan::Layout
-                } else if plan.intent == Intent::Remove {
-                    Scan::Passive
-                } else {
-                    Scan::Active
-                };
-                let found = observe(&opened.dir, game, scan)?;
+                let found = observe(&opened.dir, game, Scan::for_plan(record, &plan.intent))?;
                 if !found.conflicts.is_empty() || found.inventory() != local.after.files {
                     return Err(Error::Stale);
                 }
