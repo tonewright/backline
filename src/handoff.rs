@@ -4,7 +4,7 @@
 use prelude_launch::{Activity as Observed, BoundLaunch, Handoff, Launch, Session};
 use serde::{Deserialize, Serialize};
 
-use crate::kuro::Trial;
+use crate::trial::Trial;
 use crate::{Deployment, Error, Game, Installation, Intent, LaunchProfile, PresentationIdentity, Report,
             Result, Snapshot, files, presentation::Request};
 
@@ -142,18 +142,19 @@ impl Installation {
         self.current(release, Request::default())
     }
 
-    /// Reserve a manual Standalone trial with the reviewed Kuro route and ready Proxy rollback revision.
-    /// Only [Self::begin_kuro_dispatch] can consume this token.
-    pub fn prepare_kuro(
-        &self, release: &str, review: &crate::KuroPreflight, rollback: &str,
+    /// Reserve a game-local external trial with a current [crate::ExternalPreflight].
+    /// Pass the revision of the reviewed, ready [Intent::RollbackLayout] plan.
+    /// Only [Self::begin_external_trial] can consume this token.
+    pub fn prepare_external_trial(
+        &self, release: &str, review: &crate::ExternalPreflight, rollback: &str,
     ) -> Result<Reservation> {
-        self.current(release, Request { kuro: Some(Trial::Reserve(review, rollback)), ..Request::default() })
+        self.current(release, Request { trial: Some(Trial::Reserve(review, rollback)), ..Request::default() })
     }
 
-    /// Recheck the approved route and rollback under lock. The user may press Play once in Kuro.
+    /// Recheck freshly collected options and rollback under lock and permit one external start.
     /// No launcher or game is started. Observe the session even if startup is delayed.
-    pub fn begin_kuro_dispatch(&self, token: &str, current_options: &[String]) -> Result<Dispatch> {
-        let request = Request { kuro: Some(Trial::Dispatch(current_options)), ..Request::default() };
+    pub fn begin_external_trial(&self, token: &str, current_options: &[String]) -> Result<Dispatch> {
+        let request = Request { trial: Some(Trial::Dispatch(current_options)), ..Request::default() };
         self.authorize(token, request, None)
     }
 
@@ -231,6 +232,7 @@ impl Installation {
     }
 
     /// Check a Prelude route against this reservation and bind one attempt. The caller starts it.
+    /// Direct Windows and UMU commands must carry the registered game's required argument tokens.
     pub fn begin_launch(&self, token: &str, launch: Launch) -> Result<BoundLaunch> {
         self.authorize_launch(token, Request::default(), launch)
     }

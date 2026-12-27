@@ -89,13 +89,13 @@ original compiler returns if displaced. Detach other bindings before last-user r
 ## Stagehand handoff
 
 Follow [WuWa ownership](CUSTODY.md#stagehand-handoff) for release, claim, recovery and return.
-For a manual Windows trial use the [Kuro review](INTEGRATION.md#review-a-manual-kuro-trial).
 Keep ordinary preflight and `prepare_current` for direct starts. `prepare_start` accepts
 only an `Ensure` approval. A running process cannot identify the active renderer.
 
-The tested local Backline commit is `ce24053f1571f96a60c74b9d0a7534e58682b957`.
-Use a path dependency in a disposable consumer checkout until it is available
-upstream. Stagehand `c0acedd35fc5fe39ecea3c3b8e13048baca8eafc` still refuses
+Use the launcher-independent Rust API in the [integration example](INTEGRATION.md#review-an-external-trial).
+The registered game selects the policy. Stagehand owns the Kuro-specific evidence.
+Use a path dependency in a disposable consumer checkout until the local
+Backline revision is available upstream. Stagehand `c0acedd35fc5fe39ecea3c3b8e13048baca8eafc` still refuses
 implicit graphics. Keep its live hold until the adapter changes and the independent
 writer, update, consent and recovery checks in its Kuro pilot are satisfied.
 
@@ -108,7 +108,7 @@ crash record Unreal reported D3D12 with only `-krqlv=uhd` among the relevant
 options. Overtone finding 514 records an explicit DX11 start. Finding 602
 records a DX11 client despite a DX12 preference.
 
-`KuroGraphics::ExplicitDx12` verifies one recognized request in the supplied
+`GraphicsSelection::ExplicitDx12` verifies one recognized request in the supplied
 options. `ImplicitUnconfirmed` leaves selection to Kuro and the game. **Both need
 current-client evidence.** Never infer D3D12 from preferences, installed libraries,
 old logs or absent DX11 flags. Reject a known DX11 selection, unknown override
@@ -120,14 +120,15 @@ bundles. The tokens describe the review and never go to Kuro.
 
 1. In `wuwa/handoff.rs`, give `Proxy::stage_for_standalone` the selected binding
    and current graphics and tier options. Replace `Standalone::options` for Kuro
-   with `store.target(binding)?.preflight_kuro(options)?` before acquisition.
-   Store the full serializable `KuroPreflight` in the Standalone proposal.
+   with `store.target(binding)?.preflight_external(options)?` before acquisition.
+   Store the full serializable `ExternalPreflight` in the Standalone proposal.
    Keep both signed variant checks, common hashes, version and exact file maps.
    Preserve Proxy-only serialization. Require fresh trial approval for old
    options-only reviews. Keep started operations readable for recovery.
 2. Keep the existing guarded selection, physical ID, writer locks, nonce, custody,
    config, saved baseline and deployment approvals. Bind official launcher identity,
-   user, route, tier source, tools and update state in the host review. Explain
+   user, route, tier source, tools and update state in the host review. Changing
+   launchers requires fresh consent even if Backline sees identical options. Explain
    the unconfirmed renderer and obtain separate consent. Backline checks the
    binding, library, profile and selected content. It cannot inspect hidden
    options, prove consent or prevent a noncooperating update.
@@ -140,7 +141,7 @@ bundles. The tokens describe the review and never go to Kuro.
    checkpoint check in `Executor::begin_standalone_test`. Require taken,
    nonwritable Overtone status, no drift or graphics conflicts, the reviewed
    Standalone version and hashes, idle state and no pending update or recovery.
-   In `Standalone::check_start` compare a fresh `preflight_kuro` with the release
+   In `Standalone::check_start` compare a fresh `preflight_external` with the release
    review. Require a separate route approval if the release ledger has none.
 5. Keep `game::plan(..., Operation::RollbackLayout)` and `native::checkpoint`.
    Bind the ready Proxy rollback's **Backline** revision from
@@ -148,9 +149,9 @@ bundles. The tokens describe the review and never go to Kuro.
    approval for this route, committed deployment and rollback preview.
    Previewing rollback grants no permission to apply it.
 6. Reuse the owner and file checks from `Transfer::prepare_current`. Call
-   `binding.prepare_kuro(release, &approved, rollback_revision)`. Refresh
+   `binding.prepare_external_trial(release, &approved, rollback_revision)`. Refresh
    inventory, launcher evidence, options and update state immediately before
-   `binding.begin_kuro_dispatch(&reservation.token, &fresh_options)`. Cancel
+   `binding.begin_external_trial(&reservation.token, &fresh_options)`. Cancel
    only a known unused reservation on failure before dispatch. Both calls
    revalidate custody, identity, profile, tier and the exact rollback plan
    under lock. This checks current signed eligibility for both layouts,
@@ -192,10 +193,16 @@ approvals. Use the existing pending deployment revision for interrupted writes.
 `Requirements::validate`, `Installation::preflight`, `prepare_current`,
 `prepare_start`, `begin_dispatch`, activation APIs, observation, recovery and
 the v1 CLI retain their contracts. The new route is Rust-only. No receipt or
-hold format changed. Direct GameLocal WuWa `begin_launch` now enforces tokenized
-graphics and tier checks on Windows and UMU. A Kuro token cannot authorize
-that command or generic dispatch. Existing generic reservations contain no
-proof of Kuro choices. Never use them as a fallback.
+hold format changed. Direct GameLocal `begin_launch` enforces each supported
+game's tokenized requirements on Windows and UMU. An external trial token
+cannot authorize a Prelude command, managed activation or generic dispatch.
+Never fall back to another reservation type on a trial refusal.
+
+The local launcher-specific prototype at `ce24053` has no aliases in this API.
+Its review and dispatch fingerprints are intentionally distinct. Require a new
+review before reserving. Cancel a known unused old token or reconcile its hold
+if the result is uncertain. Already dispatched sessions remain observable.
+Never convert a saved approval or discard a pending operation during upgrade.
 
 [Validation and reproduction](VALIDATION.md#rehearse-manual-kuro-play) cover
 the passed signed Windows cycle and cross-platform suites. The consumer fixture

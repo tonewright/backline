@@ -30,7 +30,6 @@ mod discovery;
 mod files;
 mod graphics;
 mod handoff;
-mod kuro;
 mod layout;
 mod plan;
 mod presentation;
@@ -41,9 +40,9 @@ mod retirement;
 mod route;
 mod store;
 mod transaction;
+mod trial;
 
 pub use acquisition::Source;
-pub use kuro::{KuroGraphics, KuroPreflight};
 pub use layout::{LayoutImage, LayoutPreview, RuntimeLayout};
 pub use activation::Activation;
 pub use bundle::{Collection, Runtime};
@@ -65,6 +64,8 @@ pub use retirement::{DirectoryState, Retirement};
 pub use release::{Artifact, Release};
 pub use store::{Deployment, Installation, Status};
 pub use transaction::{Inspection, Occupant, PendingDeployment, Report};
+pub use route::GraphicsSelection;
+pub use trial::ExternalPreflight;
 
 /// A failed check prevents authorization. Inspect state after interrupted writes.
 #[derive(Debug, thiserror::Error)]

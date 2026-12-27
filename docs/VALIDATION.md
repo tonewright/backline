@@ -6,7 +6,7 @@ Tests ran on Windows x64 and Ubuntu x64 under WSL on 2026-12-27. They used no li
 
 | Test | Coverage |
 | --- | --- |
-| [Kuro trial](../tests/fixtures/kuro.rs) | Windows implicit UHD, explicit requests, stale evidence, hold and rollback checks, plus direct UMU validation on Linux |
+| [External trials](../tests/fixtures/trial.rs) | Windows WuWa implicit UHD, explicit requests, stale evidence, exclusive holds, saved rollback and placement checks. ZZZ and Proton refuse trials. Direct Windows and UMU starts enforce both games' requirements. |
 | [Custody](../tests/fixtures/ownership.rs) | Release validation, approval drift, interruption, recovery, retained originals and replacement quarantine |
 | [Registration](../tests/fixtures/registration.rs) | Independent processes holding the v1 lock in both directions, concurrent registration and alias rejection |
 | [WuWa layouts](../tests/fixtures/one_way.rs) | Test-signed Proxy and Standalone, exact rollback, upgrades, borrowed files, cache protection, tool conflicts and stale approvals |
@@ -49,8 +49,15 @@ On 2026-12-27 the Windows fixture passed with signed version `26.1224.0`, sequen
 It reviewed implicit UHD with both bundles at 4.0.0, adopted Proxy, migrated, reserved,
 dispatched, observed no client, reconciled, rolled back, removed and returned ownership.
 Synthetic snapshots separately covered a delayed client and exit. The Rust suites
-passed 90 tests on Windows and 96 on Linux including doctests. No real launcher,
-game, renderer or mod drawing was exercised.
+passed 93 tests on Windows and 98 on Linux including doctests. Clippy, rustdoc,
+the Rust and Python examples and source checks passed. No real launcher, game,
+renderer or mod drawing was exercised.
+
+Initial parallel Linux runs reported intermittent `Busy` errors in unrelated
+fixtures. The test harness now keeps registration child process creation apart
+from other fixtures holding file locks. Five consecutive parallel library runs
+and the full suite passed with the cross-process contention checks enabled.
+Production locking is unchanged.
 
 ## Check a signed release
 

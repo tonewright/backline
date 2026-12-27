@@ -39,20 +39,6 @@ impl Game {
         }
     }
 
-    /// Arguments the launch owner must reconcile with the chosen route before preparing.
-    pub fn requirements(self) -> Requirements {
-        match self {
-            Game::Wuwa => Requirements {
-                graphics: &["-dx12", "-d3d12"], incompatible: &["-dx11", "-d3d11"],
-                tiers: &["-krqlv=sd", "-krqlv=hd", "-krqlv=uhd"],
-            },
-            Game::Zzz => Requirements {
-                graphics: &["-force-d3d12"], incompatible: &["-force-d3d11"], tiers: &[],
-            },
-            Game::Example => Requirements { graphics: &[], incompatible: &[], tiers: &[] },
-        }
-    }
-
     pub(crate) fn observer(self) -> Result<&'static prelude_launch::Game> {
         static WUWA: OnceLock<prelude_launch::Game> = OnceLock::new();
         static ZZZ: OnceLock<prelude_launch::Game> = OnceLock::new();

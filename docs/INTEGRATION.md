@@ -3,6 +3,25 @@
 Start with the [Rust or CLI setup](../README.md). This guide uses Rust method names.
 Other languages can use the [JSON commands](PROTOCOL.md).
 
+## API responsibilities
+
+| Component | Responsibility |
+| --- | --- |
+| Host | Discover and select a launcher, read its preferences, verify its identity, obtain consent, refresh its evidence and coordinate Play. |
+| Backline | Check the registered game's requirements, installed content, signed layout, custody, recovery and exclusive launch reservation. |
+| Prelude | Describe installations and supported routes, prepare commands and observe process activity. |
+| Overtone | Establish runtime initialization and rendering in the selected client. |
+
+Backline accepts a Prelude `Launch` through the same methods for each route.
+For a bound command it includes route identity in the approval, including Steam
+library and app ID where applicable. Removing those checks would allow a different
+command to consume an approval. The Rust re-export keeps Prelude types compatible.
+
+Add-on identifiers such as ReShade and OptiScaler select known file handling
+rules. The Overtone handoff identifies a deployment owner. These stay explicit
+because file placement and restoration depend on them. The v1 CLI exposes
+generic dispatch and managed activation. The reviewed trial is Rust-only.
+
 ## Find an existing registration
 
 For one root, use `store.lookup_guarded(game, absolute_root)`. For several candidates,
@@ -141,18 +160,30 @@ Recheck whenever the selection changes. `Game::requirements()` lists the alterna
 WuWa normally runs `view.starter` from `view.root`. Use the direct client only on explicit request.
 SD is built in. HD and UHD need installed content and must be current. ZZZ uses one executable.
 
-Direct GameLocal WuWa commands through Prelude (Windows or UMU) also have their
-tokenized arguments checked by `begin_launch`. Supply the real tokens. Raw Windows tails
-cannot pass this check. Steam and independent launchers can have hidden options and
-remain the host's responsibility.
+For both games, `begin_launch` checks the actual argument tokens of a direct
+GameLocal Windows or UMU command. Raw Windows tails cannot pass this check.
+Steam and independent launchers can have hidden options and remain the host's
+responsibility.
 
-### Review a manual Kuro trial
+### Review an external trial
 
-Only the Windows Rust host with one GameLocal WuWa binding can use this route.
-Keep the signed Proxy available for rollback. See the [Stagehand handoff](ONE-WAY-IN.md#stagehand-handoff)
-for the approvals and recovery procedure.
+The host selects and verifies the launcher. Backline selects policy from the
+registered target. A caller cannot opt another game into implicit graphics.
+External here describes who starts the game. The files remain game-local.
+For runtime files outside the game use [managed activation](ACTIVATION.md).
 
-Call `install.preflight_kuro(&options)` before release and again after migration.
+| Registered target | External trial policy |
+| --- | --- |
+| WuWa, Windows, one GameLocal binding | Review before transfer or after migration. Reservation requires signed Standalone with a ready saved Proxy rollback. |
+| WuWa under Proton, other placements, multiple bindings | Unavailable |
+| ZZZ and the disposable Example | Unavailable |
+
+The Rust host owns consent, the identity of the external launcher and the
+source of each option. Bind those to the review and refresh them before
+dispatch. The [Stagehand handoff](ONE-WAY-IN.md#stagehand-handoff) describes
+one integration through Kuro.
+
+Call `install.preflight_external(&options)` before release and again after migration.
 Pass just the complete graphics and texture choices from the reviewed route. Omit
 unrelated launcher data such as account tokens. Keep unknown graphics or tier
 switches in the input so they fail closed. Never recover from a refusal by dropping
@@ -161,8 +192,8 @@ A previous run or the set of downloaded tiers cannot select it for the user.
 
 | Input | Result |
 | --- | --- |
-| One tier plus exactly one `-dx12` or `-d3d12` | `KuroGraphics::ExplicitDx12` verifies the supplied request only |
-| One tier with no graphics option | `KuroGraphics::ImplicitUnconfirmed` requires separate trial consent |
+| One tier plus exactly one `-dx12` or `-d3d12` | `GraphicsSelection::ExplicitDx12` verifies the supplied request only |
+| One tier with no graphics option | `GraphicsSelection::ImplicitUnconfirmed` requires separate trial consent |
 | DX11, contradictory, repeated, unknown or missing tier options | Refuse |
 
 SD is built in. For HD or UHD this review requires the selected directory and
@@ -171,23 +202,23 @@ HD or UHD entry or a selected version behind its peer blocks the trial. A review
 binds the selected directory identity and exact metadata bytes. It cannot verify
 every texture file or detect a pending update outside Backline.
 
-Keep the full `KuroPreflight` in the approval alongside the signed file inventory
+Keep the full `ExternalPreflight` in the approval alongside the signed file inventory
 and host evidence. The following example starts **after** approval of the current
 migration, rollback preview and trial. The callback refreshes the host inventory
 and options without opening another Backline review during the reservation.
 
 ```rust
-use backline_deploy::{Dispatch, Error, Installation, KuroPreflight, Result};
+use backline_deploy::{Dispatch, Error, ExternalPreflight, Installation, Result};
 
 fn manual_play(
-    install: &Installation, version: &str, approved: &KuroPreflight,
+    install: &Installation, version: &str, approved: &ExternalPreflight,
     rollback_revision: &str, options: &[String],
     refresh: impl FnOnce() -> Result<Vec<String>>,
 ) -> Result<Dispatch> {
-    if install.preflight_kuro(options)? != *approved {
+    if install.preflight_external(options)? != *approved {
         return Err(Error::Stale);
     }
-    let hold = install.prepare_kuro(version, approved, rollback_revision)?;
+    let hold = install.prepare_external_trial(version, approved, rollback_revision)?;
     let fresh = match refresh() {
         Ok(options) => options,
         Err(error) => {
@@ -195,14 +226,14 @@ fn manual_play(
             return Err(error);
         }
     };
-    install.begin_kuro_dispatch(&hold.token, &fresh)
+    install.begin_external_trial(&hold.token, &fresh)
 }
 ```
 
 Use the reviewed Backline `Intent::RollbackLayout` plan's `revision`. Both calls
 rebuild that plan under lock and recheck the route. An error after attempting
 dispatch requires hold inspection. On success save the session privately and
-poll `observe_with_snapshot` while the user presses Play once in Kuro. No code
+poll `observe_with_snapshot` while the user presses Play once in the launcher. No code
 here launches anything. Never follow this with a Prelude start.
 
 ## Start a game
@@ -216,7 +247,7 @@ For `game_local`, choose **one** reservation method.
 
 | Installation | Method |
 | --- | --- |
-| [Manual Windows Kuro trial](#review-a-manual-kuro-trial) | `prepare_kuro` then only `begin_kuro_dispatch` |
+| [Reviewed external trial](#review-an-external-trial) | `prepare_external_trial` then only `begin_external_trial` |
 | Already current on other routes | `prepare_current(release)` |
 | Approved change still pending | `prepare_start(release, revision)` applies the approved `ensure` plan and reserves the start. Skip `apply`. |
 

@@ -57,6 +57,14 @@ fn apply(install: &Installation, intent: Intent) -> u64 {
 }
 
 #[test]
+fn a_game_without_a_trial_policy_cannot_request_implicit_graphics() {
+    let f = fixture();
+    f.install.preflight(&[]).unwrap();
+    assert!(matches!(f.install.preflight_external(&[]), Err(Error::Blocked)));
+    assert!(matches!(f.install.preflight_external(&["-krqlv=sd".into()]), Err(Error::Blocked)));
+}
+
+#[test]
 fn install_repeat_update_repair_remove() {
     let f = fixture();
     let plan = f.install.plan(ensure("demo-1")).unwrap();

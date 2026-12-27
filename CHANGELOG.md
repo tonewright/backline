@@ -4,10 +4,12 @@
 
 ### Deployment
 
-- Review one manual Windows WuWa Standalone trial through Kuro with an explicit
-  DirectX 12 request or unconfirmed graphics. Recheck the approved route and
-  signed Proxy rollback before dispatch. Direct GameLocal WuWa Windows and UMU
-  commands now require tokenized graphics and tier options at dispatch.
+- Review an external start with `preflight_external`, `prepare_external_trial`
+  and `begin_external_trial`. The registered game determines eligibility. Only
+  Windows WuWa Standalone with a verified Proxy rollback can start a trial.
+- Direct GameLocal Windows and UMU commands now enforce each supported game's
+  tokenized graphics and texture requirements at dispatch, including ZZZ's
+  explicit `-force-d3d12` request.
 
 - Coordinate WuWa registration, deployment and starts with Overtone handoff v1.
   WuWa writers require the shared per-user store. Fresh Proxy remains the default.

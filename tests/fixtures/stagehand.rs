@@ -5,7 +5,7 @@
 #[test]
 #[ignore = "requires signed lab inputs and the disposable v1 helper"]
 fn kuro_trial() {
-    use stagehand::backline::{Activity, Edit, KuroGraphics};
+    use stagehand::backline::{Activity, Edit, GraphicsSelection};
 
     if home::spawned() {
         return;
@@ -35,18 +35,18 @@ fn kuro_trial() {
     let original = serde_json::to_value(tx.inspect().unwrap().files).unwrap();
     let args = ["-krqlv=uhd".into()];
     assert!(binding.preflight(&args).is_err());
-    let route = binding.preflight_kuro(&args).unwrap();
-    assert_eq!(route.graphics, KuroGraphics::ImplicitUnconfirmed);
+    let route = binding.preflight_external(&args).unwrap();
+    assert_eq!(route.graphics, GraphicsSelection::ImplicitUnconfirmed);
     let package = Package::stage(&lab.store, VERSION, &signed()).unwrap();
     let source = lab.store.source(Game::Wuwa, Some(Standalone)).unwrap();
     let signed_runtime = serde_json::to_value(source.stage(VERSION, &signed()).unwrap()).unwrap();
     let release = tx.release(&package, vec![]).unwrap();
     let reviewed = persist(&lab, &(release.revision().unwrap(), route, signed_runtime));
-    assert_eq!(binding.preflight_kuro(&args).unwrap(), reviewed.1);
+    assert_eq!(binding.preflight_external(&args).unwrap(), reviewed.1);
     assert_eq!(serde_json::to_value(source.stage(VERSION, &signed()).unwrap()).unwrap(), reviewed.2);
     tx.apply(&release, &reviewed.0, Some(&package)).unwrap();
     let claim = tx.claim(&release, &package).unwrap();
-    assert_eq!(binding.preflight_kuro(&args).unwrap(), reviewed.1);
+    assert_eq!(binding.preflight_external(&args).unwrap(), reviewed.1);
     assert_eq!(tx.apply_claim(&release, &package, &claim.revision().unwrap(), |_| true).unwrap(), Phase::Taken);
     lab.stage(&MIGRATE);
     lab.apply(&lab.approve(MIGRATE));
@@ -56,12 +56,12 @@ fn kuro_trial() {
     let owner = tx.inspect().unwrap().status;
     assert_eq!(owner.phase, Phase::Taken);
     assert!(!owner.writable);
-    assert_eq!(binding.preflight_kuro(&args).unwrap(), reviewed.1);
+    assert_eq!(binding.preflight_external(&args).unwrap(), reviewed.1);
     let undo = game::plan(&lab.store, &lab.current, Operation::RollbackLayout).unwrap();
     native::checkpoint(&undo).unwrap();
     let rollback = &undo.deployment.as_ref().unwrap().revision;
-    let reservation = binding.prepare_kuro(VERSION, &reviewed.1, rollback).unwrap();
-    let dispatch = binding.begin_kuro_dispatch(&reservation.token, &args).unwrap();
+    let reservation = binding.prepare_external_trial(VERSION, &reviewed.1, rollback).unwrap();
+    let dispatch = binding.begin_external_trial(&reservation.token, &args).unwrap();
     let (state, snapshot) = binding.observe_with_snapshot(&dispatch.session).unwrap();
     assert_eq!(state, Activity::Unknown);
     assert!(binding.plan(Intent::RollbackLayout).is_err());
