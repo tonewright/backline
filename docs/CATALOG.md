@@ -2,7 +2,7 @@
 
 ## Current local revision for Stagehand
 
-Use Backline `1459f32911a0f590437d794a9461a7f15836f3ba` on
+Use Backline `dc16156940d3c79e3b86157a67a44120a069a5a3` on
 `refactor/backline-game-policies`.
 It includes the catalog API from `6575bd3` and pins Prelude
 `d9ef14288bafd69f657bef7840d62d3bf32d5d23`. Consume it through
@@ -15,20 +15,33 @@ when only the label disappears. Use Backline observation for completion and
 supply only full basenames from complete surveys to `Snapshot::from_names`.
 
 [Consumer and product checks](VALIDATION.md#verify-catalog-policy-and-recovery)
-passed with Stagehand `99a4ff435552213ac5f9f91303efccdd2deaeff2` on Windows
+passed with Stagehand `0ff1dd7e1b6bf9891f76ea5a227cc54f4efdf3fc` on Windows
 and Linux. Existing callers can retain the same APIs. `Game::ALL` includes the
 inert example. Preserve originals and pending work on `record_invalid`. Backline
 now checks all journal destinations and both digests before undo. The nine
 catalog checks still use the verifier from Stagehand
 `e3e747c7169e6da0acf904a7b3c917168711ddc4` and passed on both hosts.
 
+## Picker and review capabilities
+
+Use [`game.discovery_hints()`](INTEGRATION.md#select-discovery-sources) in
+the shared picker. Check `kuro` for Kuro records and `hoyoplay_id` for
+HoYoPlay paths. Use `steam_folder` for Steam discovery and the optional
+folder fallback. Call `matches_folder_name(entry.file_name())` before probing
+a named child. Keep explicit manual inputs, generic Epic records, source
+priority and guarded revalidation in Stagehand.
+
+Use `target.supports_replacement_review()` when a registration is stale.
+Use `target.supports_external_trial()` to offer a trial review. A true
+result still requires preflight and approval. Keep the specific WuWa writer
+and transfer checks in the adapter that understands that protocol.
+
 ## Shared native deployment preview
 
 Use `target.game.uses_overtone_custody()` for the [registration and plan
 lock order](CUSTODY.md#lock-order). WuWa returns true, ZZZ and the example
 return false. Drop the read guard before custody planning, then reacquire
-it and compare registration and status. Replacement retirement also requires
-`Placement::GameLocal`.
+it and compare registration and status.
 
 For WuWa and ZZZ, require `plan.ready()` and use `plan.local.as_ref()` for
 the reviewed `LayoutPreview`. Explicit ZZZ Standalone now supplies both
