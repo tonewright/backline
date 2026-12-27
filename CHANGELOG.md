@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Document [local build restrictions and Windows ZZZ Play](docs/HOST-BUILDS.md).
+  Add fixtures for unsigned runtime rejection and resumed dispatch observation.
+
 ## 0.1.0 · 2026-12-27
 
 ### Upgrading from earlier Git revisions

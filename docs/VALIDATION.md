@@ -2,14 +2,14 @@
 
 ## Verify Standalone deployment
 
-Backline passed 104 tests on Windows and 109 on Linux under WSL, including
+Backline passed 106 tests on Windows and 110 on Linux under WSL, including
 eight doctests per platform. Both runs passed Clippy, rustdoc, both Rust
 examples and nine catalog checks. The tests use temporary
 directories, a test signer and inert files. Live games and production
 release files require separate verification.
 
-Run the full suite with `cargo test --locked` or the 40 signed fixture
-tests with `cargo test --locked --lib one_way`. Add `--offline` when
+Run the full suite with `cargo test --locked` or the signed fixture
+tests (42 on Windows and 41 on Linux) with `cargo test --locked --lib one_way`. Add `--offline` when
 dependencies are cached. See [contributing](../CONTRIBUTING.md) for
 the remaining checks.
 
@@ -22,6 +22,16 @@ the remaining checks.
 | Registry exclusion across processes, aliases and shared store enforcement | [Registration](../tests/fixtures/registration.rs) |
 | Guarded discovery, managed activation, cancellation and recovery | [Lifecycle](../tests/lifecycle.rs) |
 | One-shot dispatch and client observation | [Launch sessions](../tests/handoff.rs) |
+
+## Verify current Play and the signed runtime boundary
+
+Run `cargo test --locked --offline --lib one_way::external::host_play`.
+The [host fixtures](../tests/fixtures/host_play.rs) reject a development label
+and substituted bytes for both games, check the unchanged catalog floor and
+receipt generation, then update and remove a signed release. On Windows the
+ZZZ test drops the bound request before start, reopens the store without the
+client file and simulates client sightings and scan failure. The [host guide](HOST-BUILDS.md)
+separates this supported route from proposed development support.
 
 ## Verify routine manual Play
 

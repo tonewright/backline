@@ -12,6 +12,7 @@
 | Respond to deployment errors | [Error codes](docs/INTEGRATION.md#handle-failures) |
 | Restore originals or recover a failed launch | [Placement and recovery](docs/PLACEMENT.md) |
 | Deploy Standalone for WuWa and ZZZ | [ONE-WAY-IN](docs/ONE-WAY-IN.md) |
+| Check local build support and resume ZZZ Play | [Host builds](docs/HOST-BUILDS.md) |
 | Review manual Play on a current Standalone binding | [Current binding API](docs/INTEGRATION.md#review-routine-manual-play) |
 | Review a replaced directory or interrupted deployment | [Registration and recovery](docs/PLACEMENT.md#review-a-replaced-directory) |
 | Switch an existing installer to Backline | [Migration checklist](docs/COMPATIBILITY.md) |
