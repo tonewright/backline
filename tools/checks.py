@@ -3,6 +3,7 @@
 
 """Check source boundaries and documentation with Python 3.10 or later."""
 
+from functools import cache
 import json
 from pathlib import Path
 import re
@@ -22,6 +23,8 @@ manifest = ROOT / "Cargo.toml"
 command = ["cargo", "metadata", "--locked", "--offline", "--format-version", "1", "--no-deps"]
 packages = json.loads(subprocess.check_output(command, cwd=ROOT))["packages"]
 check(manifest, len(packages) == 1, "keep a single standalone crate")
+kinds = [kind for target in packages[0]["targets"] for kind in target["kind"]]
+check(manifest, kinds.count("lib") == 1 and "bin" not in kinds, "Backline ships a Rust library only")
 deps = packages[0]["dependencies"]
 prelude = None
 for dep in deps:
@@ -44,33 +47,34 @@ for folder in ("src", "tests", "examples", "benches"):
         if folder == "src":
             check(path, not re.search(r"\bunsafe\s*\{|allow\(unsafe_code\)", text), "unexpected unsafe code")
 
-schema_path = ROOT / "docs/request.schema.json"
-schema = json.loads(schema_path.read_text(encoding="utf-8"))
-for field, size in (("target", 112), ("revision", 64)):
-    pattern = re.compile(schema["$defs"][field]["pattern"])
-    check(schema_path, pattern.fullmatch("a1" * (size // 2)), f"refuses valid {field}")
-    for invalid in ("0" * (size - 1), "0" * (size + 1), "g" * size):
-        check(schema_path, not pattern.fullmatch(invalid), f"accepts invalid {field}")
-for variant in schema["properties"]["request"]["oneOf"]:
-    for field, spec in variant["properties"].items():
-        if field in {"game", "target", "revision", "hold_revision"}:
-            key = "revision" if field == "hold_revision" else field
-            check(schema_path, spec == {"$ref": f"#/$defs/{key}"}, f"use the shared {key} definition")
+
+@cache
+def anchors(path):
+    headings = re.findall(r"^#{1,6} (.+)$", path.read_text(encoding="utf-8"), re.MULTILINE)
+    return {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+
 
 index = (ROOT / "DECISIONS.md").read_text(encoding="utf-8")
 for doc in [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md")]:
     text = doc.read_text(encoding="utf-8")
     if doc.name != "AGENTS.md":
-        check(doc, re.match(r"# [^\n]+\n\n", text), "start with a title")
+        title = r"# [^\n]+" if doc != ROOT / "README.md" else r'(?:# [^\n]+|<h1 align="center">Backline</h1>)'
+        check(doc, re.match(title + r"\n\n", text), "start with a title")
     if doc.name != "DECISIONS.md":
         check(doc, f"({doc.relative_to(ROOT).as_posix()})" in index, "missing from DECISIONS.md")
     check(doc, len(text) <= 24000, "over 24000 characters")
-    for link in re.findall(r"\]\(([^)]+)\)", text):
+    links = re.findall(r"\]\(([^)]+)\)", text) + re.findall(r'<a href="([^"]+)"', text)
+    for link in links:
         if prelude and link.startswith("https://github.com/tonewright/prelude/"):
             check(doc, prelude[1] in link.split("/"), "link to the pinned Prelude revision")
-        if not link.startswith(("https://", "#")):
-            target = (doc.parent / link.split("#")[0]).resolve()
-            check(doc, target.is_relative_to(ROOT) and target.is_file(), f"broken local link {link}")
+        if link.startswith("https://"):
+            continue
+        path, _, section = link.partition("#")
+        target = (doc.parent / path).resolve() if path else doc
+        if not target.is_relative_to(ROOT) or not target.is_file():
+            check(doc, False, f"broken local link {link}")
+        elif section and target.suffix == ".md":
+            check(doc, section in anchors(target), f"missing section {link}")
 
 if errors:
     sys.exit("\n".join(errors))

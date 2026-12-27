@@ -1,60 +1,39 @@
 # Placement and recovery
 
-Game-local placement and recovery have been tested on disposable installations.
+A **receipt** records which files Backline installed, which files it borrowed
+and which originals it must restore. A **journal** records work in progress
+so Backline can undo an interrupted write. Keep both in the shared user store.
 
-This guide covers files beside the game. For a runtime outside the game, see
-[external activation](ACTIVATION.md). Both use the same [launch recovery](#recover-a-launch).
+This guide covers [Standalone](ONE-WAY-IN.md) beside the game. A runtime
+outside the game uses [external activation](ACTIVATION.md). Both placements
+use the same [launch recovery](#recover-a-launch).
 
 ## What changes
 
 | Game | Destination | Installation order |
 | --- | --- | --- |
-| WuWa | `Client/Binaries/Win64` under the selected root | Compiler, optional schema, D3D12 stub, DXGI runtime, optional startup library |
+| WuWa | `Client/Binaries/Win64` under the selected root | Compiler, required schema, D3D12 runtime |
 | ZZZ | Game root | Compiler, optional schema, D3D12 runtime. Existing DXGI blocks activation. |
 | Example | Game root | `backline-example.txt` containing `demo-1` or `demo-2` |
 
 WuWa starts `Wuthering Waves.exe` and runs `Client-Win64-Shipping.exe`. ZZZ uses
 `ZenlessZoneZero.exe` for both. The example requires `Backline-Example.exe`.
 
-Backline uses fixed destinations and a separately pinned compiler. It can skip the optional
-startup module if another tool occupies `version.dll`.
+Both games use the pinned `dxcompiler.dll` and install the runtime last as
+`d3d12.dll`. The schema is `overtone.settings.json`. WuWa also checks for
+conflicting startup and graphics modules. On ZZZ a foreign `dxgi.dll` blocks
+activation but can remain in place when removing the runtime.
 
 | What Backline finds | What it does |
 | --- | --- |
-| Missing file | Creates or repairs it from staged bytes. |
+| Missing required file with no borrowing record | Creates or repairs it from staged bytes. |
 | Matching support file owned by someone else | Borrows it and leaves it alone on removal, even if changed. |
-| Matching activation module without a receipt | Requires explicit migration so removal can retire it with its dependencies. |
+| Missing borrowed dependency required by the release | Blocks repair and updates. Removal leaves the path absent. |
+| Matching activation module without a receipt | Blocks installation. Leave the file untouched. |
 | Original game compiler | Shows the planned backup, saves a verified copy and restores it on removal. |
-| Changed managed file | Stops repair. A patched compiler requires review before migration. |
+| Changed managed file | Stops repair. Preserve both the changed file and the saved original. |
 | Obsolete managed file | Removes it in reverse installation order if unchanged. |
-| Foreign module, ambiguous case, hard link, symlink or active legacy chain | Blocks the change. |
-
-## Migrate an existing copy
-
-Inspect the idle installation and resolve the exact signed release. Review `migrate` before
-upgrading. It can adopt matching activation modules and preserve a different game compiler.
-
-**Compiler backups.** A matching compiler normally stays borrowed. If a signed proxy also
-matches, check `overtone-chain/kept/game/dxcompiler.dll`. Backline includes its digest in the
-plan and saves a separate copy before adoption. The old backup stays in place.
-After a patch, `replace_restoration_baseline` means removal will restore the newly observed
-compiler. Decline if you expected a different original.
-
-**WuWa add-ons.** Confirm the tool with the owner. Supply its original proxy slot, tool name
-and inspected SHA-256. Marker checks can reject mismatches but cannot authenticate code.
-
-| Tool | Supported destination |
-| --- | --- |
-| ReShade | `dxgi.reshade.dll` or `d3d12.reshade.dll` |
-| OptiScaler | An unused `winmm.dll` |
-
-Migration also recognizes these files at their destination or with a `.disabled` suffix beside
-an exact signed proxy. `set_addon` toggles a recorded tool. Removal restores enabled tools to
-their original names and leaves disabled tools parked. Settings and shaders stay in place.
-
-Changed files, duplicate copies, occupied destinations, unapproved ReShade proxies,
-`d3d11.dll` and active `overtone-chain` layouts block migration. Inactive `off` and `kept`
-folders stay intact. Use the original installer to remove unsupported chains.
+| Conflicting module, active chain or unsafe destination | Refuses the affected operation. Resolve conflicts separately. |
 
 ## What survives a restart
 
@@ -66,18 +45,52 @@ applications must use the same directory.
 
 | Record | Purpose |
 | --- | --- |
-| `accepted.json` | Last accepted signed index digest and sequence |
+| `accepted.json` | Sequence, digest and detached signature of the last accepted index. Its bytes live in `objects/`. |
 | `objects/` | Verified release files and original game files, keyed by SHA-256 |
 | Installation record | Profile, directory identities, generation, ownership receipt and unfinished journal |
 | Per-game start record | Blocks competing operations while a launch is pending or active |
 
-**Never clear `objects/` manually.** Preview with `eviction`, then call `evict`. Backups and files
+**Never clear `objects/` manually.** Preview with `source.eviction`, then call `source.evict`. Backups and files
 still in use stay protected. A pending journal blocks eviction. The caller removes
 its own exports. Use [collection](ACTIVATION.md#switch-versions-or-remove-files) for managed runtimes.
 
-Re-registering a directory after detaching it invalidates old approvals. Backline locks the
-registry, destination, game and prefix as needed. Competing operations return `busy`.
+Re-registering after detaching invalidates old approvals. Registration takes the
+registry lock exclusively. Other operations take the registry lock, then
+the destination, game image and applicable prefix locks. Competing operations return `busy`.
 Never wait for UI input or downloads while holding a lock.
+
+## Identify pending work
+
+Call `Installation::pending_deployment()`. A pending transaction reports the original
+binding ID in `target`, the physical `directory_identity` and the approved Backline plan
+`revision`. Compare all three fields with the saved approval and use
+`recover_revision(&revision)` on that binding. It checks again under the write lock.
+A different or completed transaction returns `stale_plan`. Reconcile before retrying.
+
+If there is no journal, compare the committed generation, `last_revision`, layout and
+inspected inventory. Older journals report no target or revision. Preserve them for
+separate review using the existing `recover()` path. Never infer consent from a missing
+field. Upgrade all participating callers together. Older readers may refuse the new receipt fields.
+
+## Review a replaced directory
+
+1. Reopen the old ID and call `Installation::retirement()`. Show both identities,
+   bindings, originals, borrowed files, activity and recovery.
+   A missing path, inaccessible entry or unavailable volume is insufficient evidence.
+2. Only a different directory on the same volume can qualify. Require `ready`, review the
+   affected bindings and pass the approved revision to `retire`. Pending work, uncertain
+   activity or damaged backups block retirement.
+3. Quarantine preserves the old key, receipt and cache references. It changes no game
+   files. Other paths to the old identity remain blocked. After a lost reply check
+   `retired_revision` or repeat the same approval.
+4. For the new directory call `Deployment::review_registration(&target)`. Show its
+   identity and `prior_bindings`. Obtain separate approval for
+   `register_reviewed(target, &revision)`. Deployment still needs its own plan.
+5. If the original returns at its registered path, review retirement again.
+   `can_reactivate` permits a separate `reactivate(&revision)` after revalidation.
+   Inspect the original files before deploying or starting.
+
+This recovery path covers game-local WuWa and ZZZ.
 
 ## Recover a deployment
 
@@ -85,12 +98,21 @@ Backline saves originals and journals each attempted change. A successful commit
 the receipt and clears the journal together. On error, Backline tries to undo attempted steps
 in reverse order.
 
+Backline checks the entire journal's token, progress, destinations and digest
+syntax before changing the first destination. It still checks actual file
+contents at each step. Only runtime destinations can appear in the journal. For
+example, Backline checks DXGI on ZZZ but cannot claim or restore it.
+If a receipt claims an unsupported destination or a journal fails structural
+validation, keep the state and originals intact for review. A `record_invalid`
+error grants no permission to clear pending work.
+
 1. Close the game and stop pending launches. Check `status.recovery_required`.
-2. If set, call `recover` with the same registration. Backline checks the physical destination
-   and recorded bytes. Recovery and removal can work without the mod library, profile or client.
+2. Compare [pending approval](#identify-pending-work) with your checkpoint.
+   Use `recover_revision` for a match. For older journals, review `recover` separately.
+   Recovery and removal can work without the mod library, profile or client.
 3. If a file matches neither expected state, stop. Preserve the files and state directory.
    Never delete the journal or reinstall over a conflict.
-4. Inspect the result. Repeating successful recovery is safe. Request fresh approval for changes.
+4. Inspect the result. A completed undo clears the pending revision. Review the next change.
 
 `missing_original` means the backup is missing or damaged. Keep the receipt and installation
 intact until you recover the original from a trusted source.
@@ -115,5 +137,4 @@ launch requests first**, including unused bound requests. If you cannot confirm 
 the hold in place.
 
 After explicit operator confirmation, read `hold_revision` from `status` on the owning registration.
-Call `reconcile_cancelled` with that revision and `owner_stopped: true`. Backline requires a fresh
-idle scan and refuses a stale revision.
+Call `install.reconcile_cancelled(&hold_revision)`. Backline requires a fresh idle scan and refuses a stale revision.

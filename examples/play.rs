@@ -40,7 +40,7 @@ fn main() -> Result<()> {
         route(base, files, environment)?.arg("--demo-client").arg(&stop)
     };
     let version = "demo-1";
-    store.stage(game, version, base)?;
+    store.source(game).stage(version, base)?;
     install.preflight(&[])?;
     let plan = install.plan(Intent::Ensure { release: version.into() })?;
     if !plan.ready() {

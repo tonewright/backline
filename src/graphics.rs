@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
 
-use crate::release::Slot;
+use crate::catalog::Slot;
 use crate::{Error, Game, Result};
 
 /// Effective launch inputs. Supply enabled tools only, including any planned settings writers.
@@ -95,7 +95,7 @@ impl LaunchProfile {
         let mut claims: BTreeMap<Resource, Vec<String>> = BTreeMap::new();
         let mut api = None;
         let mut conflicts = Vec::new();
-        if game != Game::Example {
+        if !game.is_example() {
             api = Some(("runtime", GraphicsApi::D3d12));
             // The external route requires a clean proxy path, even for names absent from the release.
             for slot in PROXIES {
@@ -103,7 +103,7 @@ impl LaunchProfile {
             }
         }
         for tool in &self.tools {
-            if !crate::plan::valid_owner(&tool.id) || !ids.insert(&tool.id) {
+            if !valid_id(&tool.id) || !ids.insert(&tool.id) {
                 return Err(Error::Setup("invalid or duplicate graphics tool identifier"));
             }
             if let Some(required) = tool.api {
@@ -158,14 +158,24 @@ pub(crate) fn occupants(dir: &Dir) -> Result<Vec<&'static str>> {
     for entry in dir.entries()? {
         let name = entry?.file_name();
         let Some(raw) = name.to_str() else { continue };
-        let normalized = raw.trim_end_matches([' ', '.']);
-        let reserved = PROXIES.into_iter().filter_map(Resource::proxy).chain(crate::transaction::CHAINS);
-        for slot in reserved {
-            if normalized.eq_ignore_ascii_case(slot)
-                && !(raw == "overtone-chain" && crate::addons::inactive_chain(dir)?) {
-                found.insert(slot);
-            }
+        if let Some(slot) = occupant(dir, raw)? {
+            found.insert(slot);
         }
     }
     Ok(found.into_iter().collect())
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128
+        && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+}
+
+pub(crate) fn occupant(dir: &Dir, raw: &str) -> Result<Option<&'static str>> {
+    let normalized = raw.trim_end_matches([' ', '.']);
+    let mut reserved = PROXIES.into_iter().filter_map(Resource::proxy).chain(crate::chain::NAMES);
+    let slot = reserved.find(|slot| normalized.eq_ignore_ascii_case(slot));
+    if raw == crate::chain::ROOT && crate::chain::inactive(dir)? {
+        return Ok(None);
+    }
+    Ok(slot)
 }

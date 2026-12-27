@@ -1,99 +1,101 @@
-# Backline
+<h1 align="center">Backline</h1>
 
-Backline installs, repairs and removes Overtone for **Wuthering Waves** and **Zenless Zone Zero**.
-It verifies signed releases, previews file changes and saves originals for removal.
+<p align="center">Install, update and remove Overtone from a game launcher.</p>
 
-Use the [Rust library](#use-rust) or [JSON CLI](#use-the-cli-from-another-launcher) on x64
-Windows and Linux. On Linux, Backline runs natively while the game runs through Proton.
-Your launcher downloads the selected release, asks for approval and starts the game.
-Runtime DLLs ship separately.
+<p align="center">
+  <a href="https://github.com/tonewright/backline/actions/workflows/check.yml"><img src="https://github.com/tonewright/backline/actions/workflows/check.yml/badge.svg?branch=main&amp;event=push" alt="Check Backline"></a>
+  <img src="https://img.shields.io/badge/Windows%20%7C%20Linux-x64-d9c08a?labelColor=161920" alt="Windows and Linux x64">
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-1.95%2B-d9c08a?labelColor=161920" alt="Rust 1.95 or later"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0--or--later-d9c08a?labelColor=161920" alt="GPL-3.0-or-later"></a>
+</p>
 
-**Use one installer per game directory.** Overtone and Timbre do not yet share Backline's
-locks. Read the [migration checklist](docs/COMPATIBILITY.md) before switching installers.
+<p align="center">
+  <a href="#try-it-without-a-game">Try it</a> ·
+  <a href="#library">Library</a> ·
+  <a href="#other-languages">Other languages</a> ·
+  <a href="#guides">Guides</a> ·
+  <a href="docs/ARCHITECTURE.md">Design</a>
+</p>
+
+Backline is a Rust library for launchers and mod managers that support
+**Wuthering Waves** and **Zenless Zone Zero**. On Linux the launcher runs natively
+and the game runs through Proton.
+
+Your launcher downloads the runtime, asks the player for approval and starts the game.
+Backline checks the signed catalog, verifies the runtime files and shows what would change.
+If installation replaces the game's compiler, Backline saves the original and
+restores it on removal. It leaves borrowed files in place.
 
 ## Try it without a game
 
-Use Rust 1.95 and a native linker. Run the examples one at a time.
+With Rust 1.95 and a native linker, run the [launcher example](examples/launcher.rs).
 
 ```sh
 git clone https://github.com/tonewright/backline.git
 cd backline
 cargo run --locked --example launcher
-cargo run --locked --example play
 ```
 
-- [`launcher`](examples/launcher.rs) installs a text file, cancels a start and restores the
-  temporary folder. Look for `Installed generation 1` and `Restored the original installation.`
-- [`play`](examples/play.rs) launches a copy of itself through Prelude. It checks that removal
-  stays blocked until the client exits. Linux uses a temporary prefix and a stand-in for UMU.
+The example prints a plan, installs a text file in a temporary directory, cancels
+a launch reservation and removes the file. It ends with `Restored the original installation.`
+You need no game files or Overtone binaries.
 
-## Choose where the runtime lives
+## Library
 
-| Goal | Guide |
-| --- | --- |
-| Install beside the game executable | [Game-local placement](docs/PLACEMENT.md) (default) |
-| Keep files outside the game and let Backline manage versions | [External activation](docs/ACTIVATION.md). Your launcher must support loading from that directory. |
-| Manage files with your own installer | [Export and delegation](docs/INTEGRATION.md#own-the-files-yourself) |
-
-Backline does not support prefix-only activation.
-
-## Use Rust
-
-Add `backline-deploy` from Git in your app's directory.
-Replace `COMMIT` with the full hash of the [Backline revision](https://github.com/tonewright/backline/commits/main/)
-you reviewed. The crate is not on crates.io.
+Add `backline-deploy` to your launcher. Replace `COMMIT` with the full Git revision
+you reviewed. Use `backline_deploy::prelude` for matching discovery and launch types.
 
 ```sh
 cargo add backline-deploy --git https://github.com/tonewright/backline --rev COMMIT
 ```
 
-For launch and observation, use `backline_deploy::prelude`. Backline pins
-[Prelude](NOTICES.md) directly. Adding another checkout can give you incompatible Rust types.
-
-After [registering the installation and staging a release](docs/INTEGRATION.md), preview the
-change and show `plan.steps` and `plan.bindings` to the player.
+For a game-local deployment, complete [registration](docs/INTEGRATION.md#register-an-installation) and
+[staging](docs/INTEGRATION.md#stage-a-release). Then review the files and proposed
+changes together. `Ensure` installs a missing runtime or updates an existing one.
+Show the player the affected files and profiles before applying.
 
 ```rust
-use backline_deploy::{Error, Installation, Intent, Plan, Report, Result};
+use backline_deploy::{DeploymentReview, Error, Installation, Intent, Report, Result};
 
-fn install(target: &Installation, version: String, confirm: impl FnOnce(&Plan) -> bool)
+fn ensure(install: &Installation, release: String, confirm: impl FnOnce(&DeploymentReview) -> bool)
     -> Result<Option<Report>>
 {
-    let plan = target.plan(Intent::Ensure { release: version })?;
-    if !plan.ready() {
+    let review = install.review(Intent::Ensure { release })?;
+    if !review.plan.ready() {
         return Err(Error::Blocked);
     }
-    if !confirm(&plan) {
+    if !review.plan.changed() || !confirm(&review) {
         return Ok(None);
     }
-    plan.apply(target).map(Some)
+    review.plan.apply(install).map(Some)
 }
 ```
 
-`apply` rechecks the approved revision under a lock. An unchanged installation needs no writes.
-See [how to start a game](docs/INTEGRATION.md#start-a-game) for launch approval and tracking.
+`apply` checks the approved revision again under a lock. If the files changed,
+inspect them and request a new review. Keep [one deployment writer](docs/COMPATIBILITY.md)
+and use `Deployment::open_user()` in every participating process.
 
-## Use the CLI from another launcher
+## Other languages
 
-Run `backline rpc` once per [JSON request](docs/PROTOCOL.md). Write the request to
-stdin, close stdin and read the reply from stdout. Your launcher needs no Rust dependencies.
-The [Python example](examples/managed.py) checks for graphics conflicts, verifies the runtime
-manifest, starts a test client and removes the unused runtime. Use Python 3.10 or later.
+Stagehand owns the command-line integration for mod managers and runners.
+Use a Stagehand build that advertises the integration you need. A manager can
+deploy the runtime and configure the library without starting a game.
+A runner can [reserve the current deployment](docs/INTEGRATION.md#start-through-another-launcher)
+and continue once after approval.
 
-```sh
-cargo build --locked
-# Linux
-python3 examples/managed.py target/debug/backline
-# Windows
-python examples/managed.py target/debug/backline.exe
-```
+## Guides
 
-For game-local placement, run [`external.py`](examples/external.py) with the same executable.
-See the [command reference](docs/PROTOCOL.md) and [Linux archive instructions](CONTRIBUTING.md#linux-cli-archive).
+| Task | Guide |
+| --- | --- |
+| Find a game and register a Windows or Proton installation | [Launcher integration](docs/INTEGRATION.md) |
+| Install the D3D12 runtime beside the game | [Standalone deployment](docs/ONE-WAY-IN.md) |
+| Load the runtime from a separate directory with a compatible runner | [External activation](docs/ACTIVATION.md) |
+| Reserve a start and track the client | [Launch and observation](docs/INTEGRATION.md#start-a-game) · [Rust example](examples/play.rs) |
+| Restore originals or recover an interrupted operation | [Placement and recovery](docs/PLACEMENT.md) |
 
-## Reference
+## Project
 
-[Recovery](docs/PLACEMENT.md#recover-a-deployment) · [Test results and benchmarks](docs/VALIDATION.md) ·
-[Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Prelude revision](NOTICES.md)
+[Documentation](DECISIONS.md) · [Tests and benchmarks](docs/VALIDATION.md) ·
+[Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Notices](NOTICES.md)
 
-Backline is [GPL-3.0-or-later](LICENSE). Runtime binaries have separate distribution terms.
+Licensed under [GPL-3.0-or-later](LICENSE). Overtone runtime binaries ship separately.

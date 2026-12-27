@@ -16,6 +16,7 @@ fn runtime(install: &Installation) -> String {
 #[test]
 fn shared_copies_survive_disable_rollback_and_uninstall() {
     let f = managed();
+    assert!(matches!(f.install.review(ensure("demo-1")), Err(Error::Blocked)));
     apply(&f.install, ensure("demo-1"));
     let first = runtime(&f.install);
     let mut other = f.target.clone();
@@ -30,7 +31,7 @@ fn shared_copies_survive_disable_rollback_and_uninstall() {
     assert!(!second.plan(Intent::Repair).unwrap().changed());
     apply(&f.install, ensure("demo-2"));
     assert!(f.store.collection(Game::Example).unwrap().removable.is_empty());
-    assert!(f.store.eviction(Game::Example, "demo-1").unwrap().objects.is_empty());
+    assert!(f.store.source(Game::Example).eviction("demo-1").unwrap().objects.is_empty());
     apply(&second, Intent::Remove);
     let gc = f.store.collection(Game::Example).unwrap();
     assert!(gc.removable.contains_key(&first));
@@ -72,6 +73,35 @@ fn activation_is_single_use_and_binds_the_effective_profile() {
     assert!(f.install.plan(Intent::Disable).is_err());
     let status = f.install.status(&Snapshot::capture()).unwrap();
     f.install.reconcile_cancelled(&status.hold_revision.unwrap()).unwrap();
+}
+
+#[test]
+fn a_runner_continues_once_only_with_the_reviewed_presentation() {
+    use backline_deploy::PresentationIdentity;
+    let f = managed();
+    apply(&f.install, ensure("demo-1"));
+    let profile = LaunchProfile { arguments: vec!["--private".into()], tools: vec![] };
+    let preview = f.install.read_guard().unwrap().preview_activation(&profile).unwrap();
+    let identity = PresentationIdentity { v: 1, sha256: "ab".repeat(32) };
+    for invalid in [
+        PresentationIdentity { v: 2, ..identity.clone() },
+        PresentationIdentity { v: 1, sha256: "X".repeat(64) },
+    ] {
+        assert!(f.install.prepare_bound_activation("demo-1", &profile, &invalid).is_err());
+    }
+    let hold = f.install.prepare_bound_activation("demo-1", &profile, &identity).unwrap();
+    assert_eq!(preview, hold.activation.unwrap());
+    let saved = fs::read_to_string(f.state.join("example-start.json")).unwrap();
+    assert!(!saved.contains("--private"));
+    let token = &hold.token;
+    let reopened = Deployment::open(&f.state).unwrap().target(f.install.id()).unwrap();
+    assert!(matches!(reopened.begin_activation(token, &profile), Err(Error::Stale)));
+    let changed = PresentationIdentity { v: 1, sha256: "ab".repeat(31) + "ac" };
+    assert!(matches!(reopened.begin_bound_activation(token, &profile, &changed), Err(Error::Stale)));
+    assert!(matches!(reopened.begin_bound_activation(token, &LaunchProfile::default(), &identity), Err(Error::Stale)));
+    let sent = reopened.begin_bound_activation(token, &profile, &identity).unwrap();
+    assert!(matches!(f.install.begin_bound_activation(token, &profile, &identity), Err(Error::Stale)));
+    assert_eq!(f.install.observe(&sent.session).unwrap(), Activity::Unknown);
 }
 
 #[test]

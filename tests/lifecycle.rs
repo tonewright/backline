@@ -9,6 +9,8 @@ use backline_deploy::{Action, Activity, Deployment, Environment, Error, Game, In
 
 #[path = "lifecycle/managed.rs"]
 mod managed;
+#[path = "lifecycle/discovery.rs"]
+mod discovery;
 
 struct Fixture {
     _scratch: tempfile::TempDir,
@@ -39,7 +41,7 @@ fn with_placement(placement: Placement) -> Fixture {
     };
     let install = store.register(target.clone()).unwrap();
     for release in ["demo-1", "demo-2"] {
-        store.stage(Game::Example, release, scratch.path()).unwrap();
+        store.source(Game::Example).stage(release, scratch.path()).unwrap();
     }
     Fixture { _scratch: scratch, state, target, store, install, slot }
 }
@@ -52,6 +54,61 @@ fn apply(install: &Installation, intent: Intent) -> u64 {
     let plan = install.plan(intent.clone()).unwrap();
     assert!(plan.ready());
     install.apply(intent, &plan.revision).unwrap().generation
+}
+
+#[test]
+fn deployment_intents_reject_layout_selection_and_retired_writers() {
+    assert!(serde_json::from_str::<Environment>(r#"{"kind":"windows","prefix":"ignored"}"#).is_err());
+    for input in [
+        r#"{"action":"install","layout":"standalone","release":"1"}"#,
+        r#"{"action":"ensure","layout":"proxy","release":"1"}"#,
+        r#"{"action":"remove","layout":"proxy"}"#,
+        r#"{"action":"disable","release":"1"}"#,
+        r#"{"action":"repair","owner":"other"}"#,
+        r#"{"action":"migrate_layout","layout":"standalone"}"#,
+        r#"{"action":"rollback_layout"}"#,
+        r#"{"action":"delegate","owner":"other"}"#,
+        r#"{"action":"reclaim","owner":"other"}"#,
+        r#"{"action":"set_addon","proxy":"dxgi","enabled":false}"#,
+    ] {
+        assert!(serde_json::from_str::<Intent>(input).is_err(), "{input}");
+    }
+}
+
+#[test]
+fn local_runner_rechecks_fresh_inputs_and_rejects_all_other_dispatch_paths() {
+    use backline_deploy::{LaunchProfile, PresentationIdentity};
+
+    let f = fixture();
+    apply(&f.install, ensure("demo-1"));
+    let profile = LaunchProfile { arguments: vec!["-test".into()], tools: vec![] };
+    let id = PresentationIdentity { v: 1, sha256: "ab".repeat(32) };
+    let other = PresentationIdentity { v: 1, sha256: "bc".repeat(32) };
+    let i = &f.install;
+    assert!(i.prepare_bound_activation("demo-1", &profile, &id).is_err());
+    let hold = i.prepare_runner("demo-1", &profile, &id).unwrap();
+    assert!(hold.activation.is_none());
+    let token = &hold.token;
+    assert!(i.begin_dispatch(token).is_err());
+    assert!(i.begin_external_play(token, &profile.arguments).is_err());
+    assert!(i.begin_bound_activation(token, &profile, &id).is_err());
+    assert!(i.begin_runner(token, &profile, &other).is_err());
+    assert!(i.begin_runner(token, &LaunchProfile::default(), &id).is_err());
+    fs::write(&f.slot, b"changed").unwrap();
+    assert!(i.begin_runner(token, &profile, &id).is_err());
+    fs::write(&f.slot, b"demo-1").unwrap();
+    let reopened = Deployment::open(&f.state).unwrap().target(i.id()).unwrap();
+    let sent = reopened.begin_runner(token, &profile, &id).unwrap();
+    assert!(i.begin_runner(token, &profile, &id).is_err());
+    assert_eq!(i.observe(&sent.session).unwrap(), Activity::Unknown);
+}
+
+#[test]
+fn a_game_without_a_manual_play_policy_cannot_request_implicit_graphics() {
+    let f = fixture();
+    f.install.preflight(&[]).unwrap();
+    assert!(matches!(f.install.preflight_external(&[]), Err(Error::Blocked)));
+    assert!(matches!(f.install.preflight_external(&["-krqlv=sd".into()]), Err(Error::Blocked)));
 }
 
 #[test]
@@ -248,7 +305,17 @@ fn oversized_occupant_is_refused_before_hashing() {
 #[test]
 fn a_mapped_client_alone_cannot_authorize_the_default_wrapper() {
     use std::os::unix::fs::symlink;
-    let f = fixture();
+    if std::env::var_os("BACKLINE_TEST_PREFIX").is_none() {
+        let home = tempfile::tempdir().unwrap();
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "a_mapped_client_alone_cannot_authorize_the_default_wrapper"])
+            .env("BACKLINE_TEST_PREFIX", "1").env("XDG_STATE_HOME", home.path()).env("XDG_DATA_HOME", home.path())
+            .status().unwrap();
+        assert!(result.success());
+        return;
+    }
+    let mut f = fixture();
+    f.store = Deployment::open_user().unwrap();
     let root = f._scratch.path();
     let prefix = root.join("pfx");
     let game = root.join("title");
@@ -293,6 +360,7 @@ fn shared_readers_exclude_writers_and_pending_starts() {
     drop(second);
     let hold = f.install.prepare_current("demo-1").unwrap();
     assert!(matches!(f.install.read_guard(), Err(Error::Held(Activity::Prepared))));
+    assert!(matches!(f.store.discovery_guard(Game::Example), Err(Error::Held(Activity::Prepared))));
     f.install.cancel(&hold.token).unwrap();
     change.apply(&f.install).unwrap();
 }
@@ -328,7 +396,19 @@ fn shared(placement: Placement) {
         assert!(a.attach(Target { placement: Placement::GameLocal, ..other.clone() }).is_err());
     }
     let b = a.attach(other.clone()).unwrap();
-    assert_eq!(b.id(), f.store.register(other).unwrap().id());
+    assert_eq!(b.id(), f.store.register(other.clone()).unwrap().id());
+    let alias = f._scratch.path().join("alias");
+    symlink(&other.root, &alias).unwrap();
+    {
+        let physical = f.store.lookup_guarded(Game::Example, &alias).unwrap();
+        let binding = b.read_guard().unwrap().registration().unwrap();
+        assert_eq!(binding.target, other);
+        assert_eq!(binding.id, b.id());
+        assert_eq!(physical.bindings(), binding.bindings);
+        assert_eq!(physical.bindings().len(), 2);
+        assert_eq!(physical.directory_identity(), Some(binding.directory_identity));
+        assert!(matches!(a.unregister(), Err(Error::Busy)));
+    }
     assert!(matches!(before.apply(&a), Err(Error::Stale)));
     apply(&b, ensure("demo-1"));
     assert_eq!(a.status(&Snapshot::capture()).unwrap().bindings.len(), 2);
@@ -348,11 +428,11 @@ fn shared(placement: Placement) {
 fn acquisition_and_commit_cancellation_are_resumable() {
     let f = fixture();
     let store = Deployment::open(f._scratch.path().join("fresh")).unwrap();
-    let missing = || store.missing(Game::Example, "demo-1").unwrap();
+    let missing = || store.source(Game::Example).missing("demo-1").unwrap();
     assert_eq!(missing().len(), 1);
-    let result = store.stage_with_progress(Game::Example, "demo-1", &f.state, |_| false);
+    let result = store.source(Game::Example).stage_with_progress("demo-1", &f.state, |_| false);
     assert!(matches!(result, Err(Error::Cancelled)));
-    store.stage(Game::Example, "demo-1", &f.state).unwrap();
+    store.source(Game::Example).stage("demo-1", &f.state).unwrap();
     assert!(missing().is_empty());
     let plan = f.install.plan(ensure("demo-1")).unwrap();
     let result = f.install.apply_with_progress(plan.intent.clone(), &plan.revision, |file| {
@@ -365,38 +445,17 @@ fn acquisition_and_commit_cancellation_are_resumable() {
 }
 
 #[test]
-fn external_ownership_survives_reopen_until_restored() {
-    let f = fixture();
-    let owner = String::from("launcher.test");
-    let plan = f.install.plan(Intent::Delegate { owner: owner.clone() }).unwrap();
-    plan.apply(&f.install).unwrap();
-    let target = Deployment::open(&f.state).unwrap().target(f.install.id()).unwrap();
-    let status = target.status(&Snapshot::capture()).unwrap();
-    assert_eq!(status.last_revision, Some(plan.revision));
-    assert_eq!(status.external_owner.as_ref(), Some(&owner));
-    assert!(matches!(target.plan(ensure("demo-1")), Err(Error::Blocked)));
-    assert!(matches!(target.unregister(), Err(Error::Blocked)));
-    fs::write(&f.slot, "foreign").unwrap();
-    let intent = Intent::Reclaim { owner };
-    assert!(matches!(target.plan(intent.clone()), Err(Error::Blocked)));
-    fs::remove_file(&f.slot).unwrap();
-    fs::remove_dir(&f.target.library).unwrap();
-    apply(&target, intent);
-    target.unregister().unwrap();
-}
-
-#[test]
 fn eviction_observes_new_receipts_and_never_touches_exported_files() {
     let f = fixture();
-    let preview = || f.store.eviction(Game::Example, "demo-1").unwrap();
+    let preview = || f.store.source(Game::Example).eviction("demo-1").unwrap();
     let before = preview();
     assert_eq!(before.bytes, 6);
     let export = f.store.export(Game::Example, "demo-1").unwrap();
     apply(&f.install, ensure("demo-1"));
-    assert!(matches!(f.store.evict(Game::Example, "demo-1", &before.revision), Err(Error::Stale)));
+    assert!(matches!(f.store.source(Game::Example).evict("demo-1", &before.revision), Err(Error::Stale)));
     assert!(preview().objects.is_empty());
     apply(&f.install, Intent::Remove);
-    f.store.evict(Game::Example, "demo-1", &preview().revision).unwrap();
+    f.store.source(Game::Example).evict("demo-1", &preview().revision).unwrap();
     assert_eq!(fs::read(export.join("backline-example.txt")).unwrap(), b"demo-1");
-    assert_eq!(f.store.missing(Game::Example, "demo-1").unwrap().len(), 1);
+    assert_eq!(f.store.source(Game::Example).missing("demo-1").unwrap().len(), 1);
 }

@@ -3,8 +3,8 @@
 ## Protect the installation
 
 Run Backline as the normal user. Use a trusted launcher, prefix, import directory and writable
-local installation. Verify the executable path and control its environment. Never elevate the CLI,
-expose it as a remote service or forward untrusted requests.
+local installation. Verify the executable path and control its environment. Never elevate a
+launcher to bypass a refusal, expose deployment as a remote service or forward untrusted requests.
 
 Keep state, backups and profiles private. Never import another account's records.
 Backline assumes cooperative writers and local storage. It cannot protect against malicious
@@ -12,9 +12,12 @@ same-user changes, corrupted state, remote filesystems, bind-mount aliases or ho
 
 ## Verify the files
 
-Backline verifies the index with ring's Ed25519 verifier before parsing. It checks sequence,
-expiry, contract compatibility, withdrawal, duplicate assets, optional machine type and hashes.
-The compiler has a separate pin. Clients need no private signing keys.
+Backline verifies the signed index with ring's Ed25519 verifier before
+parsing it. It checks sequence, expiry, declared contract versions and
+withdrawals. For selected runtime assets it checks duplicates, size, hashes
+and machine type when supplied. The compiler has a separate pin. Clients
+need no private signing keys. Preserve the [accepted catalog](docs/CATALOG.md#read-the-accepted-catalog)
+even when release selection fails.
 
 Your application must authenticate downloads and respect distribution terms. Offline clients
 cannot learn of new withdrawals. Confirm add-ons with their owners. Names, markers and hashes
@@ -24,6 +27,10 @@ alone cannot establish trust. Never adopt an unknown DLL to clear a conflict.
 
 All participating applications must share one store. Stop competing writers and keep readers
 out during pending or active starts. Recovery can change files too.
+
+Use `Deployment::open_user()` for guarded discovery and deployment of both games. Check the effective user and environment of each process.
+Remove legacy placement paths from the host. A receipt cannot exclude other
+programs. Preserve unrecognized records, pending journals and original backups.
 
 Prelude sees executable names in the caller's process namespace. Linux scans cover the current
 user. Verify visibility before enabling writes. Unknown activity blocks access, but an independent

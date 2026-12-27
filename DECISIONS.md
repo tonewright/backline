@@ -2,17 +2,24 @@
 
 | Task | Guide |
 | --- | --- |
+| Find the code responsible for each deployment step | [Architecture](docs/ARCHITECTURE.md) |
 | Try a local example | [Quickstart](README.md) |
-| Register a game, install a release and start it | [Launcher integration](docs/INTEGRATION.md) |
-| Use a runtime outside the game | [External activation](docs/ACTIVATION.md) |
-| Look up a JSON request or error | [CLI reference](docs/PROTOCOL.md) |
-| Migrate files or recover a failed launch | [Placement and recovery](docs/PLACEMENT.md) |
+| Choose discovery sources from the game catalog | [Discovery hints](docs/INTEGRATION.md#select-discovery-sources) |
+| Find and guard installations, register and deploy | [Launcher integration](docs/INTEGRATION.md) |
+| Reconcile signed catalogs and stage a reviewed release | [Stagehand integration](docs/CATALOG.md) |
+| Bind an external runtime to a runner or Prelude launch | [External activation](docs/ACTIVATION.md) |
+| Compare files before and after deployment | [Joint review](docs/CATALOG.md#shared-native-deployment-preview) and [game-local previews](docs/INTEGRATION.md#review-changes) |
+| Respond to deployment errors | [Error codes](docs/INTEGRATION.md#handle-failures) |
+| Restore originals or recover a failed launch | [Placement and recovery](docs/PLACEMENT.md) |
+| Deploy Standalone for WuWa and ZZZ | [ONE-WAY-IN](docs/ONE-WAY-IN.md) |
+| Review manual Play on a current Standalone binding | [Current binding API](docs/INTEGRATION.md#review-routine-manual-play) |
+| Review a replaced directory or interrupted deployment | [Registration and recovery](docs/PLACEMENT.md#review-a-replaced-directory) |
 | Switch an existing installer to Backline | [Migration checklist](docs/COMPATIBILITY.md) |
 | Check test coverage and performance | [Validation](docs/VALIDATION.md) |
 | Protect user data or report a vulnerability | [Security](SECURITY.md) |
 | Check dependencies or release history | [Notices](NOTICES.md) and [changelog](CHANGELOG.md) |
 | Contribute | [Contributing](CONTRIBUTING.md), [repository guide](CLAUDE.md) and [agent instructions](AGENTS.md) |
 
-Backline owns the deployment record and launch reservation. [Prelude](NOTICES.md) owns
-process observation, prefix mapping and launch commands. Use `backline_deploy::prelude`
-when passing Rust types between the two libraries.
+For a first integration, start with the [launcher guide](docs/INTEGRATION.md).
+For an existing deployment, check [compatibility](docs/COMPATIBILITY.md)
+before changing files.

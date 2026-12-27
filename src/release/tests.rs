@@ -37,15 +37,17 @@ machine = "windows-x86_64"
 }
 
 #[test]
-fn signed_layouts_are_disjoint() {
-    let files = ["overtone-dxgi.dll", "overtone-d3d12.dll", "overtone-d3d12-runtime.dll", "overtone-start.dll"];
-    let proxy = signed(&index(&files), Game::Wuwa).unwrap();
-    let single = signed(&index(&files), Game::Zzz).unwrap();
-    assert_eq!(proxy.artifacts.len(), 4);
-    assert_eq!(single.artifacts.len(), 2);
-    assert_eq!(single.artifacts[1].name, files[2]);
-    assert!(signed(&index(&files[1..]), Game::Wuwa).is_err());
-    assert!(signed(&index(&files[..2]), Game::Zzz).is_err());
+fn only_standalone_is_selected_even_with_legacy_assets() {
+    let files = ["overtone-dxgi.dll", "overtone-d3d12.dll", "overtone-d3d12-runtime.dll",
+                 "overtone-start.dll", "overtone.settings.json"];
+    for game in [Game::Wuwa, Game::Zzz] {
+        let release = signed(&index(&files), game).unwrap();
+        assert_eq!(release.artifacts.len(), 3);
+        assert_eq!(release.artifacts[2].name, files[2]);
+        assert!(signed(&index(&files[..2]), game).is_err());
+    }
+    assert!(signed(&index(&files[..4]), Game::Wuwa).is_err());
+    assert!(signed(&index(&files[..4]), Game::Zzz).is_ok());
 }
 
 #[test]

@@ -4,7 +4,9 @@
 use prelude_launch::{Activity as Observed, BoundLaunch, Handoff, Launch, Session};
 use serde::{Deserialize, Serialize};
 
-use crate::{Deployment, Error, Game, Installation, Intent, Report, Result, Snapshot, files};
+use crate::external::ExternalPlay;
+use crate::{Deployment, Error, Game, Installation, Intent, LaunchProfile, PresentationIdentity, Report,
+            Result, Snapshot, files, presentation::Request};
 
 /// Observable access state for one game across all matching installations.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -23,11 +25,11 @@ pub enum Activity {
 /// Single-use permission to request dispatch. Keep the token private.
 #[derive(Serialize)]
 pub struct Reservation {
-    /// Required for [Installation::begin_dispatch] or [Installation::cancel].
+    /// Pass to the matching begin method or [Installation::cancel].
     pub token: String,
     /// Committed receipt information.
     pub report: Report,
-    /// Verified external runtime inputs, only for [Installation::prepare_activation].
+    /// Verified runtime inputs for external activation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub activation: Option<crate::Activation>,
 }
@@ -58,16 +60,16 @@ enum Source<'a> {
     Local(&'a mut Session),
 }
 
-fn selection_id(target: &prelude_launch::Target) -> Result<String> {
-    files::fingerprint(&(target.install().root(), target.prefix().map(|p| p.root())))
+fn selection_id(target: &prelude_launch::Target, tag: Option<&str>) -> Result<String> {
+    let paths = (target.install().root(), target.prefix().map(|p| p.root()));
+    match tag {
+        Some(tag) => files::fingerprint(&(paths, tag)),
+        None => files::fingerprint(&paths),
+    }
 }
 
 fn name(game: Game) -> &'static str {
-    match game {
-        Game::Wuwa => "wuwa-start.json",
-        Game::Zzz => "zzz-start.json",
-        Game::Example => "example-start.json",
-    }
+    game.spec().hold
 }
 
 fn access_state(activity: Observed) -> Activity {
@@ -122,46 +124,91 @@ impl Deployment {
 impl Installation {
     /// Commit an approved ensure and publish the start reservation under the same lock.
     pub fn prepare_start(&self, release: &str, revision: &str) -> Result<Reservation> {
-        let (_lock, mut record) = self.access(true, true)?;
+        let (_lock, mut record) = self.access(crate::access::Mode::Launch)?;
         if record.target.placement != crate::Placement::GameLocal {
             return Err(Error::Blocked);
         }
         let intent = Intent::Ensure { release: release.into() };
         let report = self.commit(&mut record, intent, revision, true, |_| true)?;
-        self.reserve(&record, report, None)
+        self.reserve(&record, report, Request::default())
     }
 
     /// Prepare a managed installation only if the release and all files are already current.
     pub fn prepare_current(&self, release: &str) -> Result<Reservation> {
-        self.current(release, None)
+        self.current(release, Request::default())
+    }
+
+    /// Reserve the current game-local deployment for a runner with explicit effective arguments.
+    /// No command is started. Recompute the presentation before [Self::begin_runner].
+    pub fn prepare_runner(
+        &self, release: &str, profile: &LaunchProfile, identity: &PresentationIdentity,
+    ) -> Result<Reservation> {
+        self.current(release, Request::runner(profile, identity))
+    }
+
+    /// Check fresh arguments, tools, presentation and deployment before a single continuation.
+    /// Save the session before continuing. Never retry a lost reply.
+    pub fn begin_runner(
+        &self, token: &str, profile: &LaunchProfile, identity: &PresentationIdentity,
+    ) -> Result<Dispatch> {
+        self.authorize(token, Request::runner(profile, identity), None)
+    }
+
+    /// Reserve only the reviewed current binding.
+    /// Only [Self::begin_external_play] can consume this token.
+    pub fn prepare_external_play(&self, review: &crate::ExternalPlayReview) -> Result<Reservation> {
+        let request = Request { play: Some(ExternalPlay::Reserve(review)), ..Request::default() };
+        self.current(&review.release, request)
+    }
+
+    /// Recheck current deployment and fresh route options before one manual Play.
+    /// Save the session and start observing before inviting the operator to press Play.
+    pub fn begin_external_play(&self, token: &str, current_options: &[String]) -> Result<Dispatch> {
+        let request = Request { play: Some(ExternalPlay::Dispatch(current_options)), ..Request::default() };
+        self.authorize(token, request, None)
     }
 
     /// Reserve an already selected managed runtime for a launcher implementing activation v1.
-    pub fn prepare_activation(&self, release: &str, profile: &crate::LaunchProfile) -> Result<Reservation> {
-        self.current(release, Some(profile))
+    pub fn prepare_activation(&self, release: &str, profile: &LaunchProfile) -> Result<Reservation> {
+        self.current(release, Request { profile: Some(profile), ..Request::default() })
     }
 
-    fn current(&self, release: &str, profile: Option<&crate::LaunchProfile>) -> Result<Reservation> {
-        let (_lock, record) = self.access(true, true)?;
+    /// Reserve a continuation for an existing runner. Only [Self::begin_bound_activation] can consume it.
+    pub fn prepare_bound_activation(
+        &self, release: &str, profile: &LaunchProfile, identity: &PresentationIdentity,
+    ) -> Result<Reservation> {
+        self.current(release, Request::external(profile, identity))
+    }
+
+    /// Reserve one specific Prelude command and its reviewed runner presentation.
+    pub fn prepare_bound_activation_launch(
+        &self, release: &str, profile: &LaunchProfile, identity: &PresentationIdentity, launch: &Launch,
+    ) -> Result<Reservation> {
+        self.current(release, Request::external(profile, identity).with_launch(launch))
+    }
+
+    fn current(&self, release: &str, request: Request<'_>) -> Result<Reservation> {
+        let (_lock, record) = self.access(crate::access::Mode::Launch)?;
         if record.current.runtime.as_ref().is_some_and(|r| !r.enabled)
-            || profile.is_some() != (record.target.placement == crate::Placement::ManagedExternal) {
+            || request.profile.is_some() != (record.target.placement == crate::Placement::ManagedExternal) {
             return Err(Error::Blocked);
         }
         if record.current.version.as_deref() != Some(release) {
             return Err(Error::Stale);
         }
         let report = Report { generation: record.current.generation, changed: Vec::new() };
-        self.reserve(&record, report, profile)
+        self.reserve(&record, report, request)
     }
 
     fn reserve(
-        &self, record: &crate::store::Record, report: Report, profile: Option<&crate::LaunchProfile>,
+        &self, record: &crate::store::Record, report: Report, request: Request<'_>,
     ) -> Result<Reservation> {
-        if record.pending.is_some() {
-            return Err(Error::RecoveryRequired);
-        }
+        record.require_settled()?;
         let opened = self.opened(record, false)?;
-        let (revision, activation) = self.authorization(record, &opened, profile)?;
+        let (revision, activation) = request.authorization(self, record, &opened)?;
+        if request.play.is_some() {
+            self.store.idle(record.target.game)?;
+        }
         let token = files::token()?;
         let hold = Hold::Prepared {
             token: token.clone(), target: self.id.clone(), revision,
@@ -172,32 +219,49 @@ impl Installation {
 
     /// Consume the reservation. A duplicate request cannot authorize another start.
     pub fn begin_dispatch(&self, token: &str) -> Result<Dispatch> {
-        self.authorize(token, None, None)
+        self.authorize(token, Request::default(), None)
     }
 
     /// Revalidate the exact activation profile and consume its single-use reservation.
-    pub fn begin_activation(&self, token: &str, profile: &crate::LaunchProfile) -> Result<Dispatch> {
-        self.authorize(token, None, Some(profile))
+    pub fn begin_activation(&self, token: &str, profile: &LaunchProfile) -> Result<Dispatch> {
+        self.authorize(token, Request { profile: Some(profile), ..Request::default() }, None)
+    }
+
+    /// Recheck the presentation and permit the calling runner to continue once. Nothing is spawned.
+    pub fn begin_bound_activation(
+        &self, token: &str, profile: &LaunchProfile, identity: &PresentationIdentity,
+    ) -> Result<Dispatch> {
+        self.authorize(token, Request::external(profile, identity), None)
+    }
+
+    /// Consume the reservation only for the same presentation and prepared command.
+    pub fn begin_bound_activation_launch(
+        &self, token: &str, profile: &LaunchProfile, identity: &PresentationIdentity, launch: Launch,
+    ) -> Result<BoundLaunch> {
+        self.authorize_launch(token, Request::external(profile, identity), launch)
     }
 
     /// Check a Prelude route against this reservation and bind one attempt. The caller starts it.
+    /// Direct Windows and UMU commands must carry the registered game's required argument tokens.
     pub fn begin_launch(&self, token: &str, launch: Launch) -> Result<BoundLaunch> {
-        let dispatch = self.authorize(token, Some(&launch), None)?;
-        Ok(launch.bind(dispatch.session))
+        self.authorize_launch(token, Request::default(), launch)
     }
 
     /// Bind an activation-aware Prelude adapter to the same checked route and profile.
     pub fn begin_activation_launch(
-        &self, token: &str, profile: &crate::LaunchProfile, launch: Launch,
+        &self, token: &str, profile: &LaunchProfile, launch: Launch,
     ) -> Result<BoundLaunch> {
-        let dispatch = self.authorize(token, Some(&launch), Some(profile))?;
-        Ok(launch.bind(dispatch.session))
+        self.authorize_launch(token, Request { profile: Some(profile), ..Request::default() }, launch)
     }
 
-    fn authorize(
-        &self, token: &str, launch: Option<&Launch>, profile: Option<&crate::LaunchProfile>,
-    ) -> Result<Dispatch> {
-        let (_lock, record) = self.access(true, true)?;
+    fn authorize_launch(&self, token: &str, request: Request<'_>, launch: Launch) -> Result<BoundLaunch> {
+        let tag = files::token()?;
+        let dispatch = self.authorize(token, request.with_launch(&launch), Some(&tag))?;
+        Ok(launch.bind_tagged(dispatch.session, tag))
+    }
+
+    fn authorize(&self, token: &str, request: Request<'_>, tag: Option<&str>) -> Result<Dispatch> {
+        let (_lock, record) = self.access(crate::access::Mode::Launch)?;
         let game = record.target.game;
         let Some(Hold::Prepared { target, token: expected, revision }) = self.store.hold(game)? else {
             return Err(Error::Stale);
@@ -205,7 +269,7 @@ impl Installation {
         if target != self.id || expected != token || record.pending.is_some() {
             return Err(Error::Stale);
         }
-        if profile.is_some() != (record.target.placement == crate::Placement::ManagedExternal) {
+        if request.profile.is_some() != (record.target.placement == crate::Placement::ManagedExternal) {
             return Err(Error::Blocked);
         }
         let active = live(game, &Snapshot::capture())?;
@@ -216,25 +280,11 @@ impl Installation {
         if record.identity != opened.identity || record.view != opened.view {
             return Err(Error::Stale);
         }
-        let selection = if let Some(launch) = launch {
-            let selected = launch.target();
-            let prefix = match &record.target.environment {
-                crate::Environment::Windows => None,
-                crate::Environment::Proton { prefix, .. } => Some(files::absolute(prefix)?),
-            };
-            if selected.install().game() != game.observer()?
-                || selected.install().root() != files::absolute(&record.target.root)?
-                || selected.prefix().map(|p| p.root()) != prefix.as_deref() {
-                return Err(Error::Stale);
-            }
-            launch.prepare().map_err(|_| Error::Setup("invalid Prelude launch route"))?;
-            Some(selection_id(selected)?)
-        } else {
-            None
-        };
-        if self.authorization(&record, &opened, profile)?.0 != revision {
+        let (current, _) = request.authorization(self, &record, &opened)?;
+        if current != revision {
             return Err(Error::Stale);
         }
+        let selection = request.launch.map(|launch| selection_id(launch.target(), tag)).transpose()?;
         let active = live(game, &Snapshot::capture())?;
         if active != Activity::Idle {
             return Err(Error::Held(active));
@@ -247,7 +297,7 @@ impl Installation {
 
     /// Invalidate a reservation that has never been consumed.
     pub fn cancel(&self, token: &str) -> Result<()> {
-        let (_lock, record) = self.access(true, true)?;
+        let (_lock, record) = self.access(crate::access::Mode::Observe)?;
         let game = record.target.game;
         match self.store.hold(game)? {
             Some(Hold::Prepared { target, token: expected, .. }) if target == self.id && token == expected => {
@@ -260,7 +310,7 @@ impl Installation {
     /// Release a specific abandoned handoff after the operator has stopped the outstanding launcher.
     /// Never call this based on a timeout or dispatcher exit alone.
     pub fn reconcile_cancelled(&self, revision: &str) -> Result<()> {
-        let (_lock, record) = self.access(true, true)?;
+        let (_lock, record) = self.access(crate::access::Mode::Observe)?;
         let game = record.target.game;
         let hold = self.store.hold(game)?.ok_or(Error::Stale)?;
         let owner = match &hold {
@@ -282,17 +332,22 @@ impl Installation {
 
     /// Follow an external dispatch or resume a lost session. Reuse this snapshot for status.
     pub fn observe_with_snapshot(&self, session: &str) -> Result<(Activity, Snapshot)> {
-        let (activity, snapshot) = self.poll(Source::External(session))?;
+        let (activity, snapshot) = self.poll(Source::External(session), Snapshot::capture)?;
         Ok((access_state(activity), snapshot))
     }
 
     /// Poll the session from [Self::begin_launch] once. Reuse the returned snapshot for status.
     pub fn observe_session(&self, session: &mut Session) -> Result<(Observed, Snapshot)> {
-        self.poll(Source::Local(session))
+        self.poll(Source::Local(session), Snapshot::capture)
     }
 
-    fn poll(&self, source: Source<'_>) -> Result<(Observed, Snapshot)> {
-        let (_lock, record) = self.access(true, true)?;
+    #[cfg(all(test, windows))]
+    pub(crate) fn observe_fixture(&self, session: &str, snapshot: Snapshot) -> Result<Activity> {
+        self.poll(Source::External(session), || snapshot).map(|(state, _)| access_state(state))
+    }
+
+    fn poll(&self, source: Source<'_>, capture: impl FnOnce() -> Snapshot) -> Result<(Observed, Snapshot)> {
+        let (_lock, record) = self.access(crate::access::Mode::Observe)?;
         let game = record.target.game;
         let Some(Hold::Sent { target, session: expected, seen, selection }) = self.store.hold(game)? else {
             return Err(Error::Stale);
@@ -306,11 +361,12 @@ impl Installation {
         }
         let observer = game.observer()?;
         if let Source::Local(client) = &source
-            && (client.game() != observer || selection.as_deref() != Some(&selection_id(client.target())?)) {
+            && (client.game() != observer
+                || selection.as_deref() != Some(&selection_id(client.target(), client.binding_tag())?)) {
             return Err(Error::Stale);
         }
         let mut handoff = Handoff::resume(seen);
-        let snapshot = Snapshot::capture();
+        let snapshot = capture();
         let activity = match source {
             Source::Local(client) => handoff.observe_session(client, &snapshot),
             Source::External(_) => handoff.observe(observer, &snapshot),

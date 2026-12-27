@@ -1,11 +1,96 @@
 # Integrate a launcher
 
-Start with the [Rust or CLI setup](../README.md). This guide uses Rust method names.
-Other languages can use the [JSON commands](PROTOCOL.md).
+Use this guide to add game-local deployment and launch tracking to a Rust
+launcher. For other languages, use Stagehand's integration interface.
+For a runtime outside the game, see [external activation](ACTIVATION.md).
+
+1. [Find the game](#select-discovery-sources) and [register the chosen installation](#register-an-installation).
+2. [Configure the profile](#configure-the-profile), [stage the release](#stage-a-release) and [review the changes](ONE-WAY-IN.md#apply-one-reviewed-change).
+3. [Check arguments](#check-game-arguments) and [reserve one start](#start-a-game).
+
+## API responsibilities
+
+| Component | Responsibility |
+| --- | --- |
+| Host | Discover and select a launcher, read its preferences, verify its identity, obtain consent, refresh its evidence and coordinate Play. |
+| Backline | Check the registered game's requirements, installed content, signed layout, recovery and exclusive launch reservation. |
+| Prelude | Describe installations and supported routes, prepare commands and observe process activity. |
+| Overtone | Establish runtime initialization and rendering in the selected client. |
+
+Use `backline_deploy::prelude` so the launch and observation types match.
+A bound command includes the route, Steam library and app ID where applicable.
+Reviewed manual Play requires the Rust API.
+
+## Select discovery sources
+
+Keep explicit roots, manual paths and generic launcher records in the host.
+Use `game.discovery_hints()` to add optional sources. A missing hint skips
+that source. The inert example accepts explicit paths without any hints.
+
+| Hint | Host action |
+| --- | --- |
+| `kuro` | On Windows, read caller-supplied Kuro records through Prelude. |
+| `hoyoplay_id` | Pass the supplied product ID to the HoYoPlay reader. |
+| `steam_folder` | Survey Steam manifests and check this fallback basename under each trusted library's `steamapps/common`. Only manifests identify routes. |
+| `matches_folder_name` | Filter immediate entries of user-selected containers before guarded lookup. |
+
+```rust
+use backline_deploy::Game;
+use std::ffi::OsStr;
+
+fn candidate_name(game: Game, name: &OsStr) -> bool {
+    game.discovery_hints().is_some_and(|hints| hints.matches_folder_name(name))
+}
+```
+
+Preserve source priority and report ambiguity. Verify every candidate's
+executables and physical directory before grouping or selecting it.
+
+## Find an existing registration
+
+For one root, use `store.lookup_guarded(game, absolute_root)`. For several candidates,
+share a discovery guard to check activity once per pass.
+
+```rust
+use backline_deploy::{Deployment, Game, Result, prelude::{Candidate, Steam}};
+
+fn survey(store: &Deployment, game: Game, steam: &Steam) -> Result<Vec<(Candidate, Vec<String>)>> {
+    let pass = store.discovery_guard(game)?;
+    let found = steam.discover_guarded(&game.description()?, |root| {
+        pass.lookup(root).map_err(std::io::Error::other)
+    });
+    for problem in found.problems() {
+        eprintln!("{}", problem.error);
+    }
+    let mut choices = Vec::new();
+    for candidate in found.games() {
+        let guard = pass.lookup(candidate.install().root())?;
+        choices.push((candidate.clone(), guard.bindings().to_vec()));
+    }
+    pass.check()?;
+    Ok(choices)
+}
+```
+
+Use `Deployment::open_user()` for guarded discovery of both games. Keep each Steam
+candidate even when several share a directory. A guard refusal never authorizes
+an unguarded retry.
+Use the same callback for `Game::locate_guarded`. The pass protects registration and excludes
+cooperating starts. The lookup guard protects the destination during each read. A missing nested
+directory has no identity. An unregistered directory has no binding IDs. Neither grants write access.
+
+Select an ID explicitly. Hold `store.target(id)?.read_guard()?` for prefix and product reads.
+Use `guard.registration()?` to revalidate the original typed target, view, physical directory and
+shared binding IDs. Compare these with the reviewed selection. Drop all guards before reserving
+or changing anything.
 
 ## Register an installation
 
-Use `Deployment::open_user()` in every application managing the same installation.
+Make Backline the [only deployment writer](COMPATIBILITY.md), including during
+startup and uninstall. Use `Deployment::open_user()` in every process.
+For a stale registration, check
+`target.supports_replacement_review()` before asking the existing binding for
+`retirement()`. A stale path alone never authorizes registration or retirement.
 Ask the player for the game root and a separate mod library. Both must exist.
 
 ```rust
@@ -34,6 +119,9 @@ Check `status.view` against the paths the Windows runtime sees.
   game, root and placement. Each prefix gets an ID, but all share one record of installed files
   (the receipt). Show all affected IDs (`plan.bindings`) before approval. Detach extra IDs with
   `unregister` before removal. Detaching leaves the files in place.
+
+Game-local installations use [Standalone](ONE-WAY-IN.md). On upgrade, check
+`status.layout` and keep the registered placement, launch route and prefix.
 
 ## Configure the profile
 
@@ -67,23 +155,89 @@ document atomically. After an interruption, read it again before asking for appr
 
 ## Stage a release
 
+For coordinated product updates use the [catalog handoff](CATALOG.md).
+Use `let source = store.source(game)` for acquisition. By default each
+operation follows the current store catalog.
+
 1. Confirm the user's choice and distribution terms. Fetch `index.toml` and its detached hex
    signature `index.toml.sig` into a trusted folder outside the game.
-2. Call `store.resolve(game, version, directory)`. A verified newer index advances the stored
+2. Call `source.resolve(version, directory)`. A verified newer index advances the stored
    sequence even if the requested release was withdrawn.
-3. Use `store.missing(game, version)` to find missing or damaged files. Obtain each artifact
+3. Use `source.missing(version)` to find missing or damaged files. Obtain each artifact
    from a trusted source under its import `name`. The compiler URL fragment identifies an archive
    member. Extract that file yourself.
-4. Call `store.stage(game, version, directory)`. Backline verifies the files and reuses intact
-   copies. [Preview and apply](../README.md#use-rust) an `Intent::Ensure` for the exact version.
+4. Call `source.stage(version, directory)`. Backline verifies the files and reuses intact
+   copies. [Preview and apply](../README.md#library) an `Intent::Ensure` for the exact version.
 
-Installation, repair and export require a current signed index. An unchanged installation can
-start offline using an expired, previously accepted index. A known withdrawal still blocks Play.
+Installation, repair, export and reviewed manual Play require a current signed index.
+For an unchanged installation, `prepare_current` permits an expired, previously
+accepted index. A known withdrawal still blocks launch.
 
 `stage_with_progress` and `apply_with_progress` report the filename, completed count and total.
 Return `false` to cancel between files. Completed imports remain available. Game-local changes
 roll back or require [recovery](PLACEMENT.md#recover-a-deployment). Callbacks run under lock.
 Queue UI updates without waiting or calling Backline again.
+
+## Bind acquisition to a reviewed catalog
+
+Read the accepted catalog even if selection fails. Preserve both outcomes. The host
+must reconcile the snapshot with every other trusted floor before continuing.
+
+```rust
+use std::path::Path;
+use backline_deploy::{AcceptedCatalog, Deployment, Error, Game, Release, Result};
+
+fn select(store: &Deployment, game: Game, version: &str,
+          input: &Path) -> Result<(Option<AcceptedCatalog>, Result<Release>)> {
+    let source = store.source(game);
+    let result = source.resolve(version, input);
+    let accepted = store.accepted_catalog()?;
+    Ok((accepted, result))
+}
+
+fn stage(store: &Deployment, game: Game, approved: &AcceptedCatalog,
+         selected: &Release, input: &Path) -> Result<()> {
+    if selected.sequence() != approved.sequence() {
+        return Err(Error::Stale);
+    }
+    let source = store.source(game).at_catalog(approved);
+    let missing = source.missing(selected.version())?;
+    if !missing.iter().all(|file| selected.artifacts().contains(file)) {
+        return Err(Error::Stale);
+    }
+    // The host supplies these exact files in a private import directory.
+    let staged = source.stage(selected.version(), input)?;
+    if &staged != selected {
+        return Err(Error::Stale);
+    }
+    Ok(())
+}
+```
+
+Record the game, layout, machine, artifact list and both catalog fields with approval.
+Verify the exact signed bytes against the updater catalog. The sequence alone cannot
+identify a conflicting copy. Refresh both stores again before authorizing deployment.
+
+## Review changes
+
+Use `install.review(intent)?` for game-local changes. Inspect the returned
+`inspection` and `plan` together. Check `plan.ready()`, the affected
+`bindings` and every step before approval. A receipt change can advance
+the generation without changing files.
+
+Ready WuWa and ZZZ plans include `plan.local` for installation, updates,
+repair and removal. This includes unchanged Ensure and supported v1 ZZZ
+receipts. Blocked plans omit it.
+
+Compare `local.before` and `local.after`. Each inventory includes the release,
+layout, file hashes by basename, borrowed names and original compiler.
+Inventories also contain unowned files. After removal, the release and layout
+are absent. The file list still includes retained support and restored originals.
+Use the reviewed steps and previous ownership to determine which files belong
+to the deployment.
+
+Call `plan.apply(&install)?` after approval. Keep the revision and binding
+for [recovery](PLACEMENT.md#recover-a-deployment).
 
 ## Check game arguments
 
@@ -97,20 +251,88 @@ Recheck whenever the selection changes. `Game::requirements()` lists the alterna
 | ZZZ | `-force-d3d12` | `-force-d3d11` |
 
 WuWa normally runs `view.starter` from `view.root`. Use the direct client only on explicit request.
-SD is built in. HD and UHD need installed content and must be current. ZZZ uses one executable.
+ZZZ uses one executable. WuWa includes SD. For HD or UHD, direct preflight
+requires the selected content folder. If both tier versions are available,
+it rejects a selected tier older than its peer. [Manual Play](#manual-play-options)
+also requires version metadata.
+
+For both games, `begin_launch` checks the actual argument tokens of a direct
+GameLocal Windows or UMU command. Raw Windows tails cannot pass this check.
+Steam and independent launchers can have hidden options and remain the host's
+responsibility.
+
+### Review routine manual Play
+
+Use `target.supports_external_play()` to offer manual Play through a launcher
+such as Kuro. Review requires a single Windows WuWa game-local binding with
+a current signed Standalone deployment. Stop on refusal. Never retry through
+generic dispatch.
+
+1. Confirm a single deployment writer and the selected binding. Verify the
+   launcher path, identity and hash, user, installation, graphics options,
+   tier, tools and pending updates. Release read guards. Call
+   `install.review_external_play(&options)?` with the complete graphics
+   and tier choices under the same [option rules](#manual-play-options).
+2. Bind the entire `ExternalPlayReview` and host evidence to fresh,
+   one-use consent. Compare its `preflight` with the reviewed route and
+   `deployment_revision` with a ready, unchanged Backline repair plan.
+   Show `ImplicitUnconfirmed` explicitly when no graphics flag was supplied.
+   No option proves the active renderer.
+3. Recheck approval and call `install.prepare_external_play(&review)?`.
+   Refresh the host evidence again while reserved. Avoid nested Backline
+   reads during the hold. Call
+   `install.begin_external_play(&hold.token, &fresh_options)?` once.
+4. Save the binding ID and `dispatch.session` privately. Start polling
+   `install.observe_with_snapshot(&dispatch.session)?` before inviting one
+   manual Play. After restart reopen the same binding and resume that session.
+   An initial empty scan or a gap after the wrapper yields `Unknown`.
+   `Running` can mean the wrapper alone. Only a client sighting followed by
+   a clean idle scan completes normal observation.
+5. Follow the [observation and recovery rules](ONE-WAY-IN.md#observation-and-failure).
+   Cancel only a known unused token. Never retry a lost dispatch reply.
+   Failed scans and timeouts leave the hold unresolved. Reconcile only the
+   exact hold after stopping delayed starts and confirming idle.
+
+Review, reservation and dispatch validate the active signed catalog, installed
+hashes, restoration backup, binding, profile, options and tier.
+A missing file or pending journal stops Play. The API performs no deployment,
+repair, launch or rollback. The caller owns consent and launcher evidence.
+
+### Manual Play options
+
+Use `install.preflight_external(&options)` for route review alone.
+Pass just the complete graphics and texture choices from the reviewed route. Omit
+unrelated launcher data such as account tokens. Keep unknown graphics or tier
+switches in the input so they fail closed. Never recover from a refusal by dropping
+a switch. If the launcher leaves graphics implicit, pass only the current tier.
+A previous run or the set of downloaded tiers cannot select it for the user.
+
+| Input | Result |
+| --- | --- |
+| One tier plus exactly one `-dx12` or `-d3d12` | `GraphicsSelection::ExplicitDx12` verifies the supplied request only |
+| One tier with no graphics option | `GraphicsSelection::ImplicitUnconfirmed` requires separate informed Play consent |
+| DX11, contradictory, repeated, unknown or missing tier options | Refuse |
+
+SD is built in. For HD or UHD this review requires the selected directory and
+`launcherDownloadConfig.json` with its three-part numeric version. A malformed
+HD or UHD entry or a selected version behind its peer blocks Play. A review
+binds the selected directory identity and exact metadata bytes. It cannot verify
+every texture file or detect a pending update outside Backline.
 
 ## Start a game
 
 Hold `install.read_guard()?` while reading game files. Call `guard.check()?` between batches.
-Stop all readers and drop the guards before writing or preparing a start. A CLI status reply
-cannot keep a lock after the process exits.
+Stop all readers and drop the guards before writing or preparing a start. A saved status snapshot
+holds no lock.
 
 For `managed_external`, follow [external activation](ACTIVATION.md#start-once).
 For `game_local`, choose **one** reservation method.
 
 | Installation | Method |
 | --- | --- |
-| Already current | `prepare_current(release)` |
+| [Manual Play](#review-routine-manual-play) | `prepare_external_play` then only `begin_external_play` |
+| Already running adapter with explicit game options | `prepare_runner` then only `begin_runner` |
+| Already current on other routes | `prepare_current(release)` |
 | Approved change still pending | `prepare_start(release, revision)` applies the approved `ensure` plan and reserves the start. Skip `apply`. |
 
 A reservation blocks competing starts and changes until cancelled or resolved.
@@ -123,7 +345,7 @@ Use `backline_deploy::prelude` so the types match. The [Play example](../example
 runs the whole sequence.
 
 1. Under a read guard, call `game.description()?.at(&root)?` and build a `Launch`.
-   Check the [route](https://github.com/tonewright/prelude/blob/e6a5991fd9001a8020ce5d765a51260fae3f132b/docs/INTEGRATIONS.md)
+   Check the [route](https://github.com/tonewright/prelude/blob/d9ef14288bafd69f657bef7840d62d3bf32d5d23/docs/INTEGRATIONS.md)
    and drop the guard before reserving.
 2. After reserving, call `install.begin_launch(&reservation.token, launch)`. Backline checks the
    title, installation, prefix and command before consuming the token.
@@ -135,22 +357,48 @@ runs the whole sequence.
 
 ### Start through another launcher
 
-Call `begin_dispatch`, save the session ID privately and start the game once.
-Poll `observe` or `observe_with_snapshot` with that ID. See [the Python example](../examples/external.py).
+For an existing runner, build a `LaunchProfile` from the effective arguments
+and tools. Bind the reviewed runner, prefix session, target and final command
+in a [presentation](ACTIVATION.md). Call `prepare_runner(release, &profile, &identity)`
+for the current game-local deployment. Recompute both inputs immediately before
+`begin_runner(&token, &profile, &identity)`. Backline checks the explicit
+graphics and texture options at both calls. Save the returned session privately
+before continuing once. Do not start a second runner or fall back on refusal.
+
+Use `begin_dispatch` only for an ordinary `prepare_current` or `prepare_start`
+reservation. Save the session ID privately and start the game once.
+Poll `observe` or `observe_with_snapshot` with that ID.
+
+On Linux a matching thread label can report `Running` and block writes. Only
+a complete client basename from the executable arguments confirms an external
+handoff. After a label alone disappears, keep observing the unresolved hold.
+Use `Snapshot::from_names` only with a complete survey of full image basenames.
+For incomplete or shortened names use `Snapshot::failed` or `Snapshot::capture`.
 
 Steam uses the recorded app ID and the player's Steam options. An existing Steam process may
 ignore new environment variables. For non-Steam Proton launches, keep the same prefix and runner
 throughout. Your launcher must map its arguments to the selected game.
 
-## Own the files yourself
+## Handle failures
 
-Skip delegation if your application only starts the game.
+Use `Error::code()` for program decisions. Display text can change.
 
-1. Before writing files, review and apply `Intent::Delegate { owner }` on one clean game-local
-   registration. Backline records the original file hashes and blocks managed changes.
-   Use a stable launcher ID. It serves only as a label.
-2. After staging, call `export` for a private copy and `manifest.json` under Backline state.
-   Your application owns activation, settings, updates, conflict handling and cleanup.
-   An export grants no redistribution rights.
-3. Restore the initial files, then review and apply `Intent::Reclaim { owner }` with the same ID.
-   Backline checks the original files even if the prefix or library is gone.
+| Code | Next step |
+| --- | --- |
+| `busy`, `active`, `activity_unknown` | Wait. Keep files unchanged. |
+| `stale_plan`, `conflict` | Inspect again and request fresh approval. A consumed token is also stale. |
+| `setup_required`, `layout_unverified`, `unsafe_path` | Correct the selection or report an unsupported layout. |
+| `release_rejected` | Check signature, expiry, version, compatibility and staged files. |
+| `cancelled` | Inspect the committed state. |
+| `missing_original` | Keep the receipt and recover the original from a trusted backup. |
+| `shared_store_required` | Resolve the shared per-user store before retrying. |
+| `replacement_review_required` | Review the obsolete registration and its replacement separately. |
+| `quarantined` | Inspect retirement. Reactivation needs the original directory. |
+| `registration_uncertain` | Check disk state and look up the registration under a guard before retrying. |
+| `permission_refused`, `io` | Check access and disk state. Never elevate the launcher. |
+| `record_invalid`, `recovery_required` | Preserve state and follow [deployment recovery](PLACEMENT.md#recover-a-deployment). |
+
+**Lost reply or timeout?** Check `status.generation` and `last_revision`. A matching revision
+confirms the last state-changing plan. No-ops leave it unchanged. Later changes can obscure
+earlier results. Installation may have succeeded even if reservation failed.
+Never repeat dispatch. Follow [launch recovery](PLACEMENT.md#recover-a-launch).

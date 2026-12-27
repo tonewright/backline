@@ -1,48 +1,118 @@
 # Test results and benchmarks
 
-Tests ran on Windows x64 and Ubuntu x64 under WSL on 2026-12-25. They used no live game or runtime DLL.
+## Verify Standalone deployment
 
-## What we tested
+Backline passed 104 tests on Windows and 109 on Linux under WSL, including
+eight doctests per platform. Both runs passed Clippy, rustdoc, both Rust
+examples and nine catalog checks. The tests use temporary
+directories, a test signer and inert files. Live games and production
+release files require separate verification.
 
-| Test | Coverage |
+Run the full suite with `cargo test --locked` or the 40 signed fixture
+tests with `cargo test --locked --lib one_way`. Add `--offline` when
+dependencies are cached. See [contributing](../CONTRIBUTING.md) for
+the remaining checks.
+
+| Coverage | Fixtures |
 | --- | --- |
-| [Deployment](../tests/lifecycle.rs) | Install, update, repair, remove, export, stale approvals, changed files, aliases and hard links |
-| [Managed runtimes](../tests/lifecycle/managed.rs) | Shared copies, rollback, disable, interrupted copies, cleanup, profile changes and tool conflicts |
-| [Launch tracking](../tests/handoff.rs) | Wrong target or session, unavailable routes, restart and clients exiting between polls |
-| [Rust launcher](../examples/play.rs) | Native test client on both hosts. Linux uses real drive links and a simulated UMU runner. |
-| [Game-local](../examples/external.py) and [external](../examples/managed.py) Python launchers | One CLI call per step. Windows runs loopback ping. Linux runs sleep. |
+| Both games, Install and Ensure, updates, tools and stale approvals | [Standalone](../tests/fixtures/one_way.rs) |
+| Joint review, parked tools, borrowed dependencies, original restoration and last removal | [Previews](../tests/fixtures/standalone_preview.rs) |
+| Durable journal boundaries, invalid records, unsupported transfers and plain receipts | [Interruption](../tests/fixtures/interruption.rs) |
+| Quarantine, replacement and reactivation | [Replacement](../tests/fixtures/replacement.rs) |
+| Registry exclusion across processes, aliases and shared store enforcement | [Registration](../tests/fixtures/registration.rs) |
+| Guarded discovery, managed activation, cancellation and recovery | [Lifecycle](../tests/lifecycle.rs) |
+| One-shot dispatch and client observation | [Launch sessions](../tests/handoff.rs) |
 
-The Windows handoff test waits for the child to exit and disappear from the process list
-before the first session poll. An unknown snapshot or a timeout fails the test.
+## Verify routine manual Play
 
-Unit tests cover signature rejection, incompatible releases, restoration order, lock contention
-and journal recovery. See [the migration checklist](COMPATIBILITY.md) for live tests still needed.
+Run `cargo test --locked --offline --lib one_way::external`. The
+[route checks](../tests/fixtures/external.rs) cover platform, graphics and
+tier restrictions. The Windows [manual Play tests](../tests/fixtures/current_play.rs)
+exercise options, single-use consent binding, signed evidence, file drift,
+missing backups, delayed client evidence and lost replies. The snapshots are
+simulated. No renderer or gameplay result is inferred.
+
+## Reconcile a catalog with Stagehand
+
+Run `cargo test --locked --offline --lib accepted_catalog` in Backline for the
+[store tests](../tests/fixtures/accepted_catalog.rs). Run
+`python tools/check_catalog.py ../stagehand` for the same tests and an
+[exchange with Stagehand](../tests/fixtures/catalog_exchange.rs). Use `python3`
+on Linux. The script reads two files from the local Stagehand commit
+`26a6eece32bb6e26faee344fe3fc90d8854b786b` and builds a disposable Backline
+test copy offline. The same index crate is in Stagehand `60ab264`,
+which integrates Backline `28035ef`. This check builds the index reader only.
+The check needs cached dependencies. No helper, downloads, game
+files, external signing keys or Stagehand worktree changes are needed.
+
+The nine tests cover absent and malformed state, contention, signed byte and
+signature changes, wrong sequence and digest, missing objects, expiry, refusal,
+withdrawal, equal-sequence conflict, stale staging and verification of the same
+artifacts by both readers. The consumer verifier uses its fixture entry point.
+The product updater, platform trust and live installation remain untested here.
 
 ## Check a signed release
 
-Use an authorized local copy of the signed index, detached signature and all required artifacts.
-The [script](../tools/check_release.py) creates disposable installations.
-
-```sh
-cargo build --release --locked
-python3 tools/check_release.py target/release/backline /path/to/import VERSION
-```
-
-On Windows use `python` and append `.exe` to the executable.
-
-Both hosts passed with index sequence 68 and version `26.1224.0` for WuWa and ZZZ.
-The test covered staging, profile setup, forced interruption, repeated recovery, repair,
-compiler replacement, cancelled starts, migration and removal. WuWa also covered tagged
-settings and active or parked add-ons.
-
-For external placement, the test checked each artifact, the manifest and applicable prefix
-mapping. After disabling, removing and collecting the runtime, game files matched byte for byte.
+Use Stagehand’s signed integration fixture with an authorized detached import.
+Keep production material out of this checkout. Backline’s standard suite uses
+a test signer and never loads runtime binaries.
 
 ## Measure local costs
 
+Use `cargo bench --locked --offline --bench plan`. In the same optimized
+build, each path reviewed a changed 64 MiB file in a temporary game-local
+example. Each ran once to warm up, then 30 times. Both paths reported drift
+and a blocked repair. Joint review shares a file scan between inspection
+and planning. Apply still revalidates the approved revision independently.
+
+| Host | `plan` then `inspect` p50 / p95 | `review` p50 / p95 |
+| --- | ---: | ---: |
+| Windows x64 | 102.1 / 109.4 ms | 52.0 / 65.6 ms |
+| Ubuntu x64 under WSL | 67.1 / 92.8 ms | 33.6 / 35.1 ms |
+
+These timings include filesystem reads and process surveys. They exclude
+downloading, signed catalog parsing, game startup and rendering.
+
+### Historical measurements
+
+<details>
+<summary>Earlier builds, discovery filters and process scans</summary>
+
+The following measurements predate the Standalone-only change.
+
+The [plan benchmark](../benches/plan.rs) compares Stagehand's original
+lowercase substring search with `DiscoveryHints::matches_folder_name`.
+Each sample filters the same 1,000 in-memory names with 50 matches.
+The optimized runs below took 1,000 samples per method. The new matcher
+reads ASCII bytes directly and allocates no temporary strings.
+
+| Host | Lowercase search p50 / p95 | Discovery hint p50 / p95 |
+| --- | ---: | ---: |
+| Windows x64 | 92.2 / 123.5 µs | 21.9 / 31.6 µs |
+| Ubuntu x64 under WSL | 54.2 / 102.5 µs | 16.8 / 26.0 µs |
+
+The comparison excludes directory enumeration, file verification and process
+observation. It measures only the name filter.
+
+The catalog comparison used separate optimized Windows builds of
+`27291a6` and `da57d89`. The table shows the median of five run
+medians per build for the disposable example, with 30 samples per run.
+
+| Operation | Prior | Updated |
+| --- | ---: | ---: |
+| Current preview | 1.26 ms | 1.28 ms |
+| Managed preview | 1.43 ms | 1.47 ms |
+| Reserve current and cancel | 13.37 ms | 16.05 ms |
+
+The reservation result was slower in this sample. Its run medians ranged
+from 12.81 to 15.38 ms before and 13.21 to 18.97 ms after. The updated
+current preview ranged from 1.13 to 9.87 ms. These timings include local
+filesystem operations and process surveys. The comparison does not isolate
+the cause of that variability or establish a game performance budget.
+
 Run `cargo bench --locked --bench plan`. The [benchmark](../benches/plan.rs) warms each operation
 once and uses temporary files on NTFS or WSL's ext4. The table shows median and 95th percentile.
-It excludes CLI startup, real release parsing and actual DLLs. The 64 MiB file test measures
+It excludes real release parsing and actual DLLs. The 64 MiB file test measures
 rejection of a changed file.
 
 | Operation | Windows p50 / p95 | WSL p50 / p95 |
@@ -57,7 +127,7 @@ rejection of a changed file.
 | SHA-256 of 64 MiB in memory, 30 trials | 25.92 / 26.45 ms | 27.84 / 28.93 ms |
 | Detect a 64 MiB changed occupant, 30 trials | 53.70 / 63.34 ms | 32.90 / 35.90 ms |
 
-Before the [Prelude collector update](https://github.com/tonewright/prelude/blob/e6a5991fd9001a8020ce5d765a51260fae3f132b/docs/COST.md),
+Before the [Prelude collector update](https://github.com/tonewright/prelude/blob/d9ef14288bafd69f657bef7840d62d3bf32d5d23/docs/COST.md),
 Windows medians were 25.92 ms for a snapshot, 27.41 ms for preview and 42.48 ms for reservation
 and cancellation.
 Locks and receipts also changed. Use Prelude's paired test to isolate the collector.
@@ -65,7 +135,12 @@ Locks and receipts also changed. Use Prelude's paired test to isolate the collec
 Reuse the snapshot from `observe_session` or `observe_with_snapshot` for status displays.
 Keep file inspection off the UI thread. Always take a fresh observation before writing.
 
+</details>
+
 ## Managed placement comparison
+
+<details>
+<summary>Historical comparison with the first managed implementation</summary>
 
 We alternated builds of `7eb3f5e` and the managed implementation on each host. Each figure is
 the median of three run medians. Compare columns within this table. Other builds were active.
@@ -85,3 +160,5 @@ ranged from 17.97 to 38.98 ms. These samples cannot establish a speedup or predi
 Managed launches verify the inventory, manifest and files at reservation and again at dispatch.
 A known graphics conflict stops the launch before hashing the runtime. These timings use a
 six-byte artifact. Real costs depend on file sizes, storage and process count.
+
+</details>

@@ -14,43 +14,77 @@ struct Readme;
 #[doc = include_str!("../docs/INTEGRATION.md")]
 struct Integration;
 
+#[cfg(doctest)]
+#[doc = include_str!("../docs/ONE-WAY-IN.md")]
+struct Standalone;
+
+#[cfg(doctest)]
+#[doc = include_str!("../docs/ACTIVATION.md")]
+struct ExternalActivation;
+
 mod access;
+mod acquisition;
 mod activation;
-mod addons;
 mod bundle;
 mod cache;
 mod catalog;
+mod chain;
+mod discovery;
 mod files;
 mod graphics;
 mod handoff;
+mod layout;
 mod plan;
+mod presentation;
 mod profile;
+mod registration;
 mod release;
+mod retirement;
 mod route;
 mod store;
 mod transaction;
+mod external;
 
+pub use acquisition::{AcceptedCatalog, Source};
+pub use layout::{DeploymentPreview, FileInventory};
 pub use activation::Activation;
 pub use bundle::{Collection, Runtime};
 pub use graphics::{Conflict, GraphicsApi, GraphicsTool, LaunchProfile, Resource};
-pub use addons::{Addon, Proxy, Relocation, Tool};
-pub use access::ReadGuard;
+pub use access::{ReadGuard, Registration};
+pub use discovery::{DiscoveryGuard, LookupGuard};
 pub use cache::Eviction;
-pub use catalog::{Environment, Game, Placement, Requirements, Target, View};
+pub use catalog::{DiscoveryHints, Environment, Game, Placement, Requirements, RuntimeLayout, Target, View};
 pub use handoff::{Activity, Dispatch, Reservation};
 pub use plan::{Action, Intent, Plan, Step};
+pub use presentation::PresentationIdentity;
 /// The same Prelude types used by the catalog and observation APIs.
 pub use prelude_launch as prelude;
 pub use prelude_launch::Snapshot;
 pub use profile::{Edit, SettingsPlan};
+pub use registration::RegistrationPlan;
+pub use retirement::{DirectoryState, Retirement};
 pub use release::{Artifact, Release};
 pub use store::{Deployment, Installation, Status};
-pub use transaction::{Inspection, Occupant, Report};
+pub use transaction::{DeploymentReview, Inspection, Occupant, PendingDeployment, Report};
+pub use route::GraphicsSelection;
+pub use external::{ExternalPlayReview, ExternalPreflight};
 
 /// A failed check prevents authorization. Inspect state after interrupted writes.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
+    /// Storage failed during registration. Inspect the physical key before retrying.
+    #[error("registration could not be confirmed, check the physical binding")]
+    RegistrationUncertain,
+    /// The physical folder was replaced. Review the obsolete registration separately.
+    #[error("review retirement of the previous registration before registering this replacement")]
+    Replacement,
+    /// An obsolete registration still protects this identity and its backups.
+    #[error("this directory identity is quarantined")]
+    Quarantined,
+    /// This game requires one shared Backline store across product processes.
+    #[error("use Deployment::open_user() for this installation")]
+    SharedStoreRequired,
     /// The caller stopped at a verified file boundary.
     #[error("operation cancelled")]
     Cancelled,
@@ -96,6 +130,10 @@ impl Error {
     /// Stable machine-readable category. Human text can change.
     pub fn code(&self) -> &'static str {
         match self {
+            Self::RegistrationUncertain => "registration_uncertain",
+            Self::Replacement => "replacement_review_required",
+            Self::Quarantined => "quarantined",
+            Self::SharedStoreRequired => "shared_store_required",
             Self::Cancelled => "cancelled",
             Self::Busy => "busy",
             Self::Held(Activity::Unknown) => "activity_unknown",
@@ -128,3 +166,21 @@ pub struct Progress<'a> {
 
 /// Outcomes of Backline operations.
 pub type Result<T> = std::result::Result<T, Error>;
+
+// Serde otherwise skips extra fields on internally tagged unit variants,
+// even with deny_unknown_fields on the enum.
+fn no_fields<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Result<(), D::Error> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Empty {}
+
+    <Empty as serde::Deserialize>::deserialize(input).map(|_| ())
+}
+
+// A Linux test child can briefly retain another thread's file locks between fork and exec.
+#[cfg(all(test, target_os = "linux"))]
+static FIXTURE_FORK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+#[cfg(test)]
+#[path = "../tests/fixtures/one_way.rs"]
+mod one_way;

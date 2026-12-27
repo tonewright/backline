@@ -5,47 +5,31 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::release::Slot;
+use crate::catalog::Slot;
 use crate::{Game, Release, Result, files};
 
 /// Desired state. Repair never adopts or replaces a different occupant.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Intent {
-    /// Install or reconcile one exact staged version.
+    /// Install a complete game-local layout on a clean registration.
+    Install {
+        /// Runtime version in the accepted index.
+        release: String,
+    },
+    /// Install or reconcile the runtime at one exact staged version.
     Ensure {
         /// Runtime version in the accepted index.
         release: String,
     },
-    /// Take ownership of exact signed modules and explicitly selected add-ons.
-    Migrate {
-        /// Exact signed release matching the existing modules.
-        release: String,
-        /// Previously inspected proxies approved for relocation.
-        addons: Vec<crate::Addon>,
-    },
-    /// Enable or park a previously migrated tool.
-    SetAddon {
-        /// Original proxy slot.
-        proxy: crate::Proxy,
-        /// Desired activation.
-        enabled: bool,
-    },
-    /// Hand a clean registration to an independent provider. No file writes.
-    Delegate {
-        /// Stable launcher identifier, never a command or path.
-        owner: String,
-    },
-    /// Return a registration after the external provider has restored its initial files.
-    Reclaim {
-        /// Same identifier used during delegation.
-        owner: String,
-    },
     /// Suspend a managed external runtime without releasing its files. Ensure enables it again.
+    #[serde(deserialize_with = "crate::no_fields")]
     Disable,
     /// Reconcile the current managed version.
+    #[serde(deserialize_with = "crate::no_fields")]
     Repair,
     /// Restore originals and remove unchanged owned files.
+    #[serde(deserialize_with = "crate::no_fields")]
     Remove,
 }
 
@@ -55,16 +39,10 @@ pub enum Intent {
 pub enum Action {
     /// Change the selected runtime or its enabled state.
     Select,
-    /// Change which application owns deployment.
-    Transfer,
     /// No file mutation.
     Keep,
     /// A matching file already existed. Never delete it.
     Borrow,
-    /// Take responsibility for removing an exact signed module.
-    Adopt,
-    /// Move an approved tool to or from a fixed supported name.
-    Relocate,
     /// A new managed file.
     Create,
     /// Save a game compiler before deployment.
@@ -93,6 +71,11 @@ pub struct Step {
 /// Read-only description of desired state. The executor always recomputes it.
 #[derive(Clone, Debug, Serialize)]
 pub struct Plan {
+    /// Game-local runtime after a successful commit, if any.
+    pub layout: Option<crate::RuntimeLayout>,
+    /// Fixed-slot inventories for ready game-local plans with a current or next runtime.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local: Option<crate::DeploymentPreview>,
     /// Every local binding affected by this plan, included in the approval.
     pub bindings: Vec<String>,
     /// SHA-256 of the compiler this deployment would restore on removal, when applicable.
@@ -138,19 +121,29 @@ pub(crate) struct Ownership {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Receipt {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<crate::RuntimeLayout>,
     pub generation: u64,
-    #[serde(default)]
-    pub external: Option<External>,
+    // Old standalone receipts serialized an empty owner and relocation map.
+    #[serde(default, rename = "external", skip_serializing)]
+    pub _legacy: (),
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime: Option<crate::Runtime>,
     pub version: Option<String>,
     pub slots: BTreeMap<Slot, Ownership>,
-    #[serde(default)]
-    pub addons: BTreeMap<Slot, crate::addons::Relocation>,
+    #[serde(default, rename = "addons", skip_serializing)]
+    pub _addons: EmptyAddons,
 }
 
+// Only an empty relocation inventory is compatible with Standalone.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EmptyAddons {}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Change {
     pub slot: Slot,
     pub before: Option<String>,
@@ -162,28 +155,30 @@ pub(crate) struct Observation {
     pub files: BTreeMap<Slot, String>,
     pub sizes: BTreeMap<Slot, u64>,
     pub conflicts: Vec<&'static str>,
-    pub compiler_backup: Option<String>,
+}
+
+impl Observation {
+    pub(crate) fn inventory(&self) -> BTreeMap<&'static str, String> {
+        self.files.iter().map(|(slot, hash)| (slot.name(), hash.clone())).collect()
+    }
 }
 
 pub(crate) fn build(
     game: Game, id: &str, intent: Intent, old: &Receipt, release: Option<&Release>, seen: Observation,
 ) -> Result<Plan> {
-    if matches!(intent, Intent::Delegate { .. } | Intent::Reclaim { .. }) {
-        return transfer(id, intent, old, &seen);
-    }
-    if old.external.is_some() {
-        return Err(crate::Error::Blocked);
-    }
     let desired = |slot| release?.artifact(slot).map(|a| &a.sha256);
     let mut next = Receipt {
+        // Preserve the receipt format of an existing v1 Standalone installation.
+        layout: if old.version.is_some() && old.layout.is_none() { None } else { release.and_then(Release::layout) },
         version: release.map(|r| r.version.clone()),
         generation: old.generation,
         ..Receipt::default()
     };
+    let local_runtime = old.selected(game).is_some() || next.selected(game).is_some();
     let mut changes = Vec::new();
     let mut steps = Vec::new();
     // Retire old activation in reverse dependency order before installing replacements.
-    let slots = Slot::all(game);
+    let slots = game.slots();
     let retiring = slots.iter().rev().filter(|&&slot| desired(slot).is_none());
     let installing = slots.iter().filter(|&&slot| desired(slot).is_some());
     for &slot in retiring.chain(installing) {
@@ -195,25 +190,20 @@ pub(crate) fn build(
             && wanted == before {
             artifact.check_size(*size)?;
         }
-        let Some((mut action, mut reason)) = decide(game, slot, &intent, before, ours, wanted) else {
+        if local_runtime && game.spec().extended_graphics && !game.runtime_slot(slot) && before.is_some() {
+            steps.push(Step { name: slot.name().into(), action: Action::Block, reason: Some("layout_conflict") });
+            continue;
+        }
+        let Some((action, reason)) = decide(slot, &intent, before, ours, wanted) else {
             continue;
         };
-        if action == Action::Adopt && slot == Slot::Compiler {
-            if seen.compiler_backup.is_none() {
-                action = Action::Borrow;
-                reason = Some("no_displaced_original");
-            } else {
-                reason = Some("restore_legacy_compiler");
-            }
-        }
         steps.push(Step { name: slot.name().into(), action, reason });
-        if action == Action::Block || (action == Action::Keep && ours.is_none()) {
+        if action == Action::Block {
             continue;
         }
         if let Some(digest) = wanted {
             let original = match action {
                 Action::Preserve => before.cloned(),
-                Action::Adopt if slot == Slot::Compiler => seen.compiler_backup.clone(),
                 _ => ours.and_then(|o| o.original.clone()),
             };
             let borrowed = action == Action::Borrow || (action == Action::Keep && ours.is_some_and(|o| o.borrowed));
@@ -223,56 +213,33 @@ pub(crate) fn build(
             Action::Create | Action::Preserve | Action::Update => wanted.cloned(),
             Action::Remove => None,
             Action::Restore => ours.and_then(|o| o.original.clone()),
-            Action::Select | Action::Keep | Action::Borrow | Action::Block | Action::Adopt | Action::Relocate | Action::Transfer => continue,
+            Action::Select | Action::Keep | Action::Borrow | Action::Block => continue,
         };
         changes.push(Change { slot, before: before.cloned(), after });
     }
-    if matches!(intent, Intent::SetAddon { .. }) && !changes.is_empty() {
-        return Err(crate::Error::Setup("repair the runtime first"));
-    }
-    next.addons = crate::addons::reconcile(game, &intent, old, &seen, &mut steps, &mut changes)?;
-    for (&source, item) in &next.addons {
-        let proxy = next.slots.get_mut(&source);
-        if let Some(proxy) = proxy {
-            proxy.original = Some(item.addon.sha256.clone());
-        } else if !steps.iter().any(|s| s.action == Action::Block) {
-            return Err(crate::Error::Blocked);
-        }
-    }
     for &name in &seen.conflicts {
-        if crate::addons::managed(old, name) || crate::addons::managed(&next, name) {
-            continue;
-        }
         steps.push(Step { name: name.into(), action: Action::Block, reason: Some("existing_addon") });
     }
     if next != *old || !changes.is_empty() {
         next.generation = old.generation.checked_add(1).ok_or(crate::Error::Record)?;
     }
-    let revision = files::fingerprint(&(1, id, &intent, old, release, &seen, &steps))?;
+    let ready = !steps.iter().any(|s| s.action == Action::Block);
+    let local = (ready && local_runtime).then(|| crate::DeploymentPreview::new(game, old, &next, &seen, &changes));
+    let revision = files::fingerprint(&(2, id, &intent, old, &next, release, &seen, &steps))?;
     let original_compiler = next.slots.get(&Slot::Compiler).and_then(|item| item.original.clone());
     Ok(Plan {
-        bundle: None,
+        bundle: None, layout: next.selected(game), local,
         bindings: vec![id.into()], original_compiler, steps, revision, intent,
         generation: old.generation, changes, next,
     })
 }
 
 fn decide(
-    game: Game, slot: Slot, intent: &Intent, before: Option<&String>, ours: Option<&Ownership>,
+    slot: Slot, intent: &Intent, before: Option<&String>, ours: Option<&Ownership>,
     wanted: Option<&String>,
 ) -> Option<(Action, Option<&'static str>)> {
     use Action::*;
-    let module = matches!(slot, Slot::Dxgi | Slot::D3d12 | Slot::Startup);
-    if matches!(intent, Intent::Migrate { .. }) && before.is_some() && wanted.is_some() {
-        if before == wanted && ours.is_none_or(|o| o.borrowed) && (module || slot == Slot::Compiler) {
-            return Some((Adopt, Some("verified_release")));
-        }
-        if before != wanted && ours.is_none_or(|o| Some(&o.digest) != before)
-            && (slot == Slot::Compiler || crate::addons::selected(intent, slot)) {
-            let reason = if ours.is_some() { "replace_restoration_baseline" } else { "approved_original" };
-            return Some((Preserve, Some(reason)));
-        }
-    }
+    let module = slot.is_module();
     if module && before.is_some() && (ours.is_some_and(|o| o.borrowed) || (wanted == before && ours.is_none())) {
         // An unowned active module could outlive our compiler or another dependency on removal.
         return Some((Block, Some("external_activation")));
@@ -285,12 +252,13 @@ fn decide(
     }
     if wanted.is_some() {
         return Some(match (before, ours) {
+            // Recreating a borrowed file would make a later removal delete it.
+            (None, Some(entry)) if entry.borrowed => (Block, Some("missing_borrowed")),
             (None, _) => (Create, None),
             (_, None) if before == wanted => (Borrow, None),
             (_, Some(_)) if before == wanted => (Keep, None),
             (_, Some(entry)) if !entry.borrowed => (Update, None),
-            (_, None) if slot == Slot::Compiler && matches!(intent, Intent::Ensure { .. }) => (Preserve, None),
-            (_, None) if slot == Slot::Startup => (Keep, Some("optional_slot_occupied")),
+            (_, None) if slot == Slot::Compiler && matches!(intent, Intent::Ensure { .. } | Intent::Install { .. }) => (Preserve, None),
             _ => (Block, Some("foreign_occupant")),
         });
     }
@@ -302,48 +270,10 @@ fn decide(
             _ => (Keep, None),
         });
     }
-    if slot == Slot::Dxgi && game == Game::Zzz && before.is_some() && intent != &Intent::Remove {
+    if slot == Slot::Dxgi && before.is_some() && intent != &Intent::Remove {
         return Some((Block, Some("incompatible_dxgi")));
     }
     None
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub(crate) struct External {
-    pub owner: String,
-    baseline: String,
-}
-
-pub(crate) fn valid_owner(owner: &str) -> bool {
-    !owner.is_empty() && owner.len() <= 128
-        && owner.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-}
-
-fn transfer(id: &str, intent: Intent, old: &Receipt, seen: &Observation) -> Result<Plan> {
-    if !seen.conflicts.is_empty() {
-        return Err(crate::Error::Blocked);
-    }
-    let baseline = files::fingerprint(seen)?;
-    let external = match &intent {
-        Intent::Delegate { owner } if old.external.is_none() && old.version.is_none()
-            && old.slots.is_empty() && old.addons.is_empty()
-            && valid_owner(owner) => {
-                Some(External { owner: owner.clone(), baseline })
-            }
-        Intent::Reclaim { owner } if old.external.as_ref().is_some_and(|x| {
-            &x.owner == owner && x.baseline == baseline
-        }) => None,
-        _ => return Err(crate::Error::Blocked),
-    };
-    let revision = files::fingerprint(&(1, id, &intent, old, seen))?;
-    let generation = old.generation.checked_add(1).ok_or(crate::Error::Record)?;
-    let next = Receipt { generation, external, ..Receipt::default() };
-    let steps = vec![Step { name: "ownership".into(), action: Action::Transfer, reason: None }];
-    Ok(Plan {
-        bundle: None,
-        bindings: vec![id.to_owned()], original_compiler: None, steps, revision, intent, generation: old.generation,
-        changes: Vec::new(), next,
-    })
 }
 
 #[cfg(test)]

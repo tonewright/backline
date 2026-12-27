@@ -7,14 +7,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::catalog::Opened;
 use crate::plan::Receipt;
-use crate::release::Accepted;
 use crate::transaction::Journal;
-use crate::{Activity, Error, Game, Release, Result, Snapshot, Target, View, files, release};
+use crate::{Activity, Error, Game, Result, Snapshot, Target, View, files};
 
 /// A private per-user store. All cooperating clients must share this directory.
 #[derive(Clone, Debug)]
 pub struct Deployment {
     pub(crate) base: PathBuf,
+    user_store: Option<PathBuf>,
 }
 
 /// A registration handle. Reopened and checked before every operation.
@@ -22,6 +22,7 @@ pub struct Deployment {
 pub struct Installation {
     pub(crate) store: Deployment,
     pub(crate) id: String,
+    pub(crate) game: Game,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -38,6 +39,8 @@ pub(crate) struct Record {
     #[serde(default)]
     pub last_revision: Option<String>,
     pub pending: Option<Journal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarantine: Option<crate::retirement::Quarantine>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -49,7 +52,32 @@ pub(crate) struct Binding {
 }
 
 impl Record {
-    fn select(&mut self, epoch: &str) -> Result<()> {
+    pub(crate) fn require_settled(&self) -> Result<()> {
+        if self.pending.is_some() {
+            return Err(Error::RecoveryRequired);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn load(store: &Deployment, key: &str) -> Result<Option<Self>> {
+        let record: Option<Self> = files::record(&store.base, &format!("{key}.json"))?;
+        if let Some(record) = &record {
+            if files::fingerprint(&record.identity)? != key
+                || !files::valid(&record.epoch, 48)
+                || record.quarantine.as_ref().is_some_and(|q| !files::valid(&q.revision, 64)
+                    || q.replacement == record.identity || !record.target.supports_replacement_review()
+                    || record.pending.is_some())
+                || record.others.iter().any(|b| !files::valid(&b.epoch, 48)
+                    || b.target.game != record.target.game || b.target.root != record.target.root) {
+                return Err(Error::Record);
+            }
+            record.validate_placement()?;
+            record.validate_layout()?;
+        }
+        Ok(record)
+    }
+
+    pub(crate) fn select(&mut self, epoch: &str) -> Result<()> {
         if self.epoch == epoch {
             return Ok(());
         }
@@ -76,20 +104,21 @@ pub struct Status {
     pub id: String,
     /// Registered profiles sharing this physical installation.
     pub bindings: Vec<String>,
-    /// Last committed active and parked tools. Use inspection to verify them.
-    pub addons: Vec<crate::Relocation>,
-    /// An independent provider controls placement until explicit reclamation.
-    pub external_owner: Option<String>,
     /// Approval of the most recent state-changing deployment, for lost response reconciliation.
     pub last_revision: Option<String>,
     /// Registered deployment strategy.
     pub placement: crate::Placement,
     /// Managed bundle reference, including disabled selections.
     pub runtime: Option<crate::Runtime>,
+    /// Selected game-local layout, including the default for legacy receipts.
+    pub layout: Option<crate::RuntimeLayout>,
     /// Last committed version.
     pub release: Option<String>,
     /// Last committed generation.
     pub generation: u64,
+    /// A quarantined receipt protects the old identity and cannot deploy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retired_revision: Option<String>,
     /// A transaction needs explicit reconciliation.
     pub recovery_required: bool,
     /// Activity from the supplied snapshot and durable reservations.
@@ -105,59 +134,66 @@ pub struct Status {
 impl Deployment {
     /// Use the platform's per-user Backline state directory.
     pub fn open_user() -> Result<Self> {
+        Self::open(Self::user_path()?)
+    }
+
+    pub(crate) fn user_path() -> Result<PathBuf> {
         #[cfg(windows)]
         let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
         #[cfg(not(windows))]
         let base = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state")));
-        Self::open(base.ok_or(Error::Setup("cannot locate user state"))?.join("backline"))
+        Ok(base.ok_or(Error::Setup("cannot locate user state"))?.join("backline"))
     }
 
     /// Open a trusted private state directory outside every game and prefix.
+    /// Use [Self::open_user] for guarded discovery and deployment of supported games.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let base = files::state(path.as_ref())?;
         let cache = files::state(&base.join("objects"))?;
         if cache != base.join("objects") {
             return Err(Error::Record);
         }
-        Ok(Self { base })
+        Ok(Self { base, user_store: Self::user_path().ok() })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn isolated(home: &Path) -> Result<Self> {
+        let mut store = Self::open(home.join("backline"))?;
+        store.user_store = Some(store.base.clone());
+        Ok(store)
+    }
+
+    pub(crate) fn check_store(&self, game: Game) -> Result<()> {
+        if !game.is_example() && !self.user_store.as_ref().is_some_and(|path| {
+            path.is_absolute() && path.canonicalize().as_ref().ok() == Some(&self.base)
+        }) {
+            return Err(Error::SharedStoreRequired);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn receipts(&self, mut visit: impl FnMut(Receipt)) -> Result<()> {
+        self.records(|_, record| {
+            record.require_settled()?;
+            visit(record.current);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn records(&self, mut visit: impl FnMut(&str, Record) -> Result<()>) -> Result<()> {
+        for entry in std::fs::read_dir(&self.base)? {
+            let name = entry?.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let Some(key) = name.strip_suffix(".json").filter(|s| files::valid(s, 64)) else { continue };
+            let record = Record::load(self, key)?.ok_or(Error::Record)?;
+            visit(key, record)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn objects(&self) -> PathBuf {
         self.base.join("objects")
-    }
-
-    /// Bind one physical destination. Re-registering an identical selection is idempotent.
-    pub fn register(&self, target: Target) -> Result<Installation> {
-        let _lock = self.lock()?;
-        self.idle(target.game)?;
-        let opened = target.open(&self.base)?;
-        let id = files::fingerprint(&opened.identity)?;
-        let prior: Option<Record> = files::record(&self.base, &format!("{id}.json"))?;
-        let epoch = match &prior {
-            Some(r) if files::valid(&r.epoch, 48) => {
-                let epoch = r.others.iter().find(|b| b.target == target).map_or(&r.epoch, |b| &b.epoch);
-                if !files::valid(epoch, 48) {
-                    return Err(Error::Record);
-                }
-                epoch.clone()
-            }
-            Some(_) => return Err(Error::Record),
-            None => files::token()?,
-        };
-        let binding = Installation { store: self.clone(), id: format!("{id}{epoch}") };
-        if prior.is_some() {
-            let record = binding.record()?;
-            if record.target != target || record.view != opened.view {
-                return Err(Error::Setup("destination is already bound to another selection"));
-            }
-        } else {
-            binding.save(&Record {
-                format: 1, epoch, others: Vec::new(), target, identity: opened.identity, view: opened.view,
-                current: Receipt::default(), last_revision: None, pending: None,
-            })?;
-        }
-        Ok(binding)
     }
 
     /// Look up a registered target without inspecting its installation.
@@ -165,92 +201,16 @@ impl Deployment {
         if !files::valid(id, 112) {
             return Err(Error::Setup("invalid target ID"));
         }
-        let binding = Installation { store: self.clone(), id: id.into() };
-        binding.record()?;
-        Ok(binding)
-    }
-
-    /// Accept a signed index from outside all protected roots. Even a withdrawal advances the floor.
-    pub fn resolve(&self, game: Game, version: &str, directory: &Path) -> Result<Release> {
-        if game == Game::Example {
-            return Release::example(version);
-        }
-        let _lock = self.lock()?;
-        self.idle(game)?;
-        let dir = files::directory(&files::absolute(directory)?)?;
-        let prior: Option<Accepted> = files::record(&self.base, "accepted.json")?;
-        let (accepted, bytes, index) = release::accept(&dir, prior.as_ref())?;
-        if prior.as_ref().is_none_or(|a| a.digest != accepted.digest) {
-            files::cache(&self.objects(), &bytes[..], &accepted.digest, None)?;
-            files::save(&self.base, "accepted.json", &accepted)?;
-        }
-        release::select(&index, game, version)
-    }
-
-    pub(crate) fn release(&self, game: Game, version: &str, installed: bool) -> Result<Release> {
-        if game == Game::Example {
-            return Release::example(version);
-        }
-        let index: Accepted = files::record(&self.base, "accepted.json")?
-            .ok_or(Error::Release("resolve a signed release first"))?;
-        if !files::valid(&index.digest, 64) {
-            return Err(Error::Record);
-        }
-        let dir = files::directory(&self.objects())?;
-        let bytes = files::read(&dir, &index.digest, files::INDEX_LIMIT)?;
-        index.verify(&bytes, game, version, installed)
-    }
-
-    /// Which exact files still require acquisition? Cached bytes are checked, including length.
-    pub fn missing(&self, game: Game, version: &str) -> Result<Vec<crate::Artifact>> {
-        let _lock = self.lock_file("lock", false)?;
-        let cache = files::directory(&self.objects())?;
-        let mut missing = Vec::new();
-        for entry in self.release(game, version, false)?.artifacts {
-            if !cached(&cache, &entry)? {
-                missing.push(entry);
-            }
-        }
-        Ok(missing)
-    }
-
-    /// Import fixed artifact names after the caller has obtained the runtime and accepted its terms.
-    pub fn stage(&self, game: Game, version: &str, directory: &Path) -> Result<Release> {
-        self.stage_with_progress(game, version, directory, |_| true)
-    }
-
-    /// Cancel between artifacts. Completed imports remain available for the next attempt.
-    pub fn stage_with_progress(
-        &self, game: Game, version: &str, directory: &Path,
-        mut proceed: impl FnMut(crate::Progress<'_>) -> bool,
-    ) -> Result<Release> {
-        let _lock = self.lock()?;
-        self.idle(game)?;
-        let release = self.release(game, version, false)?;
-        let cache = files::directory(&self.objects())?;
-        for (completed, entry) in release.artifacts.iter().enumerate() {
-            if !proceed(crate::Progress { name: &entry.name, completed, total: release.artifacts.len() }) {
-                return Err(Error::Cancelled);
-            }
-            if cached(&cache, entry)? {
-                continue;
-            }
-            if game == Game::Example {
-                files::cache(&self.objects(), version.as_bytes(), &entry.sha256, entry.size)?;
-            } else {
-                let dir = files::directory(&files::absolute(directory)?)?;
-                let file = files::required(&dir, &entry.name)?;
-                files::cache(&self.objects(), file, &entry.sha256, entry.size)?;
-            }
-        }
-        Ok(release)
+        let mut record = Record::load(self, &id[..64])?.ok_or(Error::Setup("unknown target"))?;
+        record.select(&id[64..])?;
+        Ok(Installation { store: self.clone(), id: id.into(), game: record.target.game })
     }
 
     /// Export a fresh verified bundle for a caller who owns placement and removal.
     pub fn export(&self, game: Game, version: &str) -> Result<PathBuf> {
         let _lock = self.lock()?;
         self.idle(game)?;
-        let release = self.release(game, version, false)?;
+        let release = self.source(game).release(version, false)?;
         let dir = tempfile::Builder::new().prefix("export-").tempdir_in(&self.base)?;
         self.write_bundle(dir.path(), &files::token()?, &release, |_| true)?;
         Ok(dir.keep())
@@ -268,13 +228,12 @@ impl Installation {
     }
 
     fn read(&self) -> Result<Option<Record>> {
-        let mut record: Option<Record> = files::record(&self.store.base, &self.name())?;
+        let mut record = Record::load(&self.store, &self.id[..64])?;
         if let Some(record) = &mut record {
-            if record.format != 1 || files::fingerprint(&record.identity)? != self.id[..64] {
-                return Err(Error::Record);
-            }
             record.select(&self.id[64..])?;
-            record.validate_placement()?;
+            if self.game != record.target.game {
+                return Err(Error::Stale);
+            }
         }
         Ok(record)
     }
@@ -308,30 +267,24 @@ impl Installation {
         Ok(Status {
             id: self.id.clone(),
             bindings: record.bindings(&self.id),
-            addons: record.current.addons.into_values().collect(),
-            external_owner: record.current.external.map(|x| x.owner),
+            layout: record.current.selected(record.target.game),
             last_revision: record.last_revision,
             placement: record.target.placement,
             runtime: record.current.runtime,
             release: record.current.version,
             generation: record.current.generation,
             recovery_required: record.pending.is_some(),
+            retired_revision: record.quarantine.map(|q| q.revision),
             activity, hold_revision,
             requirements: record.target.game.requirements(),
             view: record.view,
         })
     }
 
-    /// Attach another existing Proton prefix to the same deployment and rollback history.
+    /// Attach another existing Proton prefix to the same deployment.
     pub fn attach(&self, target: Target) -> Result<Self> {
-        let _lock = self.store.lock()?;
-        let mut record = self.record()?;
-        if record.current.external.is_some() {
-            return Err(Error::Blocked);
-        }
-        if record.pending.is_some() {
-            return Err(Error::RecoveryRequired);
-        }
+        let (_locks, mut record) = self.access(crate::access::Mode::Registry)?;
+        record.require_settled()?;
         if target.game != record.target.game || target.root != record.target.root || target.placement != record.target.placement {
             return Err(Error::Setup("select the same installation"));
         }
@@ -346,19 +299,17 @@ impl Installation {
         let id = format!("{}{}", &self.id[..64], epoch);
         record.others.push(Binding { epoch, target, view: opened.view });
         self.save(&record)?;
-        Ok(Self { store: self.store.clone(), id })
+        Ok(Self { store: self.store.clone(), id, game: self.game })
     }
 
     /// Detach one profile. The last binding requires a clean installation.
     pub fn unregister(&self) -> Result<()> {
-        let _lock = self.store.lock()?;
-        let mut record = self.record()?;
-        if record.current.external.is_some() {
-            return Err(Error::Blocked);
-        }
-        self.store.idle(record.target.game)?;
-        if record.pending.is_some() {
-            return Err(Error::RecoveryRequired);
+        let (_locks, mut record) = self.access(crate::access::Mode::Registry)?;
+        record.require_settled()?;
+        if record.target.supports_replacement_review() {
+            self.opened(&record, true)?;
+        } else {
+            self.store.idle(record.target.game)?;
         }
         if let Some(next) = record.others.pop() {
             record.epoch = next.epoch;
@@ -372,12 +323,4 @@ impl Installation {
         std::fs::remove_file(self.store.base.join(self.name()))?;
         files::sync_path(&self.store.base)
     }
-}
-
-fn cached(cache: &cap_std::fs::Dir, entry: &crate::Artifact) -> Result<bool> {
-    if let Some((hash, size)) = files::content(cache, &entry.sha256)? && hash == entry.sha256 {
-        entry.check_size(size)?;
-        return Ok(true);
-    }
-    Ok(false)
 }

@@ -9,7 +9,7 @@ use crate::store::Record;
 use crate::{Error, Game, Installation, Intent, LaunchProfile, Placement, Release, Requirements, Result, files};
 
 /// Versioned input for a compatible launch owner. No permission to start until dispatch succeeds.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Activation {
     /// Contract version. Refuse an unsupported value before dispatch.
     pub v: u32,
@@ -36,8 +36,8 @@ pub struct Activation {
 }
 
 impl Installation {
-    // Bind the effective inputs without writing arbitrary arguments to the durable hold.
-    pub(crate) fn authorization(
+    // Keep the original reservation revision stable for adapters without presentation binding.
+    pub(crate) fn activation_revision(
         &self, record: &Record, opened: &crate::catalog::Opened, profile: Option<&LaunchProfile>,
     ) -> Result<(String, Option<Activation>)> {
         crate::profile::check(record)?;
@@ -51,12 +51,13 @@ impl Installation {
         if !plan.ready() || plan.changed() {
             return Err(Error::Stale);
         }
-        let Some(profile) = profile else {
+        if record.target.placement == Placement::GameLocal {
             if plan.bundle.is_some() {
                 return Err(Error::Blocked);
             }
             return Ok((plan.revision, None));
-        };
+        }
+        let profile = profile.ok_or(Error::Blocked)?;
         let runtime = record.current.runtime.as_ref().filter(|r| r.enabled).ok_or(Error::Blocked)?;
         let bundle = plan.bundle.ok_or(Error::Blocked)?;
         let directory = self.store.base.join(format!("runtime-{}", runtime.id));
