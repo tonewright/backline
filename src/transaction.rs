@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 mod pending;
+mod scan;
 pub use pending::PendingDeployment;
 
 use std::io;
@@ -9,9 +10,11 @@ use std::io;
 use cap_std::fs::{Dir, OpenOptions};
 use serde::{Deserialize, Serialize};
 
-use crate::catalog::Opened;
-use crate::plan::{self, Change, Observation};
-use crate::release::Slot;
+use scan::{Scan, observe, scan_directory};
+
+use crate::cache::verify;
+use crate::catalog::{Opened, Slot};
+use crate::plan::{self, Change};
 use crate::store::Record;
 use crate::{Error, Game, Installation, Intent, Plan, Result, files};
 
@@ -57,6 +60,19 @@ pub(crate) struct Journal {
     changes: Vec<Change>,
 }
 
+impl Journal {
+    // Check both directions before touching even the first temporary file or undo destination.
+    fn validate(&self, game: Game) -> Result<()> {
+        if self.started > self.changes.len() || !files::valid(&self.token, 48)
+            || self.changes.len() > game.slots().len() + game.spec().addons.len()
+            || self.changes.iter().any(|change| !game.writable(change.slot)
+                || change.before.iter().chain(&change.after).any(|hash| !files::valid(hash, 64))) {
+            return Err(Error::Record);
+        }
+        Ok(())
+    }
+}
+
 impl Installation {
     /// Inventory a registered installation while idle, including unowned files.
     pub fn inspect(&self) -> Result<Inspection> {
@@ -66,7 +82,7 @@ impl Installation {
         if record.target.placement == crate::Placement::ManagedExternal {
             return self.inspect_bundle(&record, &opened.dir);
         }
-        let scan = if game.spec().local.reversible() && record.current.layout.is_some() {
+        let scan = if game.strict_layout(record.current.layout) {
             Scan::Layout
         } else {
             Scan::Active
@@ -76,14 +92,14 @@ impl Installation {
         observed.conflicts.retain(|name| !record.current.addons.values().any(|item| {
             item.name() == *name && observed.files.get(&item.location()) == Some(&item.addon.sha256)
         }));
-        if game.spec().local.reversible() && record.current.layout == Some(crate::RuntimeLayout::Standalone) {
-            for slot in [Slot::Dxgi, Slot::Startup] {
-                if observed.files.contains_key(&slot) {
+        if let Some(layout) = record.current.layout && game.reversible() {
+            for &slot in game.slots() {
+                if !layout.includes(slot) && observed.files.contains_key(&slot) {
                     observed.conflicts.push(slot.name());
                 }
             }
         }
-        let mut slots: Vec<_> = Slot::all(game).iter().map(|slot| {
+        let mut slots: Vec<_> = game.slots().iter().map(|slot| {
             let sha256 = observed.files.get(slot).cloned();
             let entry = record.current.slots.get(slot);
             let drifted = entry.is_some_and(|owned| Some(&owned.digest) != sha256.as_ref());
@@ -112,9 +128,7 @@ impl Installation {
     }
 
     fn preview(&self, record: &Record, intent: Intent) -> Result<(Option<Dir>, Plan)> {
-        if record.pending.is_some() {
-            return Err(Error::RecoveryRequired);
-        }
+        record.require_settled()?;
         // Releasing a private selection must work even after the game has been uninstalled.
         if record.target.placement == crate::Placement::ManagedExternal && matches!(intent, Intent::Disable | Intent::Remove) {
             self.store.idle(record.target.game)?;
@@ -141,8 +155,8 @@ impl Installation {
         if intent == Intent::Disable {
             return Err(Error::Blocked);
         }
-        let explicit = record.current.layout.is_some() || release.as_ref().is_some_and(|r| r.layout.is_some());
-        let scan = if game.spec().local.reversible() && (explicit || record.claiming()) {
+        let layout = record.current.layout.or_else(|| release.as_ref().and_then(crate::Release::layout));
+        let scan = if game.strict_layout(layout) || record.claiming() {
             Scan::Layout
         } else if release.is_some() || transfer {
             Scan::Active
@@ -150,14 +164,15 @@ impl Installation {
             Scan::Passive
         };
         let mut seen = observe(&opened.dir, game, scan)?;
-        if !game.example() {
+        if !game.is_example() {
             crate::addons::inspect(&opened.dir, &mut seen, &intent, &record.current)?;
             let exact_proxy = [Slot::Dxgi, Slot::D3d12].into_iter().any(|slot| {
                 release.as_ref().and_then(|r| r.artifact(slot))
                     .is_some_and(|artifact| seen.files.get(&slot) == Some(&artifact.sha256))
             });
-            if !record.claiming() && matches!(intent, Intent::Migrate { .. }) && exact_proxy && !seen.conflicts.contains(&"overtone-chain") {
-                seen.compiler_backup = crate::addons::compiler_backup(&opened.dir)?
+            if !record.claiming() && matches!(intent, Intent::Migrate { .. })
+                && exact_proxy && !seen.conflicts.contains(&crate::chain::ROOT) {
+                seen.compiler_backup = crate::chain::backup(&opened.dir)?
                     .map(|file| files::transfer(file, io::sink()).map(|pair| pair.0)).transpose()?;
             }
         }
@@ -262,7 +277,7 @@ impl Installation {
             && !plan.changes.iter().any(|c| c.slot == Slot::Compiler)
             && files::digest(&cache, original)?.as_ref() != Some(original) {
             self.store.idle(game)?;
-            let backup = crate::addons::compiler_backup(dir)?.ok_or(Error::MissingOriginal)?;
+            let backup = crate::chain::backup(dir)?.ok_or(Error::MissingOriginal)?;
             files::cache(&self.store.objects(), backup, original, None)?;
         }
         for (slot, item) in &plan.next.addons {
@@ -308,7 +323,7 @@ impl Installation {
                 let opened = self.opened(record, plan.intent == Intent::Remove)?;
                 let found = observe(&opened.dir, game, Scan::Layout)?;
                 if !found.conflicts.is_empty() || found.inventory() != local.after.files
-                    || record.claiming() && crate::custody::kept(&opened.dir)?.is_some() {
+                    || record.claiming() && crate::chain::released_digest(&opened.dir)?.is_some() {
                     return Err(Error::Stale);
                 }
                 self.store.idle(game)?;
@@ -344,17 +359,11 @@ impl Installation {
     }
 
     fn run(&self, game: Game, dir: &Dir, cache: &Dir, journal: &Journal, undo: bool, mut mark: impl FnMut(usize) -> Result<()>) -> Result<()> {
-        if journal.started > journal.changes.len() || !files::valid(&journal.token, 48)
-            || journal.changes.len() > Slot::all(game).len() + game.spec().addons.len() {
-            return Err(Error::Record);
-        }
+        journal.validate(game)?;
         let temp = format!(".backline-{}.tmp", journal.token);
         let count = if undo { journal.started } else { journal.changes.len() };
         for i in 0..count {
             let item = &journal.changes[if undo { count - 1 - i } else { i }];
-            if !(Slot::all(game).contains(&item.slot) || game.spec().addons.contains(&item.slot)) {
-                return Err(Error::Record);
-            }
             let name = item.slot.name();
             let (before, after) = if undo { (&item.after, &item.before) } else { (&item.before, &item.after) };
             self.store.idle(game)?;
@@ -373,9 +382,6 @@ impl Installation {
             #[cfg(test)]
             crate::one_way::checkpoint(i, "marked");
             if let Some(hash) = after {
-                if !files::valid(hash, 64) {
-                    return Err(Error::Record);
-                }
                 let source = files::required(cache, hash)?;
                 let mut out = dir.open_with(&temp, OpenOptions::new().create_new(true).write(true))?;
                 if files::transfer(source, &mut out)?.0 != *hash {
@@ -404,79 +410,6 @@ impl Installation {
         }
         Ok(())
     }
-}
-
-pub(crate) fn verify(cache: &Dir, hash: &str, artifact: Option<&crate::Artifact>) -> Result<()> {
-    if !files::valid(hash, 64) {
-        return Err(Error::Record);
-    }
-    let failure = || match artifact {
-        None => Error::MissingOriginal,
-        Some(_) => Error::Release("missing or damaged staged file"),
-    };
-    let (found, size) = files::content(cache, hash)?.ok_or_else(failure)?;
-    if found != hash {
-        return Err(failure());
-    }
-    if let Some(item) = artifact {
-        item.check_size(size)?;
-    }
-    Ok(())
-}
-
-pub(crate) const CHAINS: [&str; 3] = ["overtone-chain", "dxgi.reshade.dll", "d3d12.reshade.dll"];
-
-fn addons() -> impl Iterator<Item = &'static str> {
-    std::iter::once("d3d11.dll").chain(CHAINS)
-}
-
-enum Scan {
-    Passive,
-    Active,
-    Layout,
-}
-
-fn observe(dir: &Dir, game: Game, scan: Scan) -> Result<Observation> {
-    let conflicts = scan_directory(dir, game, matches!(scan, Scan::Layout))?;
-    let mut seen = Observation { conflicts, ..Observation::default() };
-    for &slot in Slot::all(game) {
-        if let Some((digest, size)) = files::content(dir, slot.name())? {
-            seen.sizes.insert(slot, size);
-            seen.files.insert(slot, digest);
-        }
-    }
-    if !game.example() && matches!(scan, Scan::Active) {
-        // Unreviewed legacy chains can activate extra code even when both slots are free.
-        for name in addons() {
-            match dir.symlink_metadata(name) {
-                Ok(_) if name == "overtone-chain" && crate::addons::inactive_chain(dir)? => {}
-                Ok(_) => seen.conflicts.push(name),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
-    }
-    Ok(seen)
-}
-
-fn scan_directory(dir: &Dir, game: Game, graphics: bool) -> Result<Vec<&'static str>> {
-    let mut conflicts = Vec::new();
-    for entry in dir.entries()? {
-        let os = entry?.file_name();
-        let Some(name) = os.to_str() else { continue };
-        let normalized = name.trim_end_matches([' ', '.']);
-        let reserved = Slot::all(game).iter().chain(&crate::addons::EXTRA).map(|s| s.name()).chain(addons());
-        if reserved.into_iter().any(|slot| name != slot && normalized.eq_ignore_ascii_case(slot)) {
-            return Err(Error::UnsafePath(name.into()));
-        }
-        if graphics && let Some(slot) = crate::graphics::occupant(dir, name)?
-            && !Slot::all(game).iter().any(|s| s.name() == slot) {
-            conflicts.push(slot);
-        }
-    }
-    conflicts.sort_unstable();
-    conflicts.dedup();
-    Ok(conflicts)
 }
 
 #[cfg(test)]

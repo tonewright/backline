@@ -1,15 +1,21 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::path::{Path, PathBuf};
+//! Trusted descriptions shared by discovery, deployment and launch coordination.
+
+mod slots;
+mod target;
+
+pub use slots::RuntimeLayout;
+pub(crate) use slots::{ADDONS, RUNTIME_V1, Slot};
+pub(crate) use target::Opened;
+pub use target::{Environment, Placement, Target, View};
+
 use std::sync::OnceLock;
 
-use cap_fs_ext::{DirExt, MetadataExt};
-use cap_std::fs::Dir;
-use prelude_launch::Prefix;
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result, RuntimeLayout, files, release::Slot};
+use crate::Result;
 
 /// Validated installation layouts. The example uses inert text files.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -33,79 +39,175 @@ pub(crate) struct Description {
     pub console: Option<[&'static str; 3]>,
     pub custody: bool,
     pub addons: &'static [Slot],
-    pub local: LocalRuntime,
+    local: LocalRuntime,
+    observer: OnceLock<prelude_launch::Game>,
+    graphics: &'static [&'static str],
+    incompatible: &'static [&'static str],
+    pub textures: Option<TexturePolicy>,
+    pub external: Option<ExternalPolicy>,
+}
+
+// These select reviewed validators, never caller-provided paths or flags.
+#[derive(Clone, Copy)]
+pub(crate) enum TexturePolicy {
+    Wuwa,
+}
+
+pub(crate) mod wuwa {
+    pub const SD: &str = "-krqlv=sd";
+    pub const HD: &str = "-krqlv=hd";
+    pub const UHD: &str = "-krqlv=uhd";
+}
+
+impl TexturePolicy {
+    fn options(self) -> &'static [&'static str] {
+        match self {
+            Self::Wuwa => &[wuwa::SD, wuwa::HD, wuwa::UHD],
+        }
+    }
+
+    // Reject malformed or misplaced tier switches even on games without tiers.
+    pub fn reserved(arg: &str) -> bool {
+        fn key(option: &str) -> &str {
+            option.split_once('=').map_or(option, |(key, _)| key)
+        }
+        let name = key(arg);
+        Game::ALL.iter().filter_map(|game| game.spec().textures)
+            .any(|policy| policy.options().iter().any(|option| name.eq_ignore_ascii_case(key(option))))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ExternalPolicy {
+    WindowsWuwa,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LocalRuntime {
+enum LocalRuntime {
     ReversibleProxy,
     StandaloneOnly,
     Example,
 }
 
-impl LocalRuntime {
-    pub fn layouts(self) -> &'static [RuntimeLayout] {
-        use RuntimeLayout::*;
-        match self {
-            Self::ReversibleProxy => &[Proxy, Standalone],
-            Self::StandaloneOnly => &[Standalone],
-            Self::Example => &[],
-        }
-    }
-
-    pub fn slots(self) -> &'static [Slot] {
-        use Slot::*;
-        match self {
-            Self::ReversibleProxy | Self::StandaloneOnly => &[Compiler, Schema, D3d12, Dxgi, Startup],
-            Self::Example => &[Example],
-        }
-    }
-
-    pub fn reversible(self) -> bool {
-        self == Self::ReversibleProxy
-    }
-}
-
 impl Game {
-    pub(crate) const SUPPORTED: [Self; 2] = [Self::Wuwa, Self::Zzz];
+    /// Built-in descriptions in CLI order, including the inert example.
+    pub const ALL: &'static [Self] = &[Self::Wuwa, Self::Zzz, Self::Example];
 
     pub(crate) fn spec(self) -> &'static Description {
+        static WUWA: Description = Description {
+            images: ["Wuthering Waves.exe", "Client-Win64-Shipping.exe"],
+            directory: "Client/Binaries/Win64",
+            hold: "wuwa-start.json",
+            section: Some("Game.wuwa"),
+            console: Some(["Client", "Config", "UserEngine.ini"]),
+            custody: true,
+            addons: ADDONS,
+            local: LocalRuntime::ReversibleProxy,
+            observer: OnceLock::new(),
+            graphics: &["-dx12", "-d3d12"],
+            incompatible: &["-dx11", "-d3d11"],
+            textures: Some(TexturePolicy::Wuwa),
+            external: Some(ExternalPolicy::WindowsWuwa),
+        };
+        static ZZZ: Description = Description {
+            images: ["ZenlessZoneZero.exe"; 2],
+            directory: "",
+            hold: "zzz-start.json",
+            section: Some("Game.zzz"),
+            console: None,
+            custody: false,
+            addons: &[],
+            local: LocalRuntime::StandaloneOnly,
+            observer: OnceLock::new(),
+            graphics: &["-force-d3d12"],
+            incompatible: &["-force-d3d11"],
+            textures: None,
+            external: None,
+        };
+        static EXAMPLE: Description = Description {
+            images: ["Backline-Example.exe"; 2],
+            directory: "",
+            hold: "example-start.json",
+            section: None,
+            console: None,
+            custody: false,
+            addons: &[],
+            local: LocalRuntime::Example,
+            observer: OnceLock::new(),
+            graphics: &[],
+            incompatible: &[],
+            textures: None,
+            external: None,
+        };
         match self {
-            Self::Wuwa => &Description {
-                images: ["Wuthering Waves.exe", "Client-Win64-Shipping.exe"],
-                directory: "Client/Binaries/Win64",
-                hold: "wuwa-start.json",
-                section: Some("Game.wuwa"),
-                console: Some(["Client", "Config", "UserEngine.ini"]),
-                custody: true,
-                addons: &crate::addons::EXTRA,
-                local: LocalRuntime::ReversibleProxy,
-            },
-            Self::Zzz => &Description {
-                images: ["ZenlessZoneZero.exe"; 2],
-                directory: "",
-                hold: "zzz-start.json",
-                section: Some("Game.zzz"),
-                console: None,
-                custody: false,
-                addons: &[],
-                local: LocalRuntime::StandaloneOnly,
-            },
-            Self::Example => &Description {
-                images: ["Backline-Example.exe"; 2],
-                directory: "",
-                hold: "example-start.json",
-                section: None,
-                console: None,
-                custody: false,
-                addons: &[],
-                local: LocalRuntime::Example,
-            },
+            Self::Wuwa => &WUWA,
+            Self::Zzz => &ZZZ,
+            Self::Example => &EXAMPLE,
         }
     }
 
-    pub(crate) fn example(self) -> bool {
+    /// Arguments the launch owner must reconcile with the chosen route before preparing.
+    pub fn requirements(self) -> Requirements {
+        let spec = self.spec();
+        Requirements {
+            graphics: spec.graphics,
+            incompatible: spec.incompatible,
+            tiers: spec.textures.map_or(&[], TexturePolicy::options),
+        }
+    }
+
+    /// Supported local layouts in legacy-default-first order. Empty for other placements.
+    pub fn runtime_layouts(self, placement: Placement) -> &'static [RuntimeLayout] {
+        use RuntimeLayout::*;
+        if placement != Placement::GameLocal {
+            return &[];
+        }
+        match self.spec().local {
+            LocalRuntime::ReversibleProxy => &[Proxy, Standalone],
+            LocalRuntime::StandaloneOnly => &[Standalone],
+            LocalRuntime::Example => &[],
+        }
+    }
+
+    // Shared by v1 receipts and acquisitions that omit a layout.
+    pub(crate) fn legacy_layout(self) -> Option<RuntimeLayout> {
+        self.runtime_layouts(Placement::GameLocal).first().copied()
+    }
+
+    pub(crate) fn reversible(self) -> bool {
+        self.spec().local == LocalRuntime::ReversibleProxy
+    }
+
+    pub(crate) fn strict_layout(self, layout: Option<RuntimeLayout>) -> bool {
+        layout.is_some() && self.reversible()
+    }
+
+    pub(crate) fn forbids_dxgi(self) -> bool {
+        self.spec().local == LocalRuntime::StandaloneOnly
+    }
+
+    pub(crate) fn is_example(self) -> bool {
         self.spec().local == LocalRuntime::Example
+    }
+
+    // Scan the full runtime inventory, including conflicting names we cannot write.
+    pub(crate) fn slots(self) -> &'static [Slot] {
+        match self.spec().local {
+            LocalRuntime::ReversibleProxy | LocalRuntime::StandaloneOnly => RUNTIME_V1,
+            LocalRuntime::Example => &[Slot::Example],
+        }
+    }
+
+    pub(crate) fn runtime_slot(self, slot: Slot) -> bool {
+        if self.is_example() {
+            return slot == Slot::Example;
+        }
+        self.slots().contains(&slot) && self.runtime_layouts(Placement::GameLocal).iter()
+            .any(|layout| layout.includes(slot))
+    }
+
+    pub(crate) fn writable(self, slot: Slot) -> bool {
+        self.runtime_slot(slot) || self.spec().addons.contains(&slot)
     }
 
     pub(crate) fn images(self) -> [&'static str; 2] {
@@ -117,14 +219,7 @@ impl Game {
     }
 
     pub(crate) fn observer(self) -> Result<&'static prelude_launch::Game> {
-        static WUWA: OnceLock<prelude_launch::Game> = OnceLock::new();
-        static ZZZ: OnceLock<prelude_launch::Game> = OnceLock::new();
-        static EXAMPLE: OnceLock<prelude_launch::Game> = OnceLock::new();
-        let entry = match self {
-            Self::Wuwa => &WUWA,
-            Self::Zzz => &ZZZ,
-            Self::Example => &EXAMPLE,
-        };
+        let entry = &self.spec().observer;
         if let Some(game) = entry.get() {
             return Ok(game);
         }
@@ -153,205 +248,4 @@ pub struct Requirements {
     pub incompatible: &'static [&'static str],
     /// Select exactly one installed and current texture tier when nonempty.
     pub tiers: &'static [&'static str],
-}
-
-/// Where a Windows runtime observes its paths.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Environment {
-    /// Native Windows known folders.
-    Windows,
-    /// Existing Wine prefix and an explicit account.
-    Proton {
-        /// Absolute host path of the existing prefix.
-        prefix: PathBuf,
-        /// Name of the existing guest user.
-        guest_user: String,
-    },
-}
-
-/// Requested destination policy. Unverified strategies fail closed.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Placement {
-    /// Manage selected slots in the client's directory.
-    #[default]
-    GameLocal,
-    /// Keep a private, versioned runtime for an activation-aware launcher.
-    ManagedExternal,
-    /// Forbid all game writes. Reserved until a runtime proves compatibility.
-    PrefixOnly,
-}
-
-/// A caller-selected installation. Paths refer to existing host directories.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Target {
-    /// Selects the installation paths and launch requirements.
-    pub game: Game,
-    /// Folder containing the starter.
-    pub root: PathBuf,
-    /// Guest path selection.
-    pub environment: Environment,
-    /// Existing mod library, never written by Backline.
-    pub library: PathBuf,
-    /// No implicit fallback between strategies.
-    #[serde(default)]
-    pub placement: Placement,
-}
-
-/// The effective path mapping an integration should verify against its profile.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct View {
-    /// Runtime-visible install root for the profile's Install field.
-    #[serde(default)]
-    pub root: String,
-    /// Runtime-visible default executable.
-    #[serde(default)]
-    pub starter: String,
-    /// Absolute runtime-visible client path.
-    pub client: String,
-    /// Absolute runtime-visible library path.
-    pub library: String,
-    /// Canonical host directory behind the runtime's library path.
-    #[serde(default)]
-    pub library_host: PathBuf,
-    /// Physical identity detects replacement at the same path.
-    #[serde(default)]
-    pub library_identity: [u64; 2],
-    /// Host path to roaming guest data, when using Proton.
-    pub roaming: Option<PathBuf>,
-    /// Host path to local guest data, when using Proton.
-    pub local: Option<PathBuf>,
-    /// Device and directory identity of the selected prefix.
-    pub prefix_identity: Option<[u64; 2]>,
-}
-
-pub(crate) struct Opened {
-    pub dir: Dir,
-    pub identity: [u64; 2],
-    pub view: View,
-}
-
-fn overlaps(a: &Path, b: &Path) -> bool {
-    a.starts_with(b) || b.starts_with(a)
-}
-
-impl Target {
-    pub(crate) fn destination(&self) -> Result<(Dir, [u64; 2])> {
-        self.game.binaries(files::directory(&files::absolute(&self.root)?)?)
-    }
-}
-
-impl Game {
-    pub(crate) fn binaries(self, mut dir: Dir) -> Result<(Dir, [u64; 2])> {
-        for part in Path::new(self.directory()).components() {
-            let name = part.as_os_str();
-            dir = match dir.open_dir_nofollow(name) {
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::NotADirectory | std::io::ErrorKind::NotFound) => {
-                    // Unix can report ENOTDIR for a refused symlink. A missing layout is
-                    // skippable in discovery, a link to another installation is not.
-                    match dir.symlink_metadata(name) {
-                        Ok(info) if info.is_file() => return Err(e.into()),
-                        Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => return Err(e.into()),
-                        Err(other) => return Err(other.into()),
-                        Ok(_) => return Err(Error::UnsafePath(name.to_string_lossy().into_owned())),
-                    }
-                }
-                other => other?,
-            };
-        }
-        let id = dir.dir_metadata()?;
-        Ok((dir, [id.dev(), id.ino()]))
-    }
-}
-
-impl Target {
-    pub(crate) fn open(&self, store: &Path) -> Result<Opened> {
-        if self.placement == Placement::PrefixOnly {
-            return Err(Error::LayoutUnverified);
-        }
-        let root = files::absolute(&self.root)?;
-        let library = files::absolute(&self.library)?;
-        if overlaps(&root, store) || overlaps(&root, &library) || overlaps(&library, store) {
-            return Err(Error::Setup("choose distinct game, library and state directories"));
-        }
-        let [starter, client] = self.game.images();
-        let parent = files::directory(&root)?;
-        files::required(&parent, starter)?;
-        let (dir, identity) = self.game.binaries(parent)?;
-        if starter != client || !self.game.directory().is_empty() {
-            files::required(&dir, client)?;
-        }
-        let info = files::directory(&library)?.dir_metadata()?;
-        let library_identity = [info.dev(), info.ino()];
-        let starter = root.join(starter);
-        let client = root.join(self.game.directory()).join(client);
-        let view = match &self.environment {
-            Environment::Windows => {
-                if !cfg!(windows) && !self.game.example() {
-                    return Err(Error::Setup("select a Proton prefix on Linux"));
-                }
-                View {
-                    root: visible(&root)?,
-                    starter: visible(&starter)?,
-                    client: visible(&client)?,
-                    library: visible(&library)?,
-                    library_host: library,
-                    library_identity,
-                    roaming: None,
-                    local: None,
-                    prefix_identity: None,
-                }
-            }
-            Environment::Proton { prefix, guest_user } => {
-                let prefix = Prefix::open(files::absolute(prefix)?)?;
-                if overlaps(prefix.root(), store) {
-                    return Err(Error::Setup("store must be outside the prefix"));
-                }
-                let identity = files::directory(prefix.root())?.dir_metadata()?;
-                let guest = |path: &Path| mapped(&prefix, path);
-                if self.placement == Placement::ManagedExternal {
-                    guest(store)?;
-                }
-                View {
-                    root: guest(&root)?,
-                    starter: guest(&starter)?,
-                    client: guest(&client)?,
-                    library: guest(&library)?,
-                    library_host: library,
-                    library_identity,
-                    roaming: Some(prefix.roaming(guest_user)?),
-                    local: Some(prefix.local(guest_user)?),
-                    prefix_identity: Some([identity.dev(), identity.ino()]),
-                }
-            }
-        };
-        Ok(Opened { dir, identity, view })
-    }
-}
-
-impl Environment {
-    pub(crate) fn runtime_path(&self, path: &Path) -> Result<String> {
-        match self {
-            Self::Windows => visible(path),
-            Self::Proton { prefix, .. } => mapped(&Prefix::open(files::absolute(prefix)?)?, path),
-        }
-    }
-}
-
-fn mapped(prefix: &Prefix, path: &Path) -> Result<String> {
-    let guest = prefix.guest(path)?;
-    if prefix.host(&guest)? != path {
-        return Err(Error::Setup("guest drive does not round trip"));
-    }
-    Ok(guest.to_string())
-}
-
-fn visible(path: &Path) -> Result<String> {
-    let path = path.to_str().ok_or(Error::Setup("path is not Unicode"))?;
-    if path.starts_with(r"\\?\UNC\") {
-        return Err(Error::Setup("network shares are unsupported"));
-    }
-    Ok(path.strip_prefix(r"\\?\").unwrap_or(path).to_owned())
 }

@@ -4,7 +4,7 @@
 //! Read-only side of Overtone's handoff v1. The lock belongs to both writers.
 
 use std::collections::BTreeMap;
-use std::fs::{File, TryLockError};
+use std::fs::File;
 use std::io;
 use std::path::PathBuf;
 
@@ -12,12 +12,10 @@ use cap_fs_ext::{DirExt, FollowSymlinks, MetadataExt, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, OpenOptions};
 use serde::Deserialize;
 
+use crate::chain::KEPT;
 use crate::plan::Observation;
-use crate::release::Slot;
 use crate::store::Record;
-use crate::{Deployment, Error, Game, Intent, Placement, Result, files};
-
-const KEPT: &str = "overtone-chain/kept/game/dxcompiler.dll";
+use crate::{Deployment, Error, Intent, Placement, Result, files};
 
 // Only these five fields have a stable interpretation. Bind the entire document to approval.
 #[derive(Deserialize)]
@@ -42,7 +40,7 @@ fn inventory<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Result<
         fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> std::result::Result<Self::Value, A::Error> {
             let mut files = BTreeMap::new();
             while let Some((name, digest)) = map.next_entry::<String, String>()? {
-                if !(name == KEPT || Slot::all(Game::Wuwa).iter().any(|slot| slot.name() == name))
+                if !(name == KEPT || crate::catalog::RUNTIME_V1.iter().any(|slot| slot.name() == name))
                     || !files::valid(&digest, 64) || files.insert(name, digest).is_some() {
                     return Err(serde::de::Error::custom("ambiguous or unsupported released inventory"));
                 }
@@ -118,11 +116,7 @@ impl Turn {
         if !info.is_file() || info.nlink() != 1 {
             return Err(Error::OwnershipUnknown);
         }
-        let lock = lock.into_std();
-        lock.try_lock().map_err(|error| match error {
-            TryLockError::WouldBlock => Error::Busy,
-            TryLockError::Error(e) => Error::Io(e),
-        })?;
+        let lock = Deployment::acquire(lock.into_std(), true)?;
         Ok(Self { _lock: lock, dir, name: format!("{key}.json"), release: None })
     }
 
@@ -216,14 +210,14 @@ impl Record {
     pub fn check_claim(&self, dir: &Dir, intent: &Intent, seen: &mut Observation, release: Option<&crate::Release>) -> Result<()> {
         if !self.claiming() {
             if self.target.game.spec().custody && matches!(intent, Intent::Delegate { .. })
-                && [Slot::Dxgi, Slot::D3d12, Slot::Startup].iter().any(|slot| seen.files.contains_key(slot)) {
+                && seen.files.keys().any(|slot| slot.is_module()) {
                 return Err(Error::HandoffRequired);
             }
             return Ok(());
         }
         let custody = self.custody.as_ref().and_then(|turn| turn.release.as_ref()).ok_or(Error::OwnershipUnknown)?;
         let adopt = matches!(intent, Intent::Migrate { .. });
-        let backup = kept(dir)?;
+        let backup = crate::chain::released_digest(dir)?;
         let mut actual = seen.inventory();
         if let Some(hash) = backup.clone() {
             actual.insert(KEPT, hash);
@@ -236,7 +230,7 @@ impl Record {
             seen.compiler_backup = backup;
             let signed = release.ok_or(Error::Blocked)?;
             if !matches!(intent, Intent::Migrate { addons, .. } if addons.is_empty())
-                || Slot::all(self.target.game).iter().any(|&slot| signed.artifact(slot)
+                || self.target.game.slots().iter().any(|&slot| signed.artifact(slot)
                     .is_none_or(|a| seen.files.get(&slot) != Some(&a.sha256))) {
                 return Err(Error::InventoryChanged);
             }
@@ -245,27 +239,4 @@ impl Record {
         }
         Ok(())
     }
-}
-
-// The only supported chain content is the game's retained compiler. Never follow a catalog path.
-pub(crate) fn kept(dir: &Dir) -> Result<Option<String>> {
-    let mut parent = dir.try_clone()?;
-    for (depth, name) in ["overtone-chain", "kept", "game", "dxcompiler.dll"].iter().enumerate() {
-        if depth > 0 {
-            for entry in parent.entries()? {
-                if entry?.file_name() != *name {
-                    return Err(Error::InventoryChanged);
-                }
-            }
-        }
-        if depth == 3 {
-            return files::digest(&parent, name);
-        }
-        parent = match parent.open_dir_nofollow(name) {
-            Ok(dir) => dir,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e.into()),
-        };
-    }
-    unreachable!()
 }

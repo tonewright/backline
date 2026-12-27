@@ -99,13 +99,18 @@ fn layout<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Result<Opt
 fn execute(op: Operation) -> Result<Value> {
     use Operation::*;
     if matches!(op, Capabilities) {
+        let mut layouts = json!({});
+        for &game in Game::ALL {
+            let supported = game.runtime_layouts(Placement::GameLocal);
+            if !supported.is_empty() {
+                let key = json!(game);
+                layouts[key.as_str().ok_or(Error::Record)?] = json!(supported);
+            }
+        }
         return Ok(json!({
-            "version": env!("CARGO_PKG_VERSION"), "games": ["wuwa","zzz","example"],
+            "version": env!("CARGO_PKG_VERSION"), "games": Game::ALL,
             "placements": ["game_local", "managed_external"], "activation": [1],
-            "game_local_layouts": {
-                "wuwa": Game::Wuwa.runtime_layouts(Placement::GameLocal),
-                "zzz": Game::Zzz.runtime_layouts(Placement::GameLocal),
-            },
+            "game_local_layouts": layouts,
             "custody": [1], "retirement": [1], "pending_deployment": true,
             "presentation": [1], "lookup": true,
             "collection": true, "conflicts": true, "external_dispatch": true,
@@ -294,6 +299,18 @@ fn published_operations_deserialize_with_their_documented_fields() {
         }
         serde_json::from_value::<Operation>(op).unwrap();
     }
+}
+
+#[test]
+fn the_cli_and_request_schema_cover_the_trusted_catalog() {
+    let schema: Value = serde_json::from_str(include_str!("../docs/request.schema.json")).unwrap();
+    let capabilities = execute(Operation::Capabilities).unwrap();
+    let mut games = capabilities["games"].as_array().unwrap().clone();
+    assert_eq!(capabilities["games"], json!(["wuwa", "zzz", "example"]));
+    games.sort_by_key(Value::to_string);
+    assert_eq!(json!(games), schema["$defs"]["game"]["enum"]);
+    assert_eq!(capabilities["game_local_layouts"].as_object().unwrap().len(), 2);
+    assert!(capabilities["game_local_layouts"].get("example").is_none());
 }
 
 #[test]

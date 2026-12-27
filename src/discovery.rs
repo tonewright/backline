@@ -88,9 +88,7 @@ impl DiscoveryGuard {
         if record.quarantine.is_some() {
             return Err(Error::Quarantined);
         }
-        if record.pending.is_some() {
-            return Err(Error::RecoveryRequired);
-        }
+        record.require_settled()?;
         guard.bindings = record.bindings(&format!("{key}{}", record.epoch));
         Ok(guard)
     }

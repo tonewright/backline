@@ -56,6 +56,20 @@ pub(crate) struct Binding {
 }
 
 impl Record {
+    pub(crate) fn require_settled(&self) -> Result<()> {
+        if self.pending.is_some() {
+            return Err(Error::RecoveryRequired);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn require_editable(&self) -> Result<()> {
+        if self.current.external.is_some() {
+            return Err(Error::Blocked);
+        }
+        self.require_settled()
+    }
+
     pub(crate) fn load(store: &Deployment, key: &str) -> Result<Option<Self>> {
         let record: Option<Self> = files::record(&store.base, &format!("{key}.json"))?;
         if let Some(record) = &record {
@@ -168,6 +182,25 @@ impl Deployment {
         Ok(store)
     }
 
+    pub(crate) fn receipts(&self, mut visit: impl FnMut(Receipt)) -> Result<()> {
+        self.records(|_, record| {
+            record.require_settled()?;
+            visit(record.current);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn records(&self, mut visit: impl FnMut(&str, Record) -> Result<()>) -> Result<()> {
+        for entry in std::fs::read_dir(&self.base)? {
+            let name = entry?.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let Some(key) = name.strip_suffix(".json").filter(|s| files::valid(s, 64)) else { continue };
+            let record = Record::load(self, key)?.ok_or(Error::Record)?;
+            visit(key, record)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn objects(&self) -> PathBuf {
         self.base.join("objects")
     }
@@ -263,12 +296,7 @@ impl Installation {
     /// Attach another existing Proton prefix to the same deployment and rollback history.
     pub fn attach(&self, target: Target) -> Result<Self> {
         let (_locks, mut record) = self.access(crate::access::Mode::Registry)?;
-        if record.current.external.is_some() {
-            return Err(Error::Blocked);
-        }
-        if record.pending.is_some() {
-            return Err(Error::RecoveryRequired);
-        }
+        record.require_editable()?;
         if target.game != record.target.game || target.root != record.target.root || target.placement != record.target.placement {
             return Err(Error::Setup("select the same installation"));
         }
@@ -290,12 +318,7 @@ impl Installation {
     /// Detach one profile. The last binding requires a clean installation.
     pub fn unregister(&self) -> Result<()> {
         let (_locks, mut record) = self.access(crate::access::Mode::Registry)?;
-        if record.current.external.is_some() {
-            return Err(Error::Blocked);
-        }
-        if record.pending.is_some() {
-            return Err(Error::RecoveryRequired);
-        }
+        record.require_editable()?;
         if self.game.spec().custody && record.target.placement == crate::Placement::GameLocal {
             self.opened(&record, true)?;
         } else {

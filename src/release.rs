@@ -8,7 +8,7 @@ use ring::signature;
 use serde::{Deserialize, Serialize};
 use time::{Date, OffsetDateTime, macros::format_description};
 
-use crate::{Error, Game, Result, RuntimeLayout, files};
+use crate::{Error, Game, Result, RuntimeLayout, catalog::Slot, files};
 
 const KEYS: [&str; 2] = [
     "a86b5d6075466797f555a237d88d82d699301519b27f589ec3636e32728a7774",
@@ -42,46 +42,6 @@ fn compiler_digest() -> String {
 }
 
 const DXC: &str = "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2607/dxc_2026_07_29.zip#bin/x64/dxcompiler.dll";
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Slot {
-    Compiler,
-    Schema,
-    D3d12,
-    Dxgi,
-    Startup,
-    Example,
-    ReshadeDxgi,
-    ReshadeD3d12,
-    Winmm,
-    DisabledDxgi,
-    DisabledD3d12,
-    DisabledWinmm,
-}
-
-impl Slot {
-    pub fn all(game: Game) -> &'static [Self] {
-        game.spec().local.slots()
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Compiler => "dxcompiler.dll",
-            Self::Schema => "overtone.settings.json",
-            Self::D3d12 => "d3d12.dll",
-            Self::Dxgi => "dxgi.dll",
-            Self::Startup => "version.dll",
-            Self::Example => "backline-example.txt",
-            Self::ReshadeDxgi => "dxgi.reshade.dll",
-            Self::ReshadeD3d12 => "d3d12.reshade.dll",
-            Self::Winmm => "winmm.dll",
-            Self::DisabledDxgi => "dxgi.reshade.dll.disabled",
-            Self::DisabledD3d12 => "d3d12.reshade.dll.disabled",
-            Self::DisabledWinmm => "winmm.dll.disabled",
-        }
-    }
-}
 
 /// A verified acquisition requirement. The compiler digest covers the extracted file.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -245,10 +205,13 @@ pub(crate) fn select(index: &Index, game: Game, version: &str, layout: Option<Ru
         return Err(Error::Release("ambiguous, withdrawn or incompatible runtime"));
     }
 
-    let selected = layout.or_else(|| game.runtime_layouts(crate::Placement::GameLocal).first().copied());
-    let strict = layout.is_some() && game.spec().local.reversible();
+    let selected = layout.or_else(|| game.legacy_layout()).ok_or(Error::Release("no signed runtime layout"))?;
+    let strict = game.strict_layout(layout);
     let mut artifacts = Vec::new();
-    for &slot in Slot::all(game) {
+    for &slot in game.slots() {
+        if !selected.includes(slot) {
+            continue;
+        }
         let name = match slot {
             Slot::Compiler => {
                 artifacts.push(Artifact {
@@ -258,10 +221,10 @@ pub(crate) fn select(index: &Index, game: Game, version: &str, layout: Option<Ru
                 continue;
             }
             Slot::Schema => slot.name(),
-            Slot::D3d12 if selected == Some(RuntimeLayout::Standalone) => "overtone-d3d12-runtime.dll",
+            Slot::D3d12 if selected == RuntimeLayout::Standalone => "overtone-d3d12-runtime.dll",
             Slot::D3d12 => "overtone-d3d12.dll",
-            Slot::Dxgi if selected == Some(RuntimeLayout::Proxy) => "overtone-dxgi.dll",
-            Slot::Startup if selected == Some(RuntimeLayout::Proxy) => "overtone-start.dll",
+            Slot::Dxgi => "overtone-dxgi.dll",
+            Slot::Startup => "overtone-start.dll",
             _ => continue,
         };
         let mut files = row.file.iter().filter(|a| a.name == name);

@@ -34,6 +34,35 @@ Only the unit test binary accepts the fixture signer and inert compiler. Linux u
 Proton drive links. These tests exercise file deployment without launching a runner or client.
 They do not qualify gameplay or a specific published Standalone runtime.
 
+## Verify catalog policy and recovery
+
+The full offline suites passed 105 tests on Windows and 111 on Linux including
+seven doctests each. Source checks, Clippy, rustdoc, both Rust and Python
+examples and the nine catalog checks passed. Disposable copies of Stagehand
+`83e8a2caf652f66f0392d0f946aff011a7acc0fb` used a path dependency on Backline.
+Each host passed the eleven `products::tests` cases and a separate consumer
+test of the empty catalog and Prelude handoff. No product setup executable
+or game was run.
+
+I compared the moved target traversal, serialized slot names, destination
+basenames and runtime layout variants with `27291a6`. The identifiers and
+path checks match. The manifest, lockfile and CLI schema are unchanged.
+
+Run `cargo test --locked --offline --lib malformed_journal` for the
+[interrupted recovery fixture](../tests/fixtures/interruption.rs). A valid
+second entry used to be undone before a bad first entry was refused. The
+fixture now checks that the files and journal stay intact for an invalid
+digest, an unsupported add-on and two proxy names on ZZZ. A valid journal
+still restores the prior inventory. A separate test checks both legacy and
+explicit Standalone receipts for invalid ownership.
+
+The [chain tests](../src/chain.rs) distinguish a parked legacy tool from
+an unexpected sibling during a custody transfer. Both readers reject linked
+compiler backups. The CLI tests check the game list against the schema,
+the order of legacy layouts and omission of the inert example from runtime
+layouts. The [route tests](../src/route.rs) exercise malformed tier keys
+on games with and without tier support.
+
 ## Verify the Prelude pin
 
 Run `cargo tree --offline --locked -i prelude-launch` and
@@ -120,6 +149,22 @@ For external placement, the test checked each artifact, the manifest and applica
 mapping. After disabling, removing and collecting the runtime, game files matched byte for byte.
 
 ## Measure local costs
+
+For the catalog refactor I compared separate optimized Windows builds of
+`27291a6` and the updated tree. The table shows the median of five run
+medians per build for the disposable example, with 30 samples per run.
+
+| Operation | Prior | Updated |
+| --- | ---: | ---: |
+| Current preview | 1.26 ms | 1.28 ms |
+| Managed preview | 1.43 ms | 1.47 ms |
+| Reserve current and cancel | 13.37 ms | 16.05 ms |
+
+The reservation result was slower in this sample. Its run medians ranged
+from 12.81 to 15.38 ms before and 13.21 to 18.97 ms after. The updated
+current preview ranged from 1.13 to 9.87 ms. These timings include local
+filesystem operations and process surveys. The comparison does not isolate
+the cause of that variability or establish a game performance budget.
 
 Run `cargo bench --locked --bench plan`. The [benchmark](../benches/plan.rs) warms each operation
 once and uses temporary files on NTFS or WSL's ext4. The table shows median and 95th percentile.

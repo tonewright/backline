@@ -7,27 +7,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::catalog::Slot;
 use crate::plan::{Change, Observation, Ownership, Receipt};
-use crate::release::Slot;
 use crate::store::Record;
-use crate::{Deployment, Error, Game, Intent, Placement, Release, Result, files, release, transaction};
-
-/// Runtime files installed beside the client. A layout never selects a different game.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RuntimeLayout {
-    /// DXGI proxy, D3D12 stub and startup module.
-    Proxy,
-    /// Single D3D12 runtime with no DXGI or startup module.
-    Standalone,
-}
-
-impl Game {
-    /// Supported local layouts in default-first order. Empty for other placements.
-    pub fn runtime_layouts(self, placement: Placement) -> &'static [RuntimeLayout] {
-        if placement == Placement::GameLocal { self.spec().local.layouts() } else { &[] }
-    }
-}
+use crate::{Deployment, Error, Game, Intent, Placement, Release, Result, RuntimeLayout, cache, files, release};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -42,7 +25,7 @@ impl Receipt {
         if self.runtime.is_some() {
             return None;
         }
-        self.layout.or_else(|| game.runtime_layouts(Placement::GameLocal).first().copied())
+        self.layout.or_else(|| game.legacy_layout())
     }
 
     pub fn rollback_for(&self, intent: &Intent) -> Result<Option<Rollback>> {
@@ -60,21 +43,28 @@ impl Receipt {
 impl Record {
     pub(crate) fn validate_layout(&self) -> Result<()> {
         let old = &self.current;
+        let game = self.target.game;
+        // A receipt can acknowledge only destinations the registered game can own.
+        if old.slots.keys().any(|&slot| !game.runtime_slot(slot))
+            || old.addons.iter().any(|(&source, item)| source != item.addon.source()
+                || !game.spec().addons.contains(&item.location())) {
+            return Err(Error::Record);
+        }
         let Some(layout) = old.layout else {
             return if self.format == 1 && old.rollback.is_none() { Ok(()) } else { Err(Error::Record) };
         };
-        if self.format != 2 || !self.target.game.runtime_layouts(self.target.placement).contains(&layout)
+        if self.format != 2 || !game.runtime_layouts(self.target.placement).contains(&layout)
             || old.version.is_none() || old.external.is_some() || !old.addons.is_empty() {
             return Err(Error::Record);
         }
-        if self.target.game.spec().local.reversible() {
-            check_slots(self.target.game, layout, &old.slots)?;
+        if game.reversible() {
+            check_slots(game, layout, &old.slots)?;
         }
         if let Some(saved) = &old.rollback {
-            if !self.target.game.spec().local.reversible() || layout != RuntimeLayout::Standalone {
+            if !game.reversible() || layout != RuntimeLayout::Standalone {
                 return Err(Error::Record);
             }
-            check_slots(self.target.game, RuntimeLayout::Proxy, &saved.slots)?;
+            check_slots(game, RuntimeLayout::Proxy, &saved.slots)?;
             for slot in [Slot::Compiler, Slot::Schema] {
                 let prior = &saved.slots[&slot];
                 let now = &old.slots[&slot];
@@ -108,7 +98,7 @@ impl Record {
             Intent::Disable | Intent::Remove | Intent::Delegate { .. } | Intent::Reclaim { .. } => return Ok(None),
         };
         let release = store.source(game, layout)?.release(version, installed)?;
-        if game.spec().local.reversible() && old.layout.is_some() && old.version.as_deref() == Some(version) {
+        if game.strict_layout(old.layout) && old.version.as_deref() == Some(version) {
             exact(&release, &old.slots)?;
         }
         Ok(Some(release))
@@ -118,7 +108,7 @@ impl Record {
         use RuntimeLayout::*;
         let game = self.target.game;
         let old = &self.current;
-        if !game.spec().local.reversible() || self.target.placement != Placement::GameLocal || !old.addons.is_empty() {
+        if !game.reversible() || self.target.placement != Placement::GameLocal || !old.addons.is_empty() {
             return Err(Error::Blocked);
         }
         let version = old.version.as_deref().ok_or(Error::Blocked)?;
@@ -140,24 +130,23 @@ impl Record {
         let cache = files::directory(&store.objects())?;
         let additional = next.artifacts().iter().filter(|a| previous.artifact(a.slot) != Some(*a));
         for entry in previous.artifacts().iter().chain(additional) {
-            transaction::verify(&cache, &entry.sha256, Some(entry))?;
+            cache::verify(&cache, &entry.sha256, Some(entry))?;
         }
         if let Some(original) = &old.slots[&Slot::Compiler].original {
-            transaction::verify(&cache, original, None)?;
+            cache::verify(&cache, original, None)?;
         }
         Ok(next)
     }
 }
 
 fn check_slots(game: Game, layout: RuntimeLayout, slots: &BTreeMap<Slot, Ownership>) -> Result<()> {
-    for &slot in Slot::all(game) {
-        let required = layout == RuntimeLayout::Proxy || !matches!(slot, Slot::Startup | Slot::Dxgi);
-        if slots.contains_key(&slot) != required {
+    for &slot in game.slots() {
+        if slots.contains_key(&slot) != layout.includes(slot) {
             return Err(Error::Record);
         }
     }
     for (slot, item) in slots {
-        if !Slot::all(game).contains(slot) || !files::valid(&item.digest, 64)
+        if !game.slots().contains(slot) || !files::valid(&item.digest, 64)
             || item.borrowed && !matches!(slot, Slot::Schema | Slot::Compiler)
             || item.original.as_ref().is_some_and(|hash| *slot != Slot::Compiler || item.borrowed || !files::valid(hash, 64)) {
             return Err(Error::Record);
@@ -228,11 +217,5 @@ impl LayoutPreview {
             }
         }
         Self { before, after: LayoutImage::new(game, next, files) }
-    }
-}
-
-impl Observation {
-    pub(crate) fn inventory(&self) -> BTreeMap<&'static str, String> {
-        self.files.iter().map(|(slot, hash)| (slot.name(), hash.clone())).collect()
     }
 }

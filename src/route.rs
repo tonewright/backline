@@ -7,7 +7,8 @@ use std::ffi::OsString;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Game, Installation, Placement, Requirements, Result, store::Record};
+use crate::catalog::{ExternalPolicy, TexturePolicy};
+use crate::{Error, Installation, Placement, Requirements, Result, store::Record};
 
 /// What the external route requests. Neither case establishes the active renderer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -22,28 +23,12 @@ pub enum GraphicsSelection {
 #[derive(Clone, Copy, PartialEq)]
 enum Policy {
     Strict,
-    WuwaTrial,
+    External,
 }
 
 struct Selection {
     graphics: Option<&'static str>,
     tier: Option<&'static str>,
-}
-
-impl Game {
-    /// Arguments the launch owner must reconcile with the chosen route before preparing.
-    pub fn requirements(self) -> Requirements {
-        match self {
-            Game::Wuwa => Requirements {
-                graphics: &["-dx12", "-d3d12"], incompatible: &["-dx11", "-d3d11"],
-                tiers: wuwa::TIERS,
-            },
-            Game::Zzz => Requirements {
-                graphics: &["-force-d3d12"], incompatible: &["-force-d3d11"], tiers: &[],
-            },
-            Game::Example => Requirements { graphics: &[], incompatible: &[], tiers: &[] },
-        }
-    }
 }
 
 impl Requirements {
@@ -70,9 +55,9 @@ impl Requirements {
                 if selected.tier.replace(tier).is_some() {
                     return Err(ambiguous());
                 }
-            } else if wuwa::is_tier_option(arg) {
+            } else if TexturePolicy::reserved(arg) {
                 return Err(Error::Setup("unknown texture tier"));
-            } else if policy == Policy::WuwaTrial {
+            } else if policy == Policy::External {
                 return Err(Error::Setup("unknown external graphics or texture option"));
             }
         }
@@ -89,9 +74,7 @@ impl Installation {
     /// This does not reserve a start or prove that a launcher honors these arguments.
     pub fn preflight(&self, arguments: &[String]) -> Result<()> {
         let (_locks, record) = self.access(crate::access::Mode::Review)?;
-        if record.pending.is_some() {
-            return Err(Error::RecoveryRequired);
-        }
+        record.require_settled()?;
         self.opened(&record, false)?;
         crate::profile::check(&record)?;
         check_arguments(&record, arguments)
@@ -99,7 +82,7 @@ impl Installation {
 }
 
 pub(crate) fn check_direct(record: &Record, arguments: Option<&[OsString]>) -> Result<()> {
-    if record.target.game.example() {
+    if record.target.game.is_example() {
         return Ok(());
     }
     let args = arguments.ok_or(Error::Setup("use tokenized game arguments"))?;
@@ -110,11 +93,11 @@ pub(crate) fn check_direct(record: &Record, arguments: Option<&[OsString]>) -> R
 
 pub(crate) fn check_arguments(record: &Record, arguments: &[String]) -> Result<()> {
     let selected = record.target.game.requirements().select(arguments, Policy::Strict)?;
-    match record.target.game {
-        Game::Wuwa => {
+    match record.target.game.spec().textures {
+        Some(TexturePolicy::Wuwa) => {
             wuwa::content(record, selected.tier.ok_or(Error::Blocked)?, Policy::Strict)?;
         }
-        Game::Zzz | Game::Example => {}
+        None => {}
     }
     Ok(())
 }
@@ -130,15 +113,14 @@ pub(crate) fn external(record: &Record, options: &[String]) -> Result<ExternalOp
     if target.placement != Placement::GameLocal || !record.others.is_empty() {
         return Err(Error::Blocked);
     }
-    match target.game {
-        Game::Wuwa => wuwa::external(record, options),
-        Game::Zzz | Game::Example => Err(Error::Blocked),
+    match target.game.spec().external.ok_or(Error::Blocked)? {
+        ExternalPolicy::WindowsWuwa => wuwa::external(record, options),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::Game;
 
     #[test]
     fn route_is_case_insensitive_but_unambiguous() {
@@ -146,6 +128,10 @@ mod tests {
             &args.split_whitespace().map(String::from).collect::<Vec<_>>(),
         );
         check("-DX12 -krqlv=HD -extra").unwrap();
+        for arg in ["-krqlv", "-KRQLV=", "-krqlv=other", "-krqlv=hd=extra"] {
+            assert!(check(&format!("-dx12 -krqlv=sd {arg}")).is_err());
+            assert!(Game::Zzz.requirements().validate(&["-force-d3d12".into(), arg.into()]).is_err());
+        }
         for args in ["-dx11 -dx12 -krqlv=hd", "-dx12", "-krqlv=hd", "-dx12 -krqlv=sd -krqlv=hd"] {
             assert!(check(args).is_err());
         }

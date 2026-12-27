@@ -124,16 +124,12 @@ impl Installation {
 
     fn profile_idle(&self) -> Result<()> {
         let snapshot = crate::Snapshot::capture();
-        Game::SUPPORTED.into_iter().try_for_each(|game| self.store.check_idle(game, &snapshot))
+        Game::ALL.iter().copied().filter(|game| game.spec().section.is_some())
+            .try_for_each(|game| self.store.check_idle(game, &snapshot))
     }
 
     fn document(&self, record: &Record, edit: Edit) -> Result<(SettingsPlan, Document)> {
-        if record.current.external.is_some() {
-            return Err(Error::Blocked);
-        }
-        if record.pending.is_some() {
-            return Err(Error::RecoveryRequired);
-        }
+        record.require_editable()?;
         let opened = self.opened(record, edit == Edit::RemoveConsole)?;
         if !edit.runtime() && record.target.game.spec().custody && record.current.version.is_none()
             && (record.claiming() || !crate::graphics::occupants(&opened.dir)?.is_empty()) {

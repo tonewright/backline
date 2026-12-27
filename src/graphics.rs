@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
 
-use crate::release::Slot;
+use crate::catalog::Slot;
 use crate::{Error, Game, Result};
 
 /// Effective launch inputs. Supply enabled tools only, including any planned settings writers.
@@ -95,7 +95,7 @@ impl LaunchProfile {
         let mut claims: BTreeMap<Resource, Vec<String>> = BTreeMap::new();
         let mut api = None;
         let mut conflicts = Vec::new();
-        if !game.example() {
+        if !game.is_example() {
             api = Some(("runtime", GraphicsApi::D3d12));
             // The external route requires a clean proxy path, even for names absent from the release.
             for slot in PROXIES {
@@ -167,9 +167,9 @@ pub(crate) fn occupants(dir: &Dir) -> Result<Vec<&'static str>> {
 
 pub(crate) fn occupant(dir: &Dir, raw: &str) -> Result<Option<&'static str>> {
     let normalized = raw.trim_end_matches([' ', '.']);
-    let mut reserved = PROXIES.into_iter().filter_map(Resource::proxy).chain(crate::transaction::CHAINS);
+    let mut reserved = PROXIES.into_iter().filter_map(Resource::proxy).chain(crate::chain::NAMES);
     let slot = reserved.find(|slot| normalized.eq_ignore_ascii_case(slot));
-    if raw == "overtone-chain" && crate::addons::inactive_chain(dir)? {
+    if raw == crate::chain::ROOT && crate::chain::inactive(dir)? {
         return Ok(None);
     }
     Ok(slot)

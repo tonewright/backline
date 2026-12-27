@@ -5,25 +5,16 @@ use cap_fs_ext::{DirExt, MetadataExt};
 use cap_std::fs::Dir;
 
 use super::{ExternalOptions, GraphicsSelection, Policy};
+use crate::catalog::wuwa::{HD, SD, UHD};
 use crate::{Environment, Error, Result, files, store::Record};
-
-const SD: &str = "-krqlv=sd";
-const HD: &str = "-krqlv=hd";
-const UHD: &str = "-krqlv=uhd";
-pub(super) const TIERS: &[&str] = &[SD, HD, UHD];
-
-// Keep rejecting a misplaced or malformed tier switch even on routes without tiers.
-pub(super) fn is_tier_option(arg: &str) -> bool {
-    arg.split('=').next().is_some_and(|key| key.eq_ignore_ascii_case("-krqlv"))
-}
 
 pub(super) fn external(record: &Record, options: &[String]) -> Result<ExternalOptions> {
     if record.target.environment != Environment::Windows {
         return Err(Error::Blocked);
     }
-    let selected = record.target.game.requirements().select(options, Policy::WuwaTrial)?;
+    let selected = record.target.game.requirements().select(options, Policy::External)?;
     let tier = selected.tier.ok_or(Error::Blocked)?;
-    let content = content(record, tier, Policy::WuwaTrial)?;
+    let content = content(record, tier, Policy::External)?;
     let graphics = match selected.graphics {
         Some(_) => GraphicsSelection::ExplicitDx12,
         None => GraphicsSelection::ImplicitUnconfirmed,
@@ -101,13 +92,13 @@ fn tier(root: &Dir, folder: &str, policy: Policy) -> Result<Option<String>> {
             let read = |key: &str| version(listing["bundles"][key]["version"].as_str()?);
             (read("HD"), read("UHD"))
         }
-        Policy::WuwaTrial => {
+        Policy::External => {
             let listing: Listing = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
             (listing.bundles.hd.version, listing.bundles.uhd.version)
         }
     };
     let (a, b) = if folder == "HD" { (hd, uhd) } else { (uhd, hd) };
-    if policy == Policy::WuwaTrial && a.is_none() {
+    if policy == Policy::External && a.is_none() {
         return Err(invalid());
     }
     if let (Some(a), Some(b)) = (a, b) && a < b {

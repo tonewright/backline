@@ -94,3 +94,65 @@ fn final_readback_checks_retained_and_retired_files_before_committing() {
         assert_eq!(f.inventory(), before);
     }
 }
+
+#[test]
+fn malformed_journal_is_refused_before_any_undo() {
+    let f = Fixture::new(Game::Zzz);
+    let mut record = f.install.record().unwrap();
+    let original = f.inventory();
+    let hash = files::hash(b"created");
+    fs::write(f.bin.join(SCHEMA), b"created").unwrap();
+    let pending = f.inventory();
+    // Undo runs in reverse. The second entry is valid and must stay untouched.
+    let mut journal = serde_json::json!({
+        "token": files::token().unwrap(), "started": 2,
+        "changes": [
+            {"slot": "winmm", "before": null, "after": hash},
+            {"slot": "schema", "before": null, "after": hash}
+        ],
+    });
+    for (slot, digest) in [
+        ("winmm", hash.as_str()), ("dxgi", &hash), ("startup", &hash), ("d3d12", "invalid"),
+    ] {
+        journal["changes"][0]["slot"] = slot.into();
+        journal["changes"][0]["after"] = digest.into();
+        record.pending = Some(serde_json::from_value(journal.clone()).unwrap());
+        f.install.save(&record).unwrap();
+        assert!(matches!(f.install.recover(), Err(Error::Record)));
+        assert_eq!(f.inventory(), pending);
+        assert!(f.install.pending_deployment().unwrap().is_some());
+    }
+    journal["changes"][0]["after"] = hash.into();
+    record.pending = Some(serde_json::from_value(journal).unwrap());
+    f.install.save(&record).unwrap();
+    f.install.recover().unwrap();
+    assert_eq!(f.inventory(), original);
+}
+
+#[test]
+fn observed_proxy_names_do_not_grant_standalone_only_receipts_ownership() {
+    use crate::catalog::Slot;
+
+    for explicit in [false, true] {
+        let f = Fixture::new(Game::Zzz);
+        f.stage(Standalone, "1");
+        if explicit {
+            f.commit(Intent::Install { layout: Standalone, release: "1".into() });
+        } else {
+            f.commit(Intent::Ensure { release: "1".into() });
+        }
+        let mut record = f.install.record().unwrap();
+        let entry = record.current.slots[&Slot::D3d12].clone();
+        for slot in [Slot::Dxgi, Slot::Startup, Slot::Winmm, Slot::Example] {
+            record.current.slots.insert(slot, entry.clone());
+            f.install.save(&record).unwrap();
+            let before = f.inventory();
+            assert!(matches!(f.install.plan(Intent::Remove), Err(Error::Record)));
+            assert_eq!(f.inventory(), before);
+            record.current.slots.remove(&slot);
+        }
+        f.install.save(&record).unwrap();
+        f.commit(Intent::Remove);
+        assert_eq!(fs::read(f.bin.join("dxcompiler.dll")).unwrap(), b"original");
+    }
+}

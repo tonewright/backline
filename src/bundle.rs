@@ -12,8 +12,8 @@ use cap_fs_ext::DirExt;
 use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
 
+use crate::catalog::Slot;
 use crate::plan::{Ownership, Receipt};
-use crate::release::Slot;
 use crate::store::Record;
 use crate::{Action, Deployment, Error, Game, Installation, Intent, Placement, Plan, Progress};
 use crate::{Release, Report, Result, Step, files};
@@ -230,7 +230,7 @@ impl Installation {
                 if selection.publish && !installed && steps.is_empty() {
                     let cache = files::directory(&self.store.objects())?;
                     for item in selection.release.artifacts() {
-                        crate::transaction::verify(&cache, &item.sha256, Some(item))?;
+                        crate::cache::verify(&cache, &item.sha256, Some(item))?;
                     }
                 }
                 if selection.publish {

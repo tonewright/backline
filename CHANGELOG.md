@@ -4,6 +4,13 @@
 
 ### Deployment
 
+- Use the trusted game catalog for CLI capabilities, launch policy, layout
+  selection and deployment destinations. Rust callers can enumerate
+  `Game::ALL`, including the inert example. The CLI v1 response is unchanged.
+- Refuse ownership entries outside the game's allowed destinations. Check
+  every journal destination and both digests before applying or undoing files.
+  Preserve the pending journal on malformed input.
+
 - Use Prelude `d9ef142` through Backline’s re-export. Linux thread labels
   still block writes while visible. A label alone cannot confirm a client
   or clear an external hold after exit.

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::release::Slot;
+use crate::catalog::Slot;
 use crate::{Game, Release, Result, files};
 
 /// Desired state. Repair never adopts or replaces a different occupant.
@@ -189,6 +189,12 @@ pub(crate) struct Observation {
     pub compiler_backup: Option<String>,
 }
 
+impl Observation {
+    pub(crate) fn inventory(&self) -> BTreeMap<&'static str, String> {
+        self.files.iter().map(|(slot, hash)| (slot.name(), hash.clone())).collect()
+    }
+}
+
 pub(crate) fn build(
     game: Game, id: &str, intent: Intent, old: &Receipt, release: Option<&Release>, seen: Observation,
 ) -> Result<Plan> {
@@ -206,11 +212,11 @@ pub(crate) fn build(
         generation: old.generation,
         ..Receipt::default()
     };
-    let strict = game.spec().local.reversible() && (next.layout.is_some() || old.layout.is_some());
+    let strict = game.strict_layout(next.layout.or(old.layout));
     let mut changes = Vec::new();
     let mut steps = Vec::new();
     // Retire old activation in reverse dependency order before installing replacements.
-    let slots = Slot::all(game);
+    let slots = game.slots();
     let retiring = slots.iter().rev().filter(|&&slot| desired(slot).is_none());
     let installing = slots.iter().filter(|&&slot| desired(slot).is_some());
     for &slot in retiring.chain(installing) {
@@ -304,7 +310,7 @@ fn decide(
     wanted: Option<&String>,
 ) -> Option<(Action, Option<&'static str>)> {
     use Action::*;
-    let module = matches!(slot, Slot::Dxgi | Slot::D3d12 | Slot::Startup);
+    let module = slot.is_module();
     if matches!(intent, Intent::Migrate { .. }) && before.is_some() && wanted.is_some() {
         if before == wanted && ours.is_none_or(|o| o.borrowed) && (module || slot == Slot::Compiler) {
             return Some((Adopt, Some("verified_release")));
@@ -344,8 +350,7 @@ fn decide(
             _ => (Keep, None),
         });
     }
-    if slot == Slot::Dxgi && game.spec().local == crate::catalog::LocalRuntime::StandaloneOnly
-        && before.is_some() && intent != &Intent::Remove {
+    if slot == Slot::Dxgi && game.forbids_dxgi() && before.is_some() && intent != &Intent::Remove {
         return Some((Block, Some("incompatible_dxgi")));
     }
     None

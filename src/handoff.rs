@@ -189,9 +189,7 @@ impl Installation {
     fn reserve(
         &self, record: &crate::store::Record, report: Report, request: Request<'_>,
     ) -> Result<Reservation> {
-        if record.pending.is_some() {
-            return Err(Error::RecoveryRequired);
-        }
+        record.require_settled()?;
         let opened = self.opened(record, false)?;
         let (revision, activation) = request.authorization(self, record, &opened)?;
         record.recheck_custody()?;

@@ -85,6 +85,14 @@ Backline saves originals and journals each attempted change. A successful commit
 the receipt and clears the journal together. On error, Backline tries to undo attempted steps
 in reverse order.
 
+Backline checks the entire journal's token, progress, destinations and digest
+syntax before changing the first destination. It still checks actual file
+contents at each step. A game can inspect more names than it can own. For
+example, ZZZ inspects DXGI for conflicts and cannot claim or restore it.
+If a receipt claims an unsupported destination or a journal fails structural
+validation, keep the state and originals intact for review. A `record_invalid`
+error grants no permission to clear pending work.
+
 1. Close the game and stop pending launches. Check `status.recovery_required`.
 2. Compare [pending approval](CUSTODY.md#recover-an-interrupted-claim) with your checkpoint.
    Use `recover_revision` for a match. For older journals, review `recover` separately.

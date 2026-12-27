@@ -3,9 +3,40 @@
 
 use std::collections::BTreeSet;
 
+use cap_std::fs::Dir;
 use serde::Serialize;
 
-use crate::{Deployment, Error, Game, Result, files};
+use crate::{Artifact, Deployment, Error, Game, Result, files};
+
+// Missing and damaged objects can be fetched again. A signed length mismatch is inconsistent
+// metadata even when the bytes have the expected digest.
+fn verified_size(cache: &Dir, hash: &str, artifact: Option<&Artifact>) -> Result<Option<u64>> {
+    if !files::valid(hash, 64) || artifact.is_some_and(|entry| entry.sha256 != hash) {
+        return Err(Error::Record);
+    }
+    let Some((found, size)) = files::content(cache, hash)? else { return Ok(None) };
+    if found != hash {
+        return Ok(None);
+    }
+    if let Some(entry) = artifact {
+        entry.check_size(size)?;
+    }
+    Ok(Some(size))
+}
+
+impl Artifact {
+    pub(crate) fn cached_size(&self, cache: &Dir) -> Result<Option<u64>> {
+        verified_size(cache, &self.sha256, Some(self))
+    }
+}
+
+pub(crate) fn verify(cache: &Dir, hash: &str, artifact: Option<&Artifact>) -> Result<()> {
+    match verified_size(cache, hash, artifact)? {
+        Some(_) => Ok(()),
+        None if artifact.is_none() => Err(Error::MissingOriginal),
+        None => Err(Error::Release("missing or damaged staged file")),
+    }
+}
 
 /// Reclaimable verified release artifacts. Each object can be fetched again independently.
 #[derive(Debug, Serialize)]
@@ -27,27 +58,6 @@ impl Deployment {
     /// Remove only reviewed, reproducible objects from the default release.
     pub fn evict(&self, game: Game, version: &str, revision: &str) -> Result<()> {
         self.source(game, None)?.evict(version, revision)
-    }
-
-    pub(crate) fn receipts(&self, mut visit: impl FnMut(crate::plan::Receipt)) -> Result<()> {
-        self.records(|_, record| {
-            if record.pending.is_some() {
-                return Err(Error::RecoveryRequired);
-            }
-            visit(record.current);
-            Ok(())
-        })
-    }
-
-    pub(crate) fn records(&self, mut visit: impl FnMut(&str, crate::store::Record) -> Result<()>) -> Result<()> {
-        for entry in std::fs::read_dir(&self.base)? {
-            let name = entry?.file_name();
-            let Some(name) = name.to_str() else { continue };
-            let Some(key) = name.strip_suffix(".json").filter(|s| files::valid(s, 64)) else { continue };
-            let record = crate::store::Record::load(self, key)?.ok_or(Error::Record)?;
-            visit(key, record)?;
-        }
-        Ok(())
     }
 }
 
@@ -89,13 +99,40 @@ impl crate::Source<'_> {
             if !pinned.insert(item.sha256.clone()) {
                 continue;
             }
-            if let Some((hash, size)) = files::content(&cache, &item.sha256)? && hash == item.sha256 {
-                item.check_size(size)?;
-                objects.push(hash);
+            if let Some(size) = item.cached_size(&cache)? {
+                objects.push(item.sha256.clone());
                 bytes += size;
             }
         }
         let revision = files::fingerprint(&(&self.store.base, self.game, &release, &objects, bytes))?;
         Ok(Eviction { objects, bytes, revision })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn an_unavailable_original_is_not_an_unfinished_transaction() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = files::directory(root.path()).unwrap();
+        let hash = files::hash(b"lost original");
+        assert!(matches!(verify(&cache, &hash, None), Err(Error::MissingOriginal)));
+        fs::write(root.path().join(&hash), "damaged").unwrap();
+        assert!(matches!(verify(&cache, &hash, None), Err(Error::MissingOriginal)));
+    }
+
+    #[test]
+    fn cached_payload_must_also_match_the_signed_length() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = files::directory(root.path()).unwrap();
+        let item = crate::Release::example("demo-1").unwrap().artifacts.remove(0);
+        fs::write(root.path().join(&item.sha256), "demo-1").unwrap();
+        verify(&cache, &item.sha256, Some(&item)).unwrap();
+        let wrong = crate::Artifact { size: Some(5), ..item };
+        assert!(matches!(verify(&cache, &wrong.sha256, Some(&wrong)), Err(Error::Release(_))));
     }
 }

@@ -111,9 +111,7 @@ impl Installation {
     /// Hold a shared lease during bounded product reads. Deny new starts and writes until drop.
     pub fn read_guard(&self) -> Result<ReadGuard> {
         let (locks, record) = self.access(Mode::Read)?;
-        if record.pending.is_some() {
-            return Err(Error::RecoveryRequired);
-        }
+        record.require_settled()?;
         let guard = ReadGuard { _locks: locks, install: self.clone(), record };
         guard.check()?;
         Ok(guard)

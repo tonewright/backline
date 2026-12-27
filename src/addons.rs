@@ -5,12 +5,11 @@ mod markers;
 
 use std::collections::BTreeMap;
 
-use cap_fs_ext::DirExt;
 use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
 
+use crate::catalog::Slot;
 use crate::plan::{Change, Observation, Receipt};
-use crate::release::Slot;
 use crate::{Action, Error, Game, Intent, Result, Step, files};
 
 /// Existing tool identified and explicitly approved by the owner at its current digest.
@@ -62,11 +61,6 @@ impl Addon {
     }
 }
 
-pub(crate) const EXTRA: [Slot; 6] = [
-    Slot::ReshadeDxgi, Slot::ReshadeD3d12, Slot::Winmm,
-    Slot::DisabledDxgi, Slot::DisabledD3d12, Slot::DisabledWinmm,
-];
-
 fn disabled(slot: Slot) -> Slot {
     match slot {
         Slot::ReshadeDxgi => Slot::DisabledDxgi,
@@ -97,19 +91,8 @@ impl Relocation {
     }
 }
 
-pub(crate) fn inactive_chain(dir: &Dir) -> Result<bool> {
-    let chain = dir.open_dir_nofollow("overtone-chain")?;
-    for entry in chain.entries()? {
-        let entry = entry?;
-        if !entry.file_type()?.is_dir() || !matches!(entry.file_name().to_str(), Some("off" | "kept")) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
 pub(crate) fn inspect(dir: &Dir, seen: &mut Observation, intent: &Intent, receipt: &Receipt) -> Result<()> {
-    for slot in EXTRA {
+    for &slot in crate::catalog::ADDONS {
         let managed = receipt.addons.values().any(|a| a.location() == slot);
         let counterpart = receipt.addons.values().any(|a| {
             let at = a.addon.destination();
@@ -237,16 +220,4 @@ pub(crate) fn managed(receipt: &Receipt, name: &str) -> bool {
 
 pub(crate) fn selected(intent: &Intent, slot: Slot) -> bool {
     matches!(intent, Intent::Migrate { addons, .. } if addons.iter().any(|a| a.source() == slot))
-}
-
-pub(crate) fn compiler_backup(dir: &Dir) -> Result<Option<std::fs::File>> {
-    let mut parent = dir.try_clone()?;
-    for name in ["overtone-chain", "kept", "game"] {
-        match parent.open_dir_nofollow(name) {
-            Ok(next) => parent = next,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e.into()),
-        }
-    }
-    files::open(&parent, "dxcompiler.dll")
 }

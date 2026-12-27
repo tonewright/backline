@@ -2,6 +2,7 @@
 
 | Task | Guide |
 | --- | --- |
+| Follow a deployment from trusted description to recovery | [Architecture](docs/ARCHITECTURE.md) |
 | Try a local example | [Quickstart](README.md) |
 | Find and guard installations, register and deploy | [Launcher integration](docs/INTEGRATION.md) |
 | Reconcile signed catalogs and stage a reviewed release | [Stagehand catalog handoff](docs/CATALOG.md) |

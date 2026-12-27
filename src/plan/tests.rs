@@ -5,7 +5,7 @@ use super::*;
 use crate::Artifact;
 
 fn fixture(game: Game) -> Release {
-    let slots = Slot::all(game).iter().copied().filter(|s| game == Game::Wuwa || *s <= Slot::D3d12);
+    let slots = game.slots().iter().copied().filter(|s| game == Game::Wuwa || *s <= Slot::D3d12);
     let artifacts = slots.map(|slot| Artifact {
         slot, name: slot.name().into(), destination: slot.name().into(), size: Some(1),
         sha256: files::hash(slot.name().as_bytes()), url: String::new(),

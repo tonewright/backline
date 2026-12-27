@@ -130,7 +130,7 @@ impl<'a> Source<'a> {
 
     /// Accept a signed index from outside all protected roots. Even a withdrawal advances the floor.
     pub fn resolve(&self, version: &str, directory: &Path) -> Result<Release> {
-        if self.game.example() {
+        if self.game.is_example() {
             self.check(None)?;
             return Release::example(version);
         }
@@ -155,7 +155,7 @@ impl<'a> Source<'a> {
     }
 
     pub(crate) fn release(&self, version: &str, installed: bool) -> Result<Release> {
-        if self.game.example() {
+        if self.game.is_example() {
             self.check(None)?;
             return Release::example(version);
         }
@@ -168,7 +168,7 @@ impl<'a> Source<'a> {
         let cache = files::directory(&self.store.objects())?;
         let mut missing = Vec::new();
         for entry in self.release(version, false)?.artifacts {
-            if !cached(&cache, &entry)? {
+            if entry.cached_size(&cache)?.is_none() {
                 missing.push(entry);
             }
         }
@@ -194,10 +194,10 @@ impl<'a> Source<'a> {
             if !proceed(crate::Progress { name: &entry.name, completed, total: release.artifacts.len() }) {
                 return Err(Error::Cancelled);
             }
-            if cached(&cache, entry)? {
+            if entry.cached_size(&cache)?.is_some() {
                 continue;
             }
-            if self.game.example() {
+            if self.game.is_example() {
                 files::cache(&self.store.objects(), version.as_bytes(), &entry.sha256, entry.size)?;
             } else {
                 let dir = match &input {
@@ -210,12 +210,4 @@ impl<'a> Source<'a> {
         }
         Ok(release)
     }
-}
-
-fn cached(cache: &cap_std::fs::Dir, entry: &crate::Artifact) -> Result<bool> {
-    if let Some((hash, size)) = files::content(cache, &entry.sha256)? && hash == entry.sha256 {
-        entry.check_size(size)?;
-        return Ok(true);
-    }
-    Ok(false)
 }

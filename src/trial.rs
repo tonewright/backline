@@ -32,9 +32,7 @@ impl Installation {
     /// Use [Self::preflight] for direct starts and [Self::prepare_external_trial] to reserve.
     pub fn preflight_external(&self, options: &[String]) -> Result<ExternalPreflight> {
         let (_locks, record) = self.access(Mode::Review)?;
-        if record.pending.is_some() {
-            return Err(Error::RecoveryRequired);
-        }
+        record.require_settled()?;
         self.opened(&record, false)?;
         let review = self.external_review(&record, options)?;
         record.recheck_custody()?;
