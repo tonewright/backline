@@ -290,6 +290,13 @@ impl Installation {
                 files::cache(&self.store.objects(), input, before, None)?;
             }
         }
+        // The host can revoke a selection during a progress callback. Undo never needs that authority.
+        let check_selection = || -> Result<()> {
+            if let Some(id) = &plan.next.development {
+                self.store.build_for(game, id)?;
+            }
+            Ok(())
+        };
         let approval = pending::Approval::new(self, &plan);
         let journal = Journal { approval: Some(approval), token: files::token()?, started: 0, changes: plan.changes };
         let outcome = self.run(game, dir, &cache, &journal, false, |started| {
@@ -297,6 +304,7 @@ impl Installation {
             if !proceed(crate::Progress { name, completed: started - 1, total: journal.changes.len() }) {
                 return Err(Error::Cancelled);
             }
+            check_selection()?;
             self.store.idle(game)?;
             record.pending = Some(Journal {
                 approval: journal.approval.clone(), started, token: journal.token.clone(), changes: journal.changes.clone(),
@@ -312,7 +320,7 @@ impl Installation {
                 }
                 self.store.idle(game)?;
             }
-            Ok(())
+            check_selection()
         });
         if let Err(failure) = outcome {
             if record.pending.is_some() && self.undo(record, dir, &cache).is_err() {

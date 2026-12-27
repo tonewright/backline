@@ -371,6 +371,18 @@ fn development_play_binds_exact_build_route_and_live_files() {
         assert!(plan.apply(&f.install).is_err());
         assert!(f.status().origin().is_none());
         let enrollment = bind(&mut f, &a);
+        let before = f.inventory();
+        let result = f.install.apply_with_progress(select(&a), &plan.revision, |progress| {
+            if progress.completed == 1 {
+                enrollment.revoked.store(true, Ordering::SeqCst);
+            }
+            true
+        });
+        assert!(matches!(result, Err(Error::Blocked)));
+        assert_eq!(f.inventory(), before);
+        assert!(plain.pending_deployment().unwrap().is_none());
+        assert!(f.status().origin().is_none());
+        let enrollment = bind(&mut f, &a);
         f.commit(select(&a));
         let install = &f.install;
         let base = f.temp.path();

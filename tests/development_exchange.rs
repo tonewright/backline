@@ -122,8 +122,12 @@ fn both_producer_vectors_require_live_authority_and_exact_roles() {
         let scratch = tempfile::tempdir().unwrap();
         let store = Deployment::open(scratch.path()).unwrap().with_development(&authorized);
         let source = store.source(vector.game);
-        assert!(matches!(source.stage_development(&authorized, scratch.path()), Err(Error::Blocked)));
+        assert!(matches!(source.stage_development(&second, scratch.path()), Err(Error::Blocked)));
+        assert!(matches!(source.stage_development(&authorized, scratch.path()), Err(Error::SharedStoreRequired)));
+        *reader.current.lock().unwrap() = Some(first.id().as_str().into());
+        assert!(matches!(source.stage_development(&authorized, scratch.path()), Err(Error::Stale)));
         *reader.current.lock().unwrap() = None;
+        assert!(matches!(source.stage_development(&authorized, scratch.path()), Err(Error::Blocked)));
         assert!(authorized.recheck(reader.as_ref()).is_err());
         assert!(authorized.authorize(reader.clone()).is_err());
     }

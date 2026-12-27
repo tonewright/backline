@@ -9,8 +9,9 @@
   [recover without producer access](docs/HOST-BUILDS.md#reopen-without-development-authority).
 - Verify [local development evidence](docs/HOST-BUILDS.md) with one parser
   and a fresh host authority lookup. The `development-fixtures` feature
-  includes inert vectors for both games. Development deployment and Play
-  remain disabled for consumers. Match the new `SelectDevelopment`
+  includes inert vectors for both games. Trusted native hosts can stage,
+  select, repair and authorize Play with live enrollment. Recheck authority
+  during apply and roll back on revocation. Match the new `SelectDevelopment`
   and `ReturnToSigned` intents explicitly. Upgrade all hosts before use.
   Development receipts use format 3 and carry a separate build identity.
 

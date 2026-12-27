@@ -226,7 +226,7 @@ impl DevelopmentBuild {
     }
 
     /// Attach the live host reader for this operation. Discard the result when leaving the host lock.
-    /// This does not enable deployment or Play in a consumer build.
+    /// Only a trusted native host may supply this reader. Renew it after consent or restart.
     pub fn authorize(&self, authority: Arc<dyn DevelopmentAuthority>) -> Result<Self> {
         self.recheck(authority.as_ref())?;
         let mut verified = self.clone();
@@ -235,10 +235,6 @@ impl DevelopmentBuild {
     }
 
     fn require_authority(&self) -> Result<()> {
-        // The exchange feature exposes inert data only. It must never enable deployment or Play.
-        if !cfg!(test) {
-            return Err(Error::Blocked);
-        }
         let reader = self.authority.as_ref().ok_or(Error::Blocked)?;
         self.recheck(reader.0.as_ref())
     }
@@ -282,7 +278,7 @@ impl std::fmt::Debug for Reader {
 impl Deployment {
     /// Scope a clone of this store to one verified build. No trust is persisted.
     /// Hold the host's authority lock and discard this handle and its targets when the lock ends.
-    /// Development placement and Play remain disabled outside internal disposable tests.
+    /// Selection, repair and Play require a live reader attached by [DevelopmentBuild::authorize].
     pub fn with_development(&self, build: &DevelopmentBuild) -> Self {
         let mut scoped = self.clone();
         scoped.development = Some(Arc::new(build.clone()));
@@ -324,6 +320,7 @@ impl Source<'_> {
                 files::cache(&self.store.objects(), file, &entry.sha256, entry.size)?;
             }
         }
+        build.require_authority()?;
         Ok(build.id.clone())
     }
 }

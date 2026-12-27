@@ -8,12 +8,12 @@ Backline verifies the signed selection, lengths, digests and compiler pin.
 [Review and stage](CATALOG.md) that release through the shared store. Use
 Install for a clean target or an approved Ensure to change a managed release.
 
-**Development staging, placement and Play are disabled in consumer builds.**
-The local exchange API verifies evidence and reads current authority. The
-`development-fixtures` feature only adds inert vectors. Only Backline's internal
-tests exercise development deployment. Keep host actions unavailable pending
-producer, consumer and enrollment agreement. Stagehand's `Installed::Development`
-alone carries no placement authority. Older readers must stop on a development receipt.
+**Only a trusted native host may authorize a development build.**
+The host supplies protected enrollment and current selection under its locks.
+Keep this path out of manager requests, CLI input and ordinary signed calls.
+The `development-fixtures` feature only adds inert vectors. Stagehand's
+`Installed::Development` alone carries no placement authority. Older readers
+must stop on a development receipt.
 
 ## Start a current signed ZZZ binding on Windows
 
@@ -173,13 +173,20 @@ The portable test vectors use synthetic revision, dirty and tree values only.
 
 ## Review and checkpoint a switch
 
-The following operations describe the internal disposable tests. They do
-not enable a consumer deployment. The verified build with its attached
-authority goes to `store.source(game).stage_development(&build, &directory)`
-and `store.with_development(&build)`. Reopen the same installation ID.
-Both producer outputs must be present even on cache hits. The independently
-pinned compiler may come from cache. Development never updates the signed
-catalog. A supplied `at_catalog` observation must still match.
+After verifying the selected evidence, attach fresh authority with
+`let authorized = build.authorize(reader)?`. Pass that handle to
+`store.source(game).stage_development(&authorized, &directory)?`.
+Both producer outputs must be present even on cache hits. Supply the
+independently pinned compiler separately if absent from the cache.
+Development never updates the signed catalog. A supplied `at_catalog`
+observation must still match.
+
+For each review and apply, renew authority and reopen the same registration
+with `store.with_development(&authorized).target(&id)?`. Keep the product
+reference and producer inventory locks throughout each operation. Backline
+calls the reader during planning, after progress callbacks before each write
+and before committing the receipt. Loss of authority stops the change and
+uses the normal rollback path. The reader must never reenter Backline.
 
 Use `install.review(intent)` under the ordinary read guard. Compare
 `guard.origin()`, `status.origin()` and `local.before.origin()`. Save both
@@ -231,11 +238,12 @@ identity-only commit even when the file list in `Report::changed` is empty.
 
 ## Play a development build
 
-In internal fixtures, on a fresh authorized handle, call `prepare_development(build.id())` for a
+On a freshly authorized handle, call `prepare_development(build.id())` for a
 direct tokenized Windows or UMU launch. Consume with `begin_launch`. Apply the
 same graphics, tier and observation rules as for signed Play. For Windows
 WuWa manual Play, use `review_development_play(&options)`, bind the full
 review and route to consent, then `prepare_development_play(&review)` and
-`begin_external_play(&token, &fresh_options)`. Never fall back to another
+`begin_external_play(&token, &fresh_options)`. Renew host authority at both
+reservation and consumption. Never fall back to another
 route after refusal. Persist and [resume observation](#resume-observation-after-a-restart)
 on the ordinary handle even if the build is no longer authorized.

@@ -39,7 +39,8 @@ Run `cargo test --locked --offline --features development-fixtures --test develo
 The [standalone consumer](../tests/development_exchange.rs) needs no sibling
 checkout. It verifies two generations for each game, the shared inert outputs,
 the exact ID, current selection, invalidated enrollment, changed payload and
-the consumer staging refusal. The feature adds test data only.
+staging refusals for missing, stale or revoked authority and a private
+store outside the shared user location. The feature adds test data only.
 
 The [vectors](../tests/fixtures/development-v1.json) use Overtone's inert
 `runtime-producer.test.ts` fixture parameterized for each game. A disposable
