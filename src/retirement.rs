@@ -36,7 +36,7 @@ pub enum DirectoryState {
     Inaccessible,
 }
 
-/// A review of a stale WuWa registration. Retirement never changes game files.
+/// A review of a stale game-local registration. Retirement never changes game files.
 #[derive(Debug, Serialize)]
 pub struct Retirement {
     /// Registered game root.

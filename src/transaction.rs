@@ -104,8 +104,8 @@ impl Installation {
             }
         }).collect();
         for slot in game.spec().addons {
-            if let Some(hash) = files::digest(&opened.dir, slot.name())? {
-                slots.push(Occupant { name: slot.name(), sha256: Some(hash), drifted: false, owned: false });
+            if let Some(hash) = observed.files.get(slot) {
+                slots.push(Occupant { name: slot.name(), sha256: Some(hash.clone()), drifted: false, owned: false });
             }
         }
         Ok(Inspection { layout: record.current.selected(game), slots, conflicts: observed.conflicts })
@@ -251,10 +251,17 @@ impl Installation {
             });
             self.save(record)
         }).and_then(|()| {
-            if record.strict_layout(plan.next.layout) {
+            if !game.is_example() {
                 let local = plan.local.as_ref().ok_or(Error::Record)?;
                 let opened = self.opened(record, plan.intent == Intent::Remove)?;
-                let found = observe(&opened.dir, game, Scan::Layout)?;
+                let scan = if record.strict_layout(plan.next.layout) {
+                    Scan::Layout
+                } else if plan.intent == Intent::Remove {
+                    Scan::Passive
+                } else {
+                    Scan::Active
+                };
+                let found = observe(&opened.dir, game, scan)?;
                 if !found.conflicts.is_empty() || found.inventory() != local.after.files {
                     return Err(Error::Stale);
                 }

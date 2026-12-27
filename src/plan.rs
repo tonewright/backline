@@ -72,7 +72,7 @@ pub struct Step {
 pub struct Plan {
     /// Game-local runtime after a successful commit, if any.
     pub layout: Option<crate::RuntimeLayout>,
-    /// Fixed-slot inventories for ready game-local plans with an explicit current or next layout.
+    /// Fixed-slot inventories for ready game-local plans with a current or next runtime.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub local: Option<crate::LayoutPreview>,
     /// Every local binding affected by this plan, included in the approval.
@@ -226,7 +226,8 @@ pub(crate) fn build(
         next.generation = old.generation.checked_add(1).ok_or(crate::Error::Record)?;
     }
     let ready = !steps.iter().any(|s| s.action == Action::Block);
-    let local = (explicit.is_some() && ready).then(|| crate::LayoutPreview::new(game, old, &next, &seen, &changes));
+    let local = (ready && (old.selected(game).is_some() || next.selected(game).is_some()))
+       .then(|| crate::LayoutPreview::new(game, old, &next, &seen, &changes));
     let revision = if explicit.is_some() {
         files::fingerprint(&(2, id, &intent, old, &next, release, &seen, &steps))?
     } else {

@@ -86,7 +86,7 @@ field. Upgrade all participating callers together. Older readers may refuse the 
    `can_reactivate` permits a separate `reactivate(&revision)` after revalidation.
    Inspect the original files before deploying or starting.
 
-This recovery path covers game-local WuWa only. See [CLI operations](PROTOCOL.md#ownership-and-recovery).
+This recovery path covers game-local WuWa and ZZZ. See [CLI operations](PROTOCOL.md#ownership-and-recovery).
 
 ## Recover a deployment
 

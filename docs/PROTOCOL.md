@@ -114,10 +114,9 @@ generation without changing files.
 | `{"action":"remove"}` | Restore game files or release the external selection |
 | `{"action":"disable"}` | Suspend a managed external runtime |
 
-Ready game-local plans include `preview.local` when the current or next receipt
-has an explicit layout. This covers [WuWa](ONE-WAY-IN.md) and ZZZ Standalone,
-including an unchanged `ensure` and the last removal. Blocked plans and plans
-using only inferred legacy defaults omit it.
+Ready game-local plans for [WuWa](ONE-WAY-IN.md) and ZZZ include `preview.local`
+when installing, updating, repairing or removing a deployment. This includes
+unchanged `ensure` and supported v1 ZZZ receipts. Blocked plans omit it.
 
 Compare `preview.local.before` and `preview.local.after`. Each gives `release`,
 `layout`, `files` (fixed basename to SHA-256), `borrowed` and `original_compiler`.

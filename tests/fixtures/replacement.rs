@@ -12,7 +12,7 @@ fn replace(f: &Fixture) -> PathBuf {
     let moved = f.bin.with_file_name("previous");
     fs::rename(&f.bin, &moved).unwrap();
     fs::create_dir(&f.bin).unwrap();
-    fs::write(f.bin.join(Game::Wuwa.images()[1]), b"new client").unwrap();
+    fs::write(f.bin.join(f.game.images()[1]), b"new client").unwrap();
     fs::write(f.bin.join("dxgi.dll"), b"foreign").unwrap();
     moved
 }
@@ -131,4 +131,29 @@ fn links_in_place_of_the_client_directory_are_not_replacements() {
     let review = f.install.retirement().unwrap();
     assert_eq!(review.state, DirectoryState::Inaccessible);
     assert!(!review.ready);
+}
+
+#[test]
+fn signed_games_require_one_store_and_review_a_replaced_directory() {
+    for game in [Game::Wuwa, Game::Zzz] {
+        let f = Fixture::new(game);
+        f.fresh(Standalone);
+        let target = f.install.record().unwrap().target;
+        let other = Deployment::open(f.temp.path().join("other-store")).unwrap();
+        assert!(matches!(other.register(target.clone()), Err(Error::SharedStoreRequired)));
+        let store = &f.install.store;
+        let moved = replace(&f);
+        let replacement = f.inventory();
+        assert!(matches!(store.register(target.clone()), Err(Error::Replacement)));
+        assert!(f.install.unregister().is_err());
+        let plan = f.install.retirement().unwrap();
+        assert!(plan.ready);
+        assert_eq!(plan.originals["dxcompiler.dll"], files::hash(b"original"));
+        f.install.retire(&plan.revision).unwrap();
+        assert!(matches!(store.register(target.clone()), Err(Error::Replacement)));
+        assert_eq!(store.review_registration(&target).unwrap().prior_bindings, plan.bindings);
+        assert_eq!(f.inventory(), replacement);
+        assert_eq!(fs::read(moved.join("dxcompiler.dll")).unwrap(), COMPILER);
+        assert_eq!(fs::read(f.cached(b"original")).unwrap(), b"original");
+    }
 }

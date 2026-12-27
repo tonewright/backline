@@ -23,7 +23,7 @@ pub(super) enum Scan {
 pub(super) fn observe(dir: &Dir, game: Game, scan: Scan) -> Result<Observation> {
     let conflicts = scan_directory(dir, game, matches!(scan, Scan::Layout))?;
     let mut seen = Observation { conflicts, ..Observation::default() };
-    for &slot in game.slots() {
+    for &slot in game.slots().iter().chain(game.spec().addons) {
         if let Some((digest, size)) = files::content(dir, slot.name())? {
             seen.sizes.insert(slot, size);
             seen.files.insert(slot, digest);

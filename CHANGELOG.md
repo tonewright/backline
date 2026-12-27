@@ -4,6 +4,10 @@
 
 ### Standalone deployment
 
+- Require the shared user store and replacement review for both games.
+  Check retained files before commit and include parked WuWa tools and
+  supported v1 ZZZ deployments in reviewed inventories.
+
 - **Breaking change.** Both games select only Standalone. Use the
   [host integration guide](docs/CATALOG.md) to remove custody, legacy
   placement, migration trials, transfer and add-on relocation callers.
@@ -37,7 +41,7 @@
   explicit `-force-d3d12` request.
 
 - Require the shared Backline user store for WuWa.
-- Quarantine an obsolete WuWa registration by revision and review its replacement separately.
+- Quarantine an obsolete game-local registration by revision and review its replacement separately.
 - Inspect an interrupted deployment and recover only the approved target and revision.
 - Discover physical registrations and verify typed targets under read leases.
 - Bind an external runtime to an existing runner or a specific Prelude command.

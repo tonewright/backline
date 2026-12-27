@@ -77,8 +77,12 @@ fn standalone_only_journals_recover_the_approved_install_and_last_removal() {
 
 #[test]
 fn final_readback_checks_support_and_forbidden_modules_before_committing() {
-    for name in ["dxcompiler.dll", "dxgi.dll"] {
-        let f = installed();
+    for (game, name) in [
+        (Game::Wuwa, "dxcompiler.dll"), (Game::Wuwa, "dxgi.dll"),
+        (Game::Zzz, "dxcompiler.dll"), (Game::Zzz, "dxgi.dll"),
+    ] {
+        let f = Fixture::new(game);
+        f.fresh(Standalone);
         f.stage(Standalone, "2");
         let before = f.inventory();
         let update = Intent::Ensure { release: "2".into() };
@@ -227,7 +231,21 @@ fn existing_standalone_receipts_survive_the_switch_without_adoption() {
         f.check(Standalone, "1");
         let plan = f.install.plan(Intent::Ensure { release: "1".into() }).unwrap();
         assert!(plan.ready() && !plan.changed());
-        f.commit(Intent::Remove);
+        let inventory = plan.local.unwrap();
+        assert_eq!(inventory.before.layout, Some(Standalone));
+        assert_eq!(inventory.before.files, inventory.after.files);
+        fs::remove_file(f.bin.join("d3d12.dll")).unwrap();
+        let repair = f.install.plan(Intent::Repair).unwrap();
+        assert_eq!(repair.local.as_ref().unwrap().after.files, inventory.before.files);
+        repair.apply(&f.install).unwrap();
+        let saved = f.install.record().unwrap();
+        assert_eq!(saved.format, if game == Game::Zzz { 1 } else { 2 });
+        assert_eq!(saved.current.layout, (game == Game::Wuwa).then_some(Standalone));
+        let remove = f.install.plan(Intent::Remove).unwrap();
+        let local = remove.local.as_ref().unwrap();
+        assert_eq!(local.before.files, inventory.before.files);
+        assert_eq!(local.after.files, BTreeMap::from([("dxcompiler.dll", files::hash(b"original"))]));
+        remove.apply(&f.install).unwrap();
         assert_eq!(fs::read(f.bin.join("dxcompiler.dll")).unwrap(), b"original");
     }
 }

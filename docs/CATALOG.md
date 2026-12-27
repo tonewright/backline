@@ -32,8 +32,11 @@ priority and guarded revalidation in Stagehand.
 ## Shared native deployment preview
 
 For WuWa and ZZZ, require `plan.ready()` and use `plan.local.as_ref()` for
-the reviewed `LayoutPreview`. Explicit ZZZ Standalone now supplies both
-images on install, ensure (including no change), repair and last removal.
+the reviewed `LayoutPreview`. Both games supply inventories on
+install, ensure (including no change), repair and last removal. Supported
+v1 ZZZ receipts keep their format. Parked WuWa tools remain unowned and
+appear in both file maps while present. Backline checks the expected
+inventory again before committing either game's changed receipt.
 Check `before` against the status and inspected hashes. Reconcile `after`
 against the resulting receipt and files. Removal clears the selection and
 borrowed list. Retained support files and any restored compiler remain

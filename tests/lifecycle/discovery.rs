@@ -38,10 +38,10 @@ fn target_capabilities_require_the_correct_placement_and_environment() {
         target.game = game;
         for placement in [Placement::GameLocal, Placement::ManagedExternal, Placement::PrefixOnly] {
             target.placement = placement;
-            let local = game == Game::Wuwa && placement == Placement::GameLocal;
+            let local = game != Game::Example && placement == Placement::GameLocal;
             target.environment = Environment::Windows;
             assert_eq!(target.supports_replacement_review(), local);
-            assert_eq!(target.supports_external_current(), local);
+            assert_eq!(target.supports_external_current(), local && game == Game::Wuwa);
             target.environment = Environment::Proton { prefix: PathBuf::new(), guest_user: "user".into() };
             assert_eq!(target.supports_replacement_review(), local);
             assert!(!target.supports_external_current());

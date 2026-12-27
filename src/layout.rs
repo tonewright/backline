@@ -95,7 +95,7 @@ fn exact(release: &Release, slots: &BTreeMap<Slot, Ownership>) -> Result<()> {
     Ok(())
 }
 
-/// Before and after a ready explicit game-local operation, including unchanged support files.
+/// Before and after a ready game-local operation, including unchanged support files.
 #[derive(Clone, Debug, Serialize)]
 pub struct LayoutPreview {
     /// Observed bytes and current receipt.

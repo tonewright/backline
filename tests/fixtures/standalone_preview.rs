@@ -215,3 +215,28 @@ fn only_the_last_binding_gets_a_removal_inventory() {
     assert!(last.ready() && last.local.is_some());
     last.apply(&f.install).unwrap();
 }
+
+#[test]
+fn parked_tools_match_inspection_without_becoming_owned() {
+    let f = installed();
+    let name = "winmm.dll.disabled";
+    let path = f.bin.join(name);
+    fs::write(&path, "parked").unwrap();
+    let inspection = f.install.inspect().unwrap();
+    let observed: BTreeMap<_, _> = inspection.slots.iter()
+        .filter_map(|s| s.sha256.clone().map(|hash| (s.name, hash))).collect();
+    assert_eq!(observed[name], files::hash(b"parked"));
+    assert!(inspection.slots.iter().any(|s| s.name == name && !s.owned && !s.drifted));
+    for intent in [Intent::Repair, Intent::Remove] {
+        let plan = f.install.plan(intent).unwrap();
+        let local = plan.local.as_ref().unwrap();
+        assert_eq!(local.before.files, observed);
+        assert_eq!(local.after.files[name], observed[name]);
+        assert!(!plan.steps.iter().any(|s| s.name == name));
+    }
+    let previous = f.install.plan(Intent::Remove).unwrap();
+    fs::write(&path, "changed").unwrap();
+    assert!(matches!(previous.apply(&f.install), Err(Error::Stale)));
+    f.commit(Intent::Remove);
+    assert_eq!(fs::read(&path).unwrap(), b"changed");
+}
