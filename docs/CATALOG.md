@@ -2,7 +2,7 @@
 
 ## Current local revision for Stagehand
 
-Use Backline `229c0ae9457ba9304aab66ad6c05154912b71034` on
+Use Backline `1459f32911a0f590437d794a9461a7f15836f3ba` on
 `refactor/backline-game-policies`.
 It includes the catalog API from `6575bd3` and pins Prelude
 `d9ef14288bafd69f657bef7840d62d3bf32d5d23`. Consume it through
@@ -15,7 +15,7 @@ when only the label disappears. Use Backline observation for completion and
 supply only full basenames from complete surveys to `Snapshot::from_names`.
 
 [Consumer and product checks](VALIDATION.md#verify-catalog-policy-and-recovery)
-passed with Stagehand `83e8a2caf652f66f0392d0f946aff011a7acc0fb` on Windows
+passed with Stagehand `99a4ff435552213ac5f9f91303efccdd2deaeff2` on Windows
 and Linux. Existing callers can retain the same APIs. `Game::ALL` includes the
 inert example. Preserve originals and pending work on `record_invalid`. Backline
 now checks all journal destinations and both digests before undo. The nine
@@ -24,6 +24,12 @@ catalog checks still use the verifier from Stagehand
 
 ## Shared native deployment preview
 
+Use `target.game.uses_overtone_custody()` for the [registration and plan
+lock order](CUSTODY.md#lock-order). WuWa returns true, ZZZ and the example
+return false. Drop the read guard before custody planning, then reacquire
+it and compare registration and status. Replacement retirement also requires
+`Placement::GameLocal`.
+
 For WuWa and ZZZ, require `plan.ready()` and use `plan.local.as_ref()` for
 the reviewed `LayoutPreview`. Explicit ZZZ Standalone now supplies both
 images on install, ensure (including no change), repair and last removal.
@@ -31,6 +37,10 @@ Check `before` against the status and inspected hashes. Reconcile `after`
 against the resulting receipt and files. Removal clears the selection and
 borrowed list. Retained support files and any restored compiler remain
 in `after.files`. Occupied slots alone establish no ownership.
+
+If a borrowed file disappears, a removal preview still lists it in
+`before.borrowed` and omits the path from both file maps. Repair and Ensure
+block if they would recreate it as owned. Keep the product's drift checks.
 
 Blocked plans, shared removal and layout-less v1 operations have no preview.
 Keep the existing selection on Ensure. Never infer permission to migrate
