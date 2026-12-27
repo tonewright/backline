@@ -6,8 +6,14 @@ Set `RUSTDOCFLAGS` to `-D warnings`. On Linux, use `python3`, omit `.exe` and ch
 
 ## Run the checks
 
-Run examples sequentially because they share a test client name. Cargo fetches
-[Prelude](NOTICES.md) from Git on the first build. No sibling checkout is required.
+Run the examples one at a time because they share a test client name. Cargo
+fetches [Prelude](NOTICES.md) from Git on the first build. The standard
+checks need no sibling checkout. The optional [catalog exchange](docs/VALIDATION.md#reconcile-a-catalog-with-stagehand)
+uses Stagehand's index reader.
+
+Keep the README examples runnable. `cargo test` compiles the Rust snippets
+in the README and integration guides. `tools/checks.py` checks local links,
+heading anchors and the CLI reference against the request schema.
 
 ```sh
 python tools/checks.py

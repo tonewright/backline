@@ -2,16 +2,16 @@
 
 ## Verify Standalone deployment
 
-The local Standalone revision passed 106 tests on Windows and 111 on
-Linux under WSL, including seven doctests on each platform. Clippy, rustdoc,
-the Rust and Python examples and nine catalog checks passed on both hosts.
-These are disposable fixture results. The full Stagehand and Overtone
-callers still need to switch to the [new API](CATALOG.md).
+Backline passed 106 tests on Windows and 111 on Linux under WSL, including
+seven doctests per platform. Both runs passed Clippy, rustdoc, the Rust
+and Python examples and nine catalog checks. The tests use temporary
+directories, a test signer and inert files. Live games and production
+release files require separate verification.
 
-Use `cargo test --locked --offline` and the [Clippy command](../CONTRIBUTING.md).
-Run
-`cargo test --locked --offline --lib one_way` for just the signed fixture
-suite. All 40 tests passed on each platform. It uses disposable roots, a test-only signer and inert artifacts.
+Run the full suite with `cargo test --locked` or the 40 signed fixture
+tests with `cargo test --locked --lib one_way`. Add `--offline` when
+dependencies are cached. See [contributing](../CONTRIBUTING.md) for
+the remaining checks.
 
 | Coverage | Fixtures |
 | --- | --- |
@@ -27,7 +27,7 @@ suite. All 40 tests passed on each platform. It uses disposable roots, a test-on
 
 Run `cargo test --locked --offline --lib one_way::external`. The
 [route checks](../tests/fixtures/external.rs) cover platform, graphics and
-tier restrictions. The Windows [current Play tests](../tests/fixtures/current_play.rs)
+tier restrictions. The Windows [manual Play tests](../tests/fixtures/current_play.rs)
 exercise options, single-use consent binding, signed evidence, file drift,
 missing backups, delayed client evidence and lost replies. The snapshots are
 simulated. No renderer or gameplay result is inferred.
@@ -40,7 +40,8 @@ Run `cargo test --locked --offline --lib accepted_catalog` in Backline for the
 [exchange with Stagehand](../tests/fixtures/catalog_exchange.rs). Use `python3`
 on Linux. The script reads two files from the local Stagehand commit
 `26a6eece32bb6e26faee344fe3fc90d8854b786b` and builds a disposable Backline
-test copy offline. The index crate is unchanged at Stagehand `ca36b08`.
+test copy offline. The same index crate is in Stagehand `60ab264`,
+which integrates Backline `28035ef`. This check builds the index reader only.
 The check needs cached dependencies. No helper, downloads, game
 files, external signing keys or Stagehand worktree changes are needed.
 
@@ -82,6 +83,9 @@ These timings include filesystem reads and process surveys. They exclude
 downloading, signed catalog parsing, game startup and rendering.
 
 ### Historical measurements
+
+<details>
+<summary>Earlier builds, discovery filters and process scans</summary>
 
 The following measurements predate the Standalone-only change.
 
@@ -140,7 +144,12 @@ Locks and receipts also changed. Use Prelude's paired test to isolate the collec
 Reuse the snapshot from `observe_session` or `observe_with_snapshot` for status displays.
 Keep file inspection off the UI thread. Always take a fresh observation before writing.
 
+</details>
+
 ## Managed placement comparison
+
+<details>
+<summary>Historical comparison with the first managed implementation</summary>
 
 We alternated builds of `7eb3f5e` and the managed implementation on each host. Each figure is
 the median of three run medians. Compare columns within this table. Other builds were active.
@@ -160,3 +169,5 @@ ranged from 17.97 to 38.98 ms. These samples cannot establish a speedup or predi
 Managed launches verify the inventory, manifest and files at reservation and again at dispatch.
 A known graphics conflict stops the launch before hashing the runtime. These timings use a
 six-byte artifact. Real costs depend on file sizes, storage and process count.
+
+</details>

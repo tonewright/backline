@@ -1,10 +1,12 @@
 # External activation v1
 
-The launcher contract is tested. Live games still need verification with each runner.
+Use `managed_external` when your runner can load Overtone from a directory
+outside the game. Backline keeps a verified, versioned copy and supplies its
+paths. **Your runner loads the runtime and starts the game.** Verify that
+the runner can do both before offering this placement to players.
 
-Choose `managed_external` if your launcher can load Overtone from a directory outside the game.
-Backline owns the runtime files. **Your launcher loads the runtime and starts the game.**
-The CLI has no loader.
+This guide covers where the runtime lives. For a player pressing Play in
+the game launcher with a game-local runtime, see [manual Play](INTEGRATION.md#review-routine-manual-play).
 
 The [Python example](../examples/managed.py) uses a text file as its runtime.
 See the [request schema](request.schema.json) for accepted fields.
@@ -20,7 +22,8 @@ See the [request schema](request.schema.json) for accepted fields.
 4. [Configure the profile](INTEGRATION.md#configure-the-profile), stage the selected release and
    call `preflight` with the effective game arguments. Review and apply an `ensure` plan.
 
-Changing placement requires removing the old selection and detaching its registrations.
+To change placement, detach extra bindings, remove the old selection and
+unregister the last binding before registering again.
 Backline never switches automatically.
 
 ## Check graphics conflicts
@@ -65,8 +68,10 @@ one of those names can block activation. This placement also refuses game-local 
 
 ## Start once
 
-For new integrations, require `1` in both `capabilities.activation` and
-`capabilities.presentation`. Use the flow that matches who owns the start.
+For new CLI integrations, require `1` in both `capabilities.activation` and
+`capabilities.presentation`. A **presentation** is the launcher's digest of
+the reviewed command, profile and runner information. Backline checks that
+the caller supplies the same digest when consuming the reservation.
 
 | Start owner | Reserve | Consume |
 | --- | --- | --- |
@@ -74,7 +79,8 @@ For new integrations, require `1` in both `capabilities.activation` and
 | Rust caller starting Prelude | `prepare_bound_activation_launch` | `begin_bound_activation_launch` |
 
 1. Use [guarded discovery](INTEGRATION.md#find-an-existing-registration) to select the binding.
-   Read `preview_activation` for the effective profile. This checks the selected bundle without reserving it.
+   Call `guard.preview_activation(&profile)?` in Rust or `preview_activation`
+   over JSON. This checks the selected bundle without reserving it.
 2. Build the actual command and profile together. Verify the runner, client and wrapper coverage,
    effective options, graphics provider and prefix session. Require evidence that the runner can
    see the bundle. If the client needs a challenge, generate it now, independently of the token.
@@ -100,7 +106,8 @@ If a begin reply is lost, follow [launch recovery](PLACEMENT.md#recover-a-launch
 
 ## Compatibility with existing adapters
 
-The original calls below bind the profile and bundle only. They cannot consume bound reservations.
+The original CLI calls below bind the profile and bundle only. They cannot
+consume reservations that include a presentation.
 
 1. Call `prepare_activation(target, release, profile)`. Keep the returned `token`, `report` and
    `activation` private. Check the fields below before building the launch command.

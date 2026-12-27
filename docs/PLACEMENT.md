@@ -1,9 +1,12 @@
 # Placement and recovery
 
-Game-local placement and recovery have been tested on disposable installations.
+A **receipt** records which files Backline installed, which files it borrowed
+and which originals it must restore. A **journal** records work in progress
+so Backline can undo an interrupted write. Keep both in the shared user store.
 
-This guide covers files beside the game. For a runtime outside the game, see
-[external activation](ACTIVATION.md). Both use the same [launch recovery](#recover-a-launch).
+This guide covers [Standalone](ONE-WAY-IN.md) beside the game. A runtime
+outside the game uses [external activation](ACTIVATION.md). Both placements
+use the same [launch recovery](#recover-a-launch).
 
 ## What changes
 
@@ -16,19 +19,21 @@ This guide covers files beside the game. For a runtime outside the game, see
 WuWa starts `Wuthering Waves.exe` and runs `Client-Win64-Shipping.exe`. ZZZ uses
 `ZenlessZoneZero.exe` for both. The example requires `Backline-Example.exe`.
 
-[Standalone](ONE-WAY-IN.md) blocks foreign DXGI and startup DLLs on WuWa.
-All policies use the same pinned compiler.
+Both games use the pinned `dxcompiler.dll` and install the runtime last as
+`d3d12.dll`. The schema is `overtone.settings.json`. WuWa also checks for
+conflicting startup and graphics modules. On ZZZ a foreign `dxgi.dll` blocks
+activation but can remain in place when removing the runtime.
 
 | What Backline finds | What it does |
 | --- | --- |
-| Missing file | Creates or repairs it from staged bytes. |
+| Missing required file with no borrowing record | Creates or repairs it from staged bytes. |
 | Matching support file owned by someone else | Borrows it and leaves it alone on removal, even if changed. |
 | Missing borrowed dependency required by the release | Blocks repair and updates. Removal leaves the path absent. |
 | Matching activation module without a receipt | Blocks installation. Leave the file untouched. |
 | Original game compiler | Shows the planned backup, saves a verified copy and restores it on removal. |
 | Changed managed file | Stops repair. Preserve both the changed file and the saved original. |
 | Obsolete managed file | Removes it in reverse installation order if unchanged. |
-| Foreign module, ambiguous case, hard link, symlink or active legacy chain | Blocks the change. |
+| Conflicting module, active chain or unsafe destination | Refuses the affected operation. Resolve conflicts separately. |
 
 ## What survives a restart
 
@@ -40,7 +45,7 @@ applications must use the same directory.
 
 | Record | Purpose |
 | --- | --- |
-| `accepted.json` | Last accepted signed index digest and sequence |
+| `accepted.json` | Sequence, digest and detached signature of the last accepted index. Its bytes live in `objects/`. |
 | `objects/` | Verified release files and original game files, keyed by SHA-256 |
 | Installation record | Profile, directory identities, generation, ownership receipt and unfinished journal |
 | Per-game start record | Blocks competing operations while a launch is pending or active |
@@ -58,8 +63,7 @@ Never wait for UI input or downloads while holding a lock.
 
 Call `Installation::pending_deployment()`. A pending transaction reports the original
 binding ID in `target`, the physical `directory_identity` and the approved Backline plan
-`revision`. This query keeps the committed status digest stable. It exposes no journal
-edits. Compare all three fields with the saved approval and use
+`revision`. Compare all three fields with the saved approval and use
 `recover_revision(&revision)` on that binding. It checks again under the write lock.
 A different or completed transaction returns `stale_plan`. Reconcile before retrying.
 
@@ -96,8 +100,8 @@ in reverse order.
 
 Backline checks the entire journal's token, progress, destinations and digest
 syntax before changing the first destination. It still checks actual file
-contents at each step. A game can inspect more names than it can own. For
-example, ZZZ inspects DXGI for conflicts and cannot claim or restore it.
+contents at each step. Only runtime destinations can appear in the journal. For
+example, Backline checks DXGI on ZZZ but cannot claim or restore it.
 If a receipt claims an unsupported destination or a journal fails structural
 validation, keep the state and originals intact for review. A `record_invalid`
 error grants no permission to clear pending work.

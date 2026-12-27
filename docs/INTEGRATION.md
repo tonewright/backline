@@ -1,7 +1,12 @@
 # Integrate a launcher
 
-Start with the [Rust or CLI setup](../README.md). This guide uses Rust method names.
-Other languages can use the [JSON commands](PROTOCOL.md).
+Use this guide to add game-local deployment and launch tracking to a Rust
+launcher. For other languages, see the [JSON commands](PROTOCOL.md).
+For a runtime outside the game, see [external activation](ACTIVATION.md).
+
+1. [Find the game](#select-discovery-sources) and [register the chosen installation](#register-an-installation).
+2. [Configure the profile](#configure-the-profile), [stage the release](#stage-a-release) and [review the changes](ONE-WAY-IN.md#apply-one-reviewed-change).
+3. [Check arguments](#check-game-arguments) and [reserve one start](#start-a-game).
 
 ## API responsibilities
 
@@ -12,13 +17,9 @@ Other languages can use the [JSON commands](PROTOCOL.md).
 | Prelude | Describe installations and supported routes, prepare commands and observe process activity. |
 | Overtone | Establish runtime initialization and rendering in the selected client. |
 
-Backline accepts a Prelude `Launch` through the same methods for each route.
-For a bound command it includes route identity in the approval, including Steam
-library and app ID where applicable. Removing those checks would allow a different
-command to consume an approval. The Rust re-export keeps Prelude types compatible.
-
-The v1 CLI exposes generic dispatch and managed activation. Reviewed
-manual Play is Rust-only. Backline never moves a third-party graphics tool.
+Use `backline_deploy::prelude` so the launch and observation types match.
+A bound command includes the route, Steam library and app ID where applicable.
+Reviewed manual Play requires the Rust API.
 
 ## Select discovery sources
 
@@ -83,15 +84,10 @@ Use `guard.registration()?` to revalidate the original typed target, view, physi
 shared binding IDs. Compare these with the reviewed selection. Drop all guards before reserving
 or changing anything. JSON callers receive snapshots only.
 
-## Single deployment writer
-
-Use [Standalone](ONE-WAY-IN.md) for both games. Route all placement through
-Backline, including startup, update, repair, Play preparation and uninstall.
-Check [compatibility](COMPATIBILITY.md) before switching the host.
-
 ## Register an installation
 
-Use `Deployment::open_user()` in every application managing the same installation.
+Make Backline the [only deployment writer](COMPATIBILITY.md), including during
+startup and uninstall. Use `Deployment::open_user()` in every process.
 For a stale registration, check
 `target.supports_replacement_review()` before asking the existing binding for
 `retirement()`. A stale path alone never authorizes registration or retirement.
@@ -124,8 +120,8 @@ Check `status.view` against the paths the Windows runtime sees.
   (the receipt). Show all affected IDs (`plan.bindings`) before approval. Detach extra IDs with
   `unregister` before removal. Detaching leaves the files in place.
 
-For [Standalone](ONE-WAY-IN.md), stage through `store.source` and check
-`status.layout` on upgrades. The registration, launch route and prefix stay the same.
+Game-local installations use [Standalone](ONE-WAY-IN.md). On upgrade, check
+`status.layout` and keep the registered placement, launch route and prefix.
 
 ## Configure the profile
 
@@ -171,10 +167,11 @@ operation follows the current store catalog.
    from a trusted source under its import `name`. The compiler URL fragment identifies an archive
    member. Extract that file yourself.
 4. Call `source.stage(version, directory)`. Backline verifies the files and reuses intact
-   copies. [Preview and apply](../README.md#use-rust) an `Intent::Ensure` for the exact version.
+   copies. [Preview and apply](../README.md#library) an `Intent::Ensure` for the exact version.
 
-Installation, repair and export require a current signed index. An unchanged installation can
-start offline using an expired, previously accepted index. A known withdrawal still blocks Play.
+Installation, repair, export and reviewed manual Play require a current signed index.
+For an unchanged installation, `prepare_current` permits an expired, previously
+accepted index. A known withdrawal still blocks launch.
 
 `stage_with_progress` and `apply_with_progress` report the filename, completed count and total.
 Return `false` to cancel between files. Completed imports remain available. Game-local changes
@@ -233,7 +230,10 @@ Recheck whenever the selection changes. `Game::requirements()` lists the alterna
 | ZZZ | `-force-d3d12` | `-force-d3d11` |
 
 WuWa normally runs `view.starter` from `view.root`. Use the direct client only on explicit request.
-SD is built in. HD and UHD need installed content and must be current. ZZZ uses one executable.
+ZZZ uses one executable. WuWa includes SD. For HD or UHD, direct preflight
+requires the selected content folder. If both tier versions are available,
+it rejects a selected tier older than its peer. [Manual Play](#manual-play-options)
+also requires version metadata.
 
 For both games, `begin_launch` checks the actual argument tokens of a direct
 GameLocal Windows or UMU command. Raw Windows tails cannot pass this check.
@@ -242,11 +242,13 @@ responsibility.
 
 ### Review routine manual Play
 
-Use `target.supports_external_play()` to offer review for a Windows WuWa
-game-local binding. Stop on refusal. Never retry through generic dispatch.
+Use `target.supports_external_play()` to offer manual Play through a launcher
+such as Kuro. Review requires a single Windows WuWa game-local binding with
+a current signed Standalone deployment. Stop on refusal. Never retry through
+generic dispatch.
 
-1. Establish one product owner and binding. Refresh writer eligibility,
-   launcher path, identity and hash, user, selected installation, graphics,
+1. Confirm a single deployment writer and the selected binding. Verify the
+   launcher path, identity and hash, user, installation, graphics options,
    tier, tools and pending updates. Release read guards. Call
    `install.review_external_play(&options)?` with the complete graphics
    and tier choices under the same [option rules](#manual-play-options).
@@ -333,7 +335,8 @@ runs the whole sequence.
 
 ### Start through another launcher
 
-For an ordinary unbound reservation call `begin_dispatch`, save the session ID privately and start the game once.
+Use `begin_dispatch` only for an ordinary `prepare_current` or `prepare_start`
+reservation. Save the session ID privately and start the game once.
 Poll `observe` or `observe_with_snapshot` with that ID. See [the Python example](../examples/external.py).
 
 On Linux a matching thread label can report `Running` and block writes. Only

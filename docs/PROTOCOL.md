@@ -11,6 +11,11 @@ Run `backline rpc` using a trusted absolute path. Write one UTF-8 JSON object to
 
 Check the response `v`, `id` and `status`. On `ok`, read `result`. Check the advertised features
 before making changes. Ignore extra result fields and stop on unknown outcomes.
+A refusal also exits with code 0. Check `status` before reading `result`.
+
+The CLI supports game-local deployment and managed external activation.
+[Reviewed manual Play](INTEGRATION.md#review-routine-manual-play), joint review
+and binding acquisition to a catalog snapshot require the Rust library.
 
 - Give each request a fresh `id` of 1–128 Unicode characters. Reusing an ID can repeat a change.
 - Put the operation and its fields inside `request`. Use absolute host paths, exact release
@@ -43,12 +48,12 @@ See [external activation](ACTIVATION.md) for `managed_external`. Backline refuse
 | Operation | Fields | Result |
 | --- | --- | --- |
 | `capabilities` | None | Version, games, placements and supported features |
-| `lookup` | `game`, absolute `root` | Physical `directory_identity` and all matching `bindings`. No registration or prefix selection. |
+| `lookup` | `game`, absolute `root` | Physical `directory_identity` and all matching `bindings`. A missing nested client directory returns null identity. |
 | `registration` | `target` | Verified `id`, typed `target`, `directory_identity`, `view` and `bindings`. The read lease ends with the request. |
 | `register` | `selection` | `target` ID. Identical registrations return the same ID. |
 | `attach` | `target`, `selection` | New `target` for another prefix sharing this installation |
 | `unregister` | `target` | Detaches one idle registration. Remove the deployment before detaching the last one. |
-| `status` | `target` | Cached paths, ownership, version, generation, recovery state and current activity |
+| `status` | `target` | Registered paths, bindings, placement, release, generation, recovery state and current activity |
 | `inspect` | `target` | File names, hashes, ownership, drift and conflicts. Requires idle. |
 
 `status.view` contains runtime-visible paths and host identities. Verify them against the
@@ -86,6 +91,9 @@ Read the [review rules](PLACEMENT.md#review-a-replaced-directory) before applyin
 Both games advertise only `standalone` in `capabilities.game_local_layouts`.
 The CLI rejects `layout` in requests, including `install`. `status.layout`
 and `inspect.layout` report the current game-local layout or null.
+`resolve` accepts a valid newer catalog even when the requested release is
+withdrawn or missing. See [catalog reconciliation](CATALOG.md#read-the-accepted-catalog)
+before coordinating multiple stores.
 
 ## Review changes
 
@@ -95,7 +103,7 @@ and `inspect.layout` report the current game-local layout or null.
 | `configure` | `target`, `edit`, `revision` | `changed` after applying the approved edit |
 | `plan` | `target`, `intent` | `ready`, `changed` and `preview` |
 | `apply` | `target`, `intent`, `revision` | Receipt generation and changed filenames |
-| `recover` | `target` | Undoes an interrupted deployment. Safe to repeat. |
+| `recover` | `target` | Undoes the current pending deployment. Prefer `recover_revision` for a known approval. |
 
 For `edit` use `"paths"`, `"console"`, `"remove_console"` or a verified build record such as
 `{"build":{"content":[0,0,0,0,0,0,0,170],"link":[0,0,0,0,0,0,0,27]}}`.
@@ -123,7 +131,10 @@ The inventory includes unowned occupants. After removal, `layout` and `release`
 are null, `borrowed` is empty and `files` still includes retained support files
 and any restored compiler. Check `preview.layout` for the resulting selection.
 
-Check `preview.original_compiler` for the digest Backline would restore.
+When removal restores a compiler, `preview.local.before.original_compiler`
+identifies the saved original. Check `preview.local.after.files["dxcompiler.dll"]` for the restored
+digest. `preview.original_compiler` describes the backup still needed **after**
+the operation, so it is null after removal.
 
 Steps include `name`, optional `reason` and `action`. Actions are `select`, `keep`, `borrow`,
 `create`, `preserve`, `update`, `remove`, `restore` and `block`.
@@ -148,6 +159,8 @@ Steps include `name`, optional `reason` and `action`. Actions are `select`, `kee
 
 A [`profile`](ACTIVATION.md#check-graphics-conflicts) contains tokenized `arguments` and active
 `tools`. Only a fresh `dispatch_once: true` permits one start. Your launcher starts the game.
+Keep the session ID and poll `observe` until confirmed idle. A timeout or an
+empty scan before the first client sighting leaves the hold in place.
 
 ## Handle failures
 

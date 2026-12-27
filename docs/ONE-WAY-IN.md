@@ -1,17 +1,25 @@
 # Standalone deployment
 
-Backline places one signed D3D12 runtime for WuWa and ZZZ. The host chooses
-the product and confirms user intent. Only Backline writes deployment files.
-A signed catalog can list additional assets. Backline selects
-`overtone-d3d12-runtime.dll` as `d3d12.dll`, the pinned compiler and the
-settings schema. WuWa requires the schema. ZZZ permits it to be absent.
-No DXGI or startup module is installed. See [placement](PLACEMENT.md).
+Standalone installs Overtone beside the game executable. Both Wuthering
+Waves (WuWa) and Zenless Zone Zero (ZZZ) use this layout. Choose
+`Placement::GameLocal` when registering the installation.
+
+| Import | Destination | Required by |
+| --- | --- | --- |
+| `dxcompiler.dll` | `dxcompiler.dll` | Both games, using Backline's pinned digest |
+| `overtone.settings.json` | `overtone.settings.json` | WuWa. ZZZ installs it when present in the release. |
+| `overtone-d3d12-runtime.dll` | `d3d12.dll` | Both games |
+
+Backline ignores the separate D3D12 stub and installs no DXGI or startup
+module. See [placement](PLACEMENT.md#what-changes) for directories and
+the treatment of existing files.
 
 ## Acquire and preview
 
-Backline selects the runtime from the game description. This example
-assumes a trusted local import containing all artifacts. For two catalog stores
-use [bound acquisition](INTEGRATION.md#bind-acquisition-to-a-reviewed-catalog).
+This example assumes a clean registration and a trusted import directory
+containing `index.toml`, `index.toml.sig` and the required files above.
+Pass the registered game. When coordinating two catalog stores, use
+[bound acquisition](INTEGRATION.md#bind-acquisition-to-a-reviewed-catalog).
 
 ```rust
 use std::path::Path;
@@ -28,20 +36,20 @@ fn preview(store: &Deployment, game: Game, install: &Installation,
 
 ## Apply one reviewed change
 
-1. Reopen the approved binding in `Deployment::open_user()`. Verify directory,
-   installed files, affected profiles and product references. Check for pending
-   work and active launches. Drop read guards before mutation.
+1. Reopen the binding in `Deployment::open_user()`. Verify the directory,
+   installed files, affected profiles and product references. Check for
+   pending work and active launches.
 2. Use `Install` for a fresh local selection, `Ensure` to install or update,
    `Repair` to restore missing owned files and `Remove` for the last binding.
-   Review the entire ready plan and both [inventories](PROTOCOL.md#review-changes).
-   Never use a matching DLL as permission to claim an installation.
-3. Save the binding ID, physical identity and approved revision before applying
-   once. After a lost reply check [pending work](PLACEMENT.md#identify-pending-work).
-   Verify the committed generation, receipt and final bytes. Stop on any drift.
-   A repair refusal cannot authorize a fresh install.
-4. Inform the user of borrowed files, original compiler restoration and any
-   blockers. Removal must leave borrowed files alone even when already missing.
-   A changed owned file or a damaged backup needs separate resolution.
+   Review the plan and both [inventories](PROTOCOL.md#review-changes).
+   A matching DLL alone never establishes ownership.
+3. Drop read guards. Explain borrowed files and original compiler restoration
+   before asking for approval. Stop if the plan is blocked. A failed repair
+   cannot authorize a fresh installation.
+4. Save the binding ID, physical directory identity and approved revision.
+   Apply once. Check [pending work](PLACEMENT.md#identify-pending-work) after
+   a lost reply. Verify the committed generation, receipt and final bytes.
+   Stop on drift. Removal leaves missing borrowed files absent.
 
 ## Unsupported state
 
@@ -60,20 +68,18 @@ on known unresolved work and must never invoke that writer as a fallback.
 
 ## Manual Play
 
-Use [current Play](INTEGRATION.md#review-routine-manual-play) only after
-a successful binding review. Keep implicit graphics unconfirmed. Validate
-fresh options under the reservation and authorize exactly one dispatch.
-Retain the binding and session privately before inviting manual Play.
+For a current Windows WuWa installation, follow the [manual Play sequence](INTEGRATION.md#review-routine-manual-play).
+If the launcher leaves the renderer implicit, show that uncertainty when
+requesting consent. Save the binding and session before inviting the player
+to press Play.
 
 ### Observation and failure
 
-Use Backline’s Prelude re-export at `d9ef14288bafd69f657bef7840d62d3bf32d5d23`.
-The session API is unchanged. Poll `binding.observe_with_snapshot(&dispatch.session)` and reuse that
-snapshot for status. A running image may be the wrapper. The snapshot's
-`activity_for_names(&["Client-Win64-Shipping.exe"])` distinguishes a visible
-client name from the wrapper. Names alone cannot identify the correct process
-or installation. A distinct client sighting followed by a successful empty scan
-clears the hold. A wrapper alone, failed observation or missed start cannot.
+Poll `install.observe_with_snapshot(&dispatch.session)` and reuse the snapshot
+for status. A running image may be the wrapper. A distinct client sighting
+followed by a successful empty scan clears the hold. A wrapper alone,
+failed observation or missed start cannot. Process names alone cannot prove
+which installation started.
 
 For Overtone, correlate the fresh client PID, start time, executable and loaded
 module paths with the reviewed build. Require an active D3D12 renderer and

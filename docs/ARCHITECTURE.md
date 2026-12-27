@@ -29,13 +29,12 @@ Use [discovery hints](INTEGRATION.md#select-discovery-sources) to filter
 candidate paths. Stagehand controls which sources it can read, ordering,
 grouping and consent.
 
-Both games deploy the same Standalone runtime, require the shared store
-and support game-local replacement review. Compiled descriptions specify
-schema requirements, graphics conflicts, read-only tool slots, historical
-receipt interpretation and launch policy. Windows WuWa supports reviewed
-manual Play.
-Direct starts still require explicit graphics. [Current Play](INTEGRATION.md#review-routine-manual-play)
-binds fresh options, profile and content evidence to a signed unchanged deployment.
+Both games use Standalone for game-local deployment, require the shared
+store and support replacement review. Compiled descriptions specify schema
+requirements, graphics conflicts, read-only tool slots, historical receipt
+interpretation and launch policy. Direct starts require explicit graphics
+options. Windows WuWa also supports [manual Play](INTEGRATION.md#review-routine-manual-play)
+with fresh options, profile and content checks on an unchanged signed deployment.
 
 ## Separate observations from permission
 
@@ -45,8 +44,8 @@ observed for conflicts. No file is relocated to clear a conflict. Recovery
 checks every destination and both digests before touching the first file.
 
 `Installation::review` builds the game-local inspection and plan from one
-locked inventory. A passive removal can leave unrelated activation tools in
-place even when inspection reports them. The plan binds the registered target,
+locked inventory. For example, inspection can report an unrelated tool that
+removal will leave in place. The plan binds the registered target,
 guest view and affected bindings. The writer verifies retained files and
 changed destinations again before committing a changed local receipt.
 
