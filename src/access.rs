@@ -94,6 +94,10 @@ impl Deployment {
     pub(crate) fn lock_file(&self, name: &str, exclusive: bool) -> Result<File> {
         let handle = OpenOptions::new().create(true).truncate(false).read(true).write(true)
             .open(self.base.join(name))?;
+        Self::acquire(handle, exclusive)
+    }
+
+    pub(crate) fn acquire(handle: File, exclusive: bool) -> Result<File> {
         let locked = if exclusive { handle.try_lock() } else { handle.try_lock_shared() };
         locked.map_err(|e| match e {
             TryLockError::WouldBlock => Error::Busy,
@@ -117,7 +121,7 @@ impl Installation {
 
     pub(crate) fn access(&self, mode: Mode) -> Result<(Locks, Record)> {
         let key = &self.id[..64];
-        let turn = if self.game != Game::Wuwa || matches!(mode, Mode::Read | Mode::Observe) {
+        let turn = if !self.game.spec().custody || matches!(mode, Mode::Read | Mode::Observe) {
             None
         } else {
             Some(crate::custody::Turn::take(&self.store, key)?)

@@ -3,8 +3,41 @@
 
 use std::path::Path;
 
+use cap_fs_ext::DirExt;
+
 use crate::release::Accepted;
 use crate::{Deployment, Error, Game, Placement, Release, Result, RuntimeLayout, files, release};
+
+/// A verified observation of the store-wide catalog, including expired and withdrawn releases.
+/// An observation grants no permission to select, stage or deploy.
+pub struct AcceptedCatalog {
+    record: Accepted,
+    bytes: Vec<u8>,
+}
+
+impl AcceptedCatalog {
+    /// Sequence from the signed index.
+    pub fn sequence(&self) -> u64 {
+        self.record.sequence
+    }
+
+    /// Lowercase SHA-256 of the exact signed index bytes.
+    pub fn digest(&self) -> &str {
+        &self.record.digest
+    }
+
+    /// Original index.toml bytes and detached index.toml.sig hex text, including whitespace.
+    pub fn signed(&self) -> (&[u8], &str) {
+        (&self.bytes, &self.record.signature)
+    }
+}
+
+impl std::fmt::Debug for AcceptedCatalog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AcceptedCatalog").field("sequence", &self.sequence())
+            .field("digest", &self.digest()).finish_non_exhaustive()
+    }
+}
 
 /// Acquisition policy for one game. No store lock is held between operations.
 #[derive(Clone, Copy, Debug)]
@@ -12,15 +45,45 @@ pub struct Source<'a> {
     pub(crate) store: &'a Deployment,
     pub(crate) game: Game,
     layout: Option<RuntimeLayout>,
+    expected: Option<&'a AcceptedCatalog>,
 }
 
 impl Deployment {
+    /// Reverify the accepted sequence, digest, exact bytes and signature under a shared lock.
+    /// Only an absent acceptance record returns None. A damaged store or contention is an error.
+    /// Read again after a refused selection. Expiry does not reset the floor.
+    pub fn accepted_catalog(&self) -> Result<Option<AcceptedCatalog>> {
+        let dir = files::directory(&self.base)?;
+        // Before the first writer there may be no lock file. Never create it on a read.
+        let handle = match files::open(&dir, "lock")? {
+            Some(handle) => handle,
+            None if files::open(&dir, "accepted.json")?.is_none() => return Ok(None),
+            // A first writer may have published between these reads.
+            None => files::open(&dir, "lock")?.ok_or(Error::Record)?,
+        };
+        let _lock = Self::acquire(handle, false)?;
+        Ok(self.catalog_locked(true)?.map(|(snapshot, _)| snapshot))
+    }
+
+    fn catalog_locked(&self, allow_expired: bool) -> Result<Option<(AcceptedCatalog, release::Index)>> {
+        let Some(record) = files::record::<Accepted>(&self.base, "accepted.json")? else {
+            return Ok(None);
+        };
+        if !files::valid(&record.digest, 64) || record.signature.len() > 512 {
+            return Err(Error::Record);
+        }
+        let dir = files::directory(&self.base)?.open_dir_nofollow("objects")?;
+        let bytes = files::read(&dir, &record.digest, files::INDEX_LIMIT)?;
+        let index = record.verify(&bytes, allow_expired)?;
+        Ok(Some((AcceptedCatalog { record, bytes }, index)))
+    }
+
     /// Select an explicit game-local layout, or None for the original release policy.
     pub fn source(&self, game: Game, layout: Option<RuntimeLayout>) -> Result<Source<'_>> {
         if layout.is_some_and(|l| !game.runtime_layouts(Placement::GameLocal).contains(&l)) {
             return Err(Error::Setup("unsupported runtime layout"));
         }
-        Ok(Source { store: self, game, layout })
+        Ok(Source { store: self, game, layout, expected: None })
     }
 
     pub(crate) fn release(&self, game: Game, version: &str, installed: bool) -> Result<Release> {
@@ -50,37 +113,50 @@ impl Deployment {
     }
 }
 
-impl Source<'_> {
+impl<'a> Source<'a> {
+    /// Require this sequence and digest when selecting, listing or staging a signed release.
+    /// A newer valid index passed to resolve still advances the floor before returning Stale.
+    pub fn at_catalog(self, expected: &'a AcceptedCatalog) -> Self {
+        Self { expected: Some(expected), ..self }
+    }
+
+    fn check(&self, current: Option<&Accepted>) -> Result<()> {
+        if let Some(expected) = self.expected
+            && current.is_none_or(|a| a.sequence != expected.sequence() || a.digest != expected.digest()) {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
     /// Accept a signed index from outside all protected roots. Even a withdrawal advances the floor.
     pub fn resolve(&self, version: &str, directory: &Path) -> Result<Release> {
-        if self.game == Game::Example {
+        if self.game.example() {
+            self.check(None)?;
             return Release::example(version);
         }
         let _lock = self.store.lock()?;
         self.store.idle(self.game)?;
         let dir = files::directory(&files::absolute(directory)?)?;
-        let prior: Option<Accepted> = files::record(&self.store.base, "accepted.json")?;
+        let prior = self.store.catalog_locked(true)?.map(|(catalog, _)| catalog.record);
         let (accepted, bytes, index) = release::accept(&dir, prior.as_ref())?;
         if prior.as_ref().is_none_or(|a| a.digest != accepted.digest) {
             files::cache(&self.store.objects(), &bytes[..], &accepted.digest, None)?;
             files::save(&self.store.base, "accepted.json", &accepted)?;
         }
+        self.check(Some(&accepted))?;
         release::select(&index, self.game, version, self.layout)
     }
 
     pub(crate) fn index(&self, installed: bool) -> Result<release::Index> {
-        let index: Accepted = files::record(&self.store.base, "accepted.json")?
+        let (catalog, index) = self.store.catalog_locked(installed)?
             .ok_or(Error::Release("resolve a signed release first"))?;
-        if !files::valid(&index.digest, 64) {
-            return Err(Error::Record);
-        }
-        let dir = files::directory(&self.store.objects())?;
-        let bytes = files::read(&dir, &index.digest, files::INDEX_LIMIT)?;
-        index.verify(&bytes, installed)
+        self.check(Some(&catalog.record))?;
+        Ok(index)
     }
 
     pub(crate) fn release(&self, version: &str, installed: bool) -> Result<Release> {
-        if self.game == Game::Example {
+        if self.game.example() {
+            self.check(None)?;
             return Release::example(version);
         }
         release::select(&self.index(installed)?, self.game, version, self.layout)
@@ -121,7 +197,7 @@ impl Source<'_> {
             if cached(&cache, entry)? {
                 continue;
             }
-            if self.game == Game::Example {
+            if self.game.example() {
                 files::cache(&self.store.objects(), version.as_bytes(), &entry.sha256, entry.size)?;
             } else {
                 let dir = match &input {

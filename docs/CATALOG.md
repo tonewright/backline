@@ -1,0 +1,73 @@
+# Stagehand catalog handoff
+
+For Stagehand `e3e747c7169e6da0acf904a7b3c917168711ddc4`. Use a local path
+dependency in a disposable checkout. Keep the production dependency pin unchanged
+until the revision is available upstream.
+
+## Read the accepted catalog
+
+`Deployment::accepted_catalog(&self) -> Result<Option<AcceptedCatalog>>` reads
+the store shared by all games. The snapshot owns its data and holds no lock
+after return. No game selection, registration or idle check is needed.
+
+| Result | Meaning |
+| --- | --- |
+| `Ok(None)` | No acceptance record. Other trusted stores can still impose a floor. |
+| `Ok(Some(c))` | Backline verified the original bytes with its trusted keys, checked the signed sequence and recomputed the digest under the shared store lock. |
+| `Err(e)` | Stop. Retry contention later. Preserve damaged state for recovery. Never convert an error to an empty floor. |
+
+Use `c.sequence() -> u64`, `c.digest() -> &str` (lowercase SHA-256 of exact
+index bytes) and `c.signed() -> (&[u8], &str)` (index and original detached
+hex signature text). Preserve whitespace and line endings. There is no
+reserialization, write, network access or CLI change. An expired catalog
+remains evidence of the floor. Freshness is still required for selection,
+staging and changes. Only an unchanged previously accepted launch can use
+expired metadata. Known withdrawals still block launch.
+
+## Integrate acquisition
+
+1. Under Stagehand's coordination, read every trusted store. Build a Stagehand
+   `Stamp` from each verified sequence and digest. Use `Stamp::reconcile`.
+   Stop on any same-sequence disagreement. Reverify the highest exact bytes
+   and detached signature against all floors in each consumer. Check freshness
+   before acquisition. A disagreement between parsers or policies blocks work.
+2. Select the compatible product set. Supply the same signed files through a
+   private import directory to `store.source(game, Some(layout))?.resolve(...)`.
+   Read `accepted_catalog()` again **even on error**. A valid newer catalog
+   advances the floor before a missing, incompatible or withdrawn runtime
+   is refused. Reconcile that evidence before returning the refusal. Never
+   retry against an older catalog. A damaged prior record blocks resolution.
+3. Match the snapshot to the approved digest and sequence, then check
+   `Release::sequence()`, version, game, layout, machine and the exact artifact
+   mapping. Backline separately pins the extracted compiler. Bind the full
+   selection to the reviewed operation. Use the same game, layout and version
+   with `source.at_catalog(&snapshot)` for `missing`, `stage` or
+   `stage_with_progress`. Compare the returned release and every missing file
+   with the selection. See the [Rust example](INTEGRATION.md#bind-acquisition-to-a-reviewed-catalog).
+4. The bound source checks both fields under the operation lock before any
+   import or progress callback. A newer valid floor invalidates approval even
+   with identical payloads. A bound `resolve` can still advance the floor
+   before returning `Error::Stale`. Unbound calls retain their current-catalog
+   semantics. The stores have separate locks. Refresh both before authorizing
+   each subsequent transaction. Staging grants no deployment authority.
+
+## Deployment boundaries
+
+Stagehand chooses Standalone for fresh game-local installations with
+`Operation::install`. Backline's compiled game descriptions fix executable
+paths, allowed destinations, layouts, add-on slots, settings and custody.
+A signed catalog cannot define new paths or grant a capability. Prelude
+remains generic. WuWa handoff v1 and its release inventory remain specific
+to Overtone. Existing receipt and journal formats are unchanged.
+
+Layout-less local v1 receipts retain WuWa Proxy and ZZZ Standalone. `Ensure`
+preserves the receipt choice. Require explicit migration before replacing Proxy
+and a verified saved layout for rollback. Fresh Standalone has no historical
+Proxy. Preserve ownership, backups, borrowed files and independent approvals.
+See [ONE-WAY-IN](ONE-WAY-IN.md) and [custody](CUSTODY.md).
+
+## Disposable check
+
+Run `python tools/check_catalog.py ../stagehand` from Backline with cached
+dependencies. [Validation](VALIDATION.md#reconcile-a-catalog-with-stagehand)
+describes the verifier fixture and its limits.

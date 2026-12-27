@@ -95,7 +95,7 @@ impl LaunchProfile {
         let mut claims: BTreeMap<Resource, Vec<String>> = BTreeMap::new();
         let mut api = None;
         let mut conflicts = Vec::new();
-        if game != Game::Example {
+        if !game.example() {
             api = Some(("runtime", GraphicsApi::D3d12));
             // The external route requires a clean proxy path, even for names absent from the release.
             for slot in PROXIES {

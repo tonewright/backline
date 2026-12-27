@@ -194,11 +194,11 @@ impl Record {
     }
 
     pub fn claiming(&self) -> bool {
-        self.target.game == Game::Wuwa && self.current.version.is_none() && self.custody_id().is_some()
+        self.target.game.spec().custody && self.current.version.is_none() && self.custody_id().is_some()
     }
 
     pub fn authorize_intent(&self, intent: &Intent) -> Result<()> {
-        if self.target.game != Game::Wuwa || self.current.version.is_some() {
+        if !self.target.game.spec().custody || self.current.version.is_some() {
             return Ok(());
         }
         let adopt = matches!(intent, Intent::Migrate { .. });
@@ -215,7 +215,7 @@ impl Record {
 
     pub fn check_claim(&self, dir: &Dir, intent: &Intent, seen: &mut Observation, release: Option<&crate::Release>) -> Result<()> {
         if !self.claiming() {
-            if self.target.game == Game::Wuwa && matches!(intent, Intent::Delegate { .. })
+            if self.target.game.spec().custody && matches!(intent, Intent::Delegate { .. })
                 && [Slot::Dxgi, Slot::D3d12, Slot::Startup].iter().any(|slot| seen.files.contains_key(slot)) {
                 return Err(Error::HandoffRequired);
             }
@@ -236,7 +236,7 @@ impl Record {
             seen.compiler_backup = backup;
             let signed = release.ok_or(Error::Blocked)?;
             if !matches!(intent, Intent::Migrate { addons, .. } if addons.is_empty())
-                || Slot::all(Game::Wuwa).iter().any(|&slot| signed.artifact(slot)
+                || Slot::all(self.target.game).iter().any(|&slot| signed.artifact(slot)
                     .is_none_or(|a| seen.files.get(&slot) != Some(&a.sha256))) {
                 return Err(Error::InventoryChanged);
             }

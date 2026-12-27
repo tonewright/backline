@@ -4,6 +4,7 @@
 | --- | --- |
 | Try a local example | [Quickstart](README.md) |
 | Find and guard installations, register and deploy | [Launcher integration](docs/INTEGRATION.md) |
+| Reconcile signed catalogs and stage a reviewed release | [Stagehand catalog handoff](docs/CATALOG.md) |
 | Bind an external runtime to a runner or Prelude launch | [External activation](docs/ACTIVATION.md) |
 | Look up a JSON request or error | [CLI reference](docs/PROTOCOL.md) |
 | Migrate files or recover a failed launch | [Placement and recovery](docs/PLACEMENT.md) |

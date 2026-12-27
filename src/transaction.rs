@@ -66,13 +66,17 @@ impl Installation {
         if record.target.placement == crate::Placement::ManagedExternal {
             return self.inspect_bundle(&record, &opened.dir);
         }
-        let scan = if game == Game::Wuwa && record.current.layout.is_some() { Scan::Layout } else { Scan::Active };
+        let scan = if game.spec().local.reversible() && record.current.layout.is_some() {
+            Scan::Layout
+        } else {
+            Scan::Active
+        };
         let mut observed = observe(&opened.dir, game, scan)?;
         crate::addons::inspect(&opened.dir, &mut observed, &Intent::Repair, &record.current)?;
         observed.conflicts.retain(|name| !record.current.addons.values().any(|item| {
             item.name() == *name && observed.files.get(&item.location()) == Some(&item.addon.sha256)
         }));
-        if game == Game::Wuwa && record.current.layout == Some(crate::RuntimeLayout::Standalone) {
+        if game.spec().local.reversible() && record.current.layout == Some(crate::RuntimeLayout::Standalone) {
             for slot in [Slot::Dxgi, Slot::Startup] {
                 if observed.files.contains_key(&slot) {
                     observed.conflicts.push(slot.name());
@@ -92,12 +96,10 @@ impl Installation {
             let drifted = sha256.as_ref() != Some(&item.addon.sha256);
             Occupant { name: item.name(), sha256, drifted, owned: false }
         })).collect();
-        if game == Game::Wuwa {
-            for slot in crate::addons::EXTRA {
-                if !crate::addons::managed(&record.current, slot.name())
-                    && let Some(hash) = files::digest(&opened.dir, slot.name())? {
-                    slots.push(Occupant { name: slot.name(), sha256: Some(hash), drifted: false, owned: false });
-                }
+        for slot in game.spec().addons {
+            if !crate::addons::managed(&record.current, slot.name())
+                && let Some(hash) = files::digest(&opened.dir, slot.name())? {
+                slots.push(Occupant { name: slot.name(), sha256: Some(hash), drifted: false, owned: false });
             }
         }
         Ok(Inspection { layout: record.current.selected(game), slots, conflicts: observed.conflicts })
@@ -140,7 +142,7 @@ impl Installation {
             return Err(Error::Blocked);
         }
         let explicit = record.current.layout.is_some() || release.as_ref().is_some_and(|r| r.layout.is_some());
-        let scan = if game == Game::Wuwa && (explicit || record.claiming()) {
+        let scan = if game.spec().local.reversible() && (explicit || record.claiming()) {
             Scan::Layout
         } else if release.is_some() || transfer {
             Scan::Active
@@ -148,7 +150,7 @@ impl Installation {
             Scan::Passive
         };
         let mut seen = observe(&opened.dir, game, scan)?;
-        if game != Game::Example {
+        if !game.example() {
             crate::addons::inspect(&opened.dir, &mut seen, &intent, &record.current)?;
             let exact_proxy = [Slot::Dxgi, Slot::D3d12].into_iter().any(|slot| {
                 release.as_ref().and_then(|r| r.artifact(slot))
@@ -165,7 +167,7 @@ impl Installation {
             let cache = files::directory(&self.store.objects())?;
             for item in &plan.changes {
                 if let Some(after) = &item.after {
-                    if crate::addons::EXTRA.contains(&item.slot)
+                    if game.spec().addons.contains(&item.slot)
                         && plan.changes.iter().any(|c| c.before.as_ref() == Some(after)) {
                         continue;
                     }
@@ -342,15 +344,15 @@ impl Installation {
     }
 
     fn run(&self, game: Game, dir: &Dir, cache: &Dir, journal: &Journal, undo: bool, mut mark: impl FnMut(usize) -> Result<()>) -> Result<()> {
-        if journal.started > journal.changes.len() || !files::valid(&journal.token, 48) || journal.changes.len() > Slot::all(game).len() + crate::addons::EXTRA.len() {
+        if journal.started > journal.changes.len() || !files::valid(&journal.token, 48)
+            || journal.changes.len() > Slot::all(game).len() + game.spec().addons.len() {
             return Err(Error::Record);
         }
         let temp = format!(".backline-{}.tmp", journal.token);
         let count = if undo { journal.started } else { journal.changes.len() };
         for i in 0..count {
             let item = &journal.changes[if undo { count - 1 - i } else { i }];
-            if !(Slot::all(game).contains(&item.slot)
-                || game == Game::Wuwa && crate::addons::EXTRA.contains(&item.slot)) {
+            if !(Slot::all(game).contains(&item.slot) || game.spec().addons.contains(&item.slot)) {
                 return Err(Error::Record);
             }
             let name = item.slot.name();
@@ -443,7 +445,7 @@ fn observe(dir: &Dir, game: Game, scan: Scan) -> Result<Observation> {
             seen.files.insert(slot, digest);
         }
     }
-    if game != Game::Example && matches!(scan, Scan::Active) {
+    if !game.example() && matches!(scan, Scan::Active) {
         // Unreviewed legacy chains can activate extra code even when both slots are free.
         for name in addons() {
             match dir.symlink_metadata(name) {

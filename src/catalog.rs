@@ -9,7 +9,7 @@ use cap_std::fs::Dir;
 use prelude_launch::Prefix;
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result, files};
+use crate::{Error, Result, RuntimeLayout, files, release::Slot};
 
 /// Validated installation layouts. The example uses inert text files.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -23,20 +23,97 @@ pub enum Game {
     Example,
 }
 
-impl Game {
-    pub(crate) fn images(self) -> [&'static str; 2] {
+// Only compiled descriptions can grant a destination or a deployment capability.
+// The original layout order is part of the v1 receipt contract.
+pub(crate) struct Description {
+    images: [&'static str; 2],
+    directory: &'static str,
+    pub hold: &'static str,
+    pub section: Option<&'static str>,
+    pub console: Option<[&'static str; 3]>,
+    pub custody: bool,
+    pub addons: &'static [Slot],
+    pub local: LocalRuntime,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LocalRuntime {
+    ReversibleProxy,
+    StandaloneOnly,
+    Example,
+}
+
+impl LocalRuntime {
+    pub fn layouts(self) -> &'static [RuntimeLayout] {
+        use RuntimeLayout::*;
         match self {
-            Self::Wuwa => ["Wuthering Waves.exe", "Client-Win64-Shipping.exe"],
-            Self::Zzz => ["ZenlessZoneZero.exe"; 2],
-            Self::Example => ["Backline-Example.exe"; 2],
+            Self::ReversibleProxy => &[Proxy, Standalone],
+            Self::StandaloneOnly => &[Standalone],
+            Self::Example => &[],
         }
     }
 
-    pub(crate) fn directory(self) -> &'static str {
+    pub fn slots(self) -> &'static [Slot] {
+        use Slot::*;
         match self {
-            Self::Wuwa => "Client/Binaries/Win64",
-            _ => "",
+            Self::ReversibleProxy | Self::StandaloneOnly => &[Compiler, Schema, D3d12, Dxgi, Startup],
+            Self::Example => &[Example],
         }
+    }
+
+    pub fn reversible(self) -> bool {
+        self == Self::ReversibleProxy
+    }
+}
+
+impl Game {
+    pub(crate) const SUPPORTED: [Self; 2] = [Self::Wuwa, Self::Zzz];
+
+    pub(crate) fn spec(self) -> &'static Description {
+        match self {
+            Self::Wuwa => &Description {
+                images: ["Wuthering Waves.exe", "Client-Win64-Shipping.exe"],
+                directory: "Client/Binaries/Win64",
+                hold: "wuwa-start.json",
+                section: Some("Game.wuwa"),
+                console: Some(["Client", "Config", "UserEngine.ini"]),
+                custody: true,
+                addons: &crate::addons::EXTRA,
+                local: LocalRuntime::ReversibleProxy,
+            },
+            Self::Zzz => &Description {
+                images: ["ZenlessZoneZero.exe"; 2],
+                directory: "",
+                hold: "zzz-start.json",
+                section: Some("Game.zzz"),
+                console: None,
+                custody: false,
+                addons: &[],
+                local: LocalRuntime::StandaloneOnly,
+            },
+            Self::Example => &Description {
+                images: ["Backline-Example.exe"; 2],
+                directory: "",
+                hold: "example-start.json",
+                section: None,
+                console: None,
+                custody: false,
+                addons: &[],
+                local: LocalRuntime::Example,
+            },
+        }
+    }
+
+    pub(crate) fn example(self) -> bool {
+        self.spec().local == LocalRuntime::Example
+    }
+
+    pub(crate) fn images(self) -> [&'static str; 2] {
+        self.spec().images
+    }
+
+    pub(crate) fn directory(self) -> &'static str {
+        self.spec().directory
     }
 
     pub(crate) fn observer(self) -> Result<&'static prelude_launch::Game> {
@@ -212,7 +289,7 @@ impl Target {
         let client = root.join(self.game.directory()).join(client);
         let view = match &self.environment {
             Environment::Windows => {
-                if !cfg!(windows) && self.game != Game::Example {
+                if !cfg!(windows) && !self.game.example() {
                     return Err(Error::Setup("select a Proton prefix on Linux"));
                 }
                 View {

@@ -62,11 +62,7 @@ pub(crate) enum Slot {
 
 impl Slot {
     pub fn all(game: Game) -> &'static [Self] {
-        use Slot::*;
-        match game {
-            Game::Example => &[Example],
-            _ => &[Compiler, Schema, D3d12, Dxgi, Startup],
-        }
+        game.spec().local.slots()
     }
 
     pub fn name(self) -> &'static str {
@@ -129,6 +125,11 @@ impl Release {
         self.layout
     }
 
+    /// Signed index sequence of this selection. The inert example uses zero.
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+
     /// Exact release chosen by the caller.
     pub fn version(&self) -> &str {
         &self.version
@@ -168,6 +169,8 @@ pub(crate) struct Index {
     format: u32,
     sequence: u64,
     expires: String,
+    // Stagehand also accepts a signed catalog with no releases. It still advances the floor.
+    #[serde(default)]
     release: Vec<Row>,
 }
 
@@ -192,6 +195,7 @@ struct Asset {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Accepted {
     pub sequence: u64,
     pub digest: String,
@@ -199,8 +203,8 @@ pub(crate) struct Accepted {
 }
 
 impl Accepted {
-    pub fn verify(&self, bytes: &[u8], installed: bool) -> Result<Index> {
-        let index = parse(bytes, &self.signature, keys(), installed)?;
+    pub fn verify(&self, bytes: &[u8], allow_expired: bool) -> Result<Index> {
+        let index = parse(bytes, &self.signature, keys(), allow_expired)?;
         if self.digest != files::hash(bytes) || self.sequence != index.sequence {
             return Err(Error::Record);
         }
@@ -219,7 +223,7 @@ pub(crate) fn accept(dir: &Dir, floor: Option<&Accepted>) -> Result<(Accepted, V
     Ok((Accepted { sequence: index.sequence, digest, signature }, bytes, index))
 }
 
-fn parse(bytes: &[u8], signature: &str, keys: &[Vec<u8>], installed: bool) -> Result<Index> {
+fn parse(bytes: &[u8], signature: &str, keys: &[Vec<u8>], allow_expired: bool) -> Result<Index> {
     let sig = hex::decode(signature.trim()).map_err(|_| Error::Release("invalid signature encoding"))?;
     if !keys.iter().any(|key| signature::UnparsedPublicKey::new(&signature::ED25519, key).verify(bytes, &sig).is_ok()) {
         return Err(Error::Release("untrusted release index"));
@@ -227,7 +231,7 @@ fn parse(bytes: &[u8], signature: &str, keys: &[Vec<u8>], installed: bool) -> Re
     let index: Index = toml::from_slice(bytes).map_err(|_| Error::Release("invalid release index"))?;
     let date = Date::parse(&index.expires, format_description!("[year]-[month]-[day]"))
         .map_err(|_| Error::Release("invalid expiry"))?;
-    if index.format != 1 || (!installed && date < OffsetDateTime::now_utc().date()) {
+    if index.format != 1 || (!allow_expired && date < OffsetDateTime::now_utc().date()) {
         return Err(Error::Release("unsupported or expired release index"));
     }
     Ok(index)
@@ -242,7 +246,7 @@ pub(crate) fn select(index: &Index, game: Game, version: &str, layout: Option<Ru
     }
 
     let selected = layout.or_else(|| game.runtime_layouts(crate::Placement::GameLocal).first().copied());
-    let strict = layout.is_some() && game == Game::Wuwa;
+    let strict = layout.is_some() && game.spec().local.reversible();
     let mut artifacts = Vec::new();
     for &slot in Slot::all(game) {
         let name = match slot {

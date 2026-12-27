@@ -99,7 +99,7 @@ impl Installation {
 }
 
 pub(crate) fn check_direct(record: &Record, arguments: Option<&[OsString]>) -> Result<()> {
-    if record.target.game == Game::Example {
+    if record.target.game.example() {
         return Ok(());
     }
     let args = arguments.ok_or(Error::Setup("use tokenized game arguments"))?;

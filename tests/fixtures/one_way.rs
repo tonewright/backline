@@ -268,6 +268,22 @@ fn upgrades_repair_and_rollback_keep_the_choice_and_originals() {
 }
 
 #[test]
+fn explicit_install_and_ensure_preserve_the_registered_policy() {
+    for (game, layout) in [(Game::Wuwa, Proxy), (Game::Wuwa, Standalone), (Game::Zzz, Standalone)] {
+        let f = Fixture::new(game);
+        let before = f.inventory();
+        f.fresh(layout);
+        f.stage(layout, "2");
+        f.commit(Intent::Ensure { release: "2".into() });
+        f.check(layout, "2");
+        assert_eq!(f.install.record().unwrap().current.layout, Some(layout));
+        f.blocked(Intent::RollbackLayout);
+        f.commit(Intent::Remove);
+        assert_eq!(f.inventory(), before);
+    }
+}
+
+#[test]
 fn default_proxy_receipts_and_zzz_keep_their_legacy_layouts() {
     for (game, layout) in [(Game::Wuwa, Proxy), (Game::Zzz, Standalone)] {
         let f = Fixture::new(game);
@@ -316,55 +332,6 @@ fn transition_requires_both_verified_images_and_original_before_changes() {
         }
         plan.apply(&f.install).unwrap();
     }
-}
-
-#[test]
-fn signed_catalog_changes_revoke_approval_and_never_redirect_the_runtime() {
-    let f = proxy();
-    let before = f.inventory();
-    let plan = f.install.plan(MIGRATE).unwrap();
-    let source = f.install.store.source(Game::Wuwa, Some(Standalone)).unwrap();
-    let dir = f.temp.path();
-    f.publish(&catalog(2));
-    source.resolve("1", dir).unwrap();
-    assert!(matches!(plan.apply(&f.install), Err(Error::Stale)));
-    for (i, (from, to)) in [
-        (RUNTIME, "missing.dll"), ("settings = 3", "settings = 4"),
-        ("windows-x86_64", "linux-x86_64"), ("contracts =", "withdrawn = true\ncontracts ="),
-        (SCHEMA, "different.json"),
-        (&files::hash(package(RUNTIME, "1").as_bytes()), files::hash(package(STUB, "1").as_bytes()).as_str()),
-    ].into_iter().enumerate() {
-        f.publish(&catalog(i as u64 + 3).replace(from, to));
-        assert!(source.resolve("1", dir).is_err());
-        f.blocked(MIGRATE);
-        assert!(plan.apply(&f.install).is_err());
-        assert_eq!(f.inventory(), before);
-    }
-    f.publish(&catalog(1));
-    assert!(source.resolve("1", dir).is_err());
-    f.commit(Intent::Remove);
-}
-
-#[test]
-fn invalid_downloads_and_untrusted_catalogs_never_stage() {
-    let f = Fixture::new(Game::Wuwa);
-    let source = f.install.store.source(Game::Wuwa, Some(Standalone)).unwrap();
-    let dir = f.temp.path();
-    fs::write(dir.join("index.toml.sig"), "00").unwrap();
-    assert!(source.resolve("1", dir).is_err());
-    f.publish(&catalog(1).replace("2099", "2000"));
-    assert!(source.resolve("1", dir).is_err());
-    f.publish(&catalog(1));
-    source.resolve("1", dir).unwrap();
-    fs::write(dir.join("dxcompiler.dll"), COMPILER).unwrap();
-    fs::write(dir.join(SCHEMA), package(SCHEMA, "1")).unwrap();
-    assert!(source.stage("1", dir).is_err());
-    fs::write(dir.join(RUNTIME), "damaged").unwrap();
-    assert!(source.stage("1", dir).is_err());
-    let missing = source.missing("1").unwrap();
-    assert_eq!(missing.len(), 1);
-    assert_eq!(missing[0].name, RUNTIME);
-    f.blocked(Intent::Install { layout: Standalone, release: "1".into() });
 }
 
 #[test]
@@ -491,6 +458,9 @@ fn explicit_eviction_respects_current_and_saved_layouts() {
     assert!(!runtime.exists());
     assert!(f.cached(package(STUB, "1").as_bytes()).exists());
 }
+
+#[path = "accepted_catalog.rs"]
+mod accepted_catalog;
 
 #[path = "ownership.rs"]
 mod ownership;

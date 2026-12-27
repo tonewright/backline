@@ -200,7 +200,7 @@ pub(crate) fn reconcile(
         for addon in addons {
             let source = addon.source();
             let to = addon.destination();
-            if game != Game::Wuwa || old.slots.contains_key(&source) || result.contains_key(&source)
+            if !game.spec().addons.contains(&to) || old.slots.contains_key(&source) || result.contains_key(&source)
                 || result.values().any(|a| a.addon.destination() == to)
                 || seen.files.contains_key(&to) && seen.files.contains_key(&disabled(to)) {
                 return Err(Error::Blocked);

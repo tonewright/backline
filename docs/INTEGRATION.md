@@ -128,6 +128,11 @@ document atomically. After an interruption, read it again before asking for appr
 
 ## Stage a release
 
+For coordinated product updates use the [catalog handoff](CATALOG.md). The calls below
+use legacy layout defaults and follow the current store catalog on each call.
+Stagehand chooses Standalone explicitly for a fresh local install. Keep the receipt
+layout for updates and use [reviewed transitions](ONE-WAY-IN.md) for changes.
+
 1. Confirm the user's choice and distribution terms. Fetch `index.toml` and its detached hex
    signature `index.toml.sig` into a trusted folder outside the game.
 2. Call `store.resolve(game, version, directory)`. A verified newer index advances the stored
@@ -145,6 +150,46 @@ start offline using an expired, previously accepted index. A known withdrawal st
 Return `false` to cancel between files. Completed imports remain available. Game-local changes
 roll back or require [recovery](PLACEMENT.md#recover-a-deployment). Callbacks run under lock.
 Queue UI updates without waiting or calling Backline again.
+
+## Bind acquisition to a reviewed catalog
+
+Read the accepted catalog even if selection fails. Preserve both outcomes. The host
+must reconcile the snapshot with every other trusted floor before continuing.
+
+```rust
+use std::path::Path;
+use backline_deploy::{AcceptedCatalog, Deployment, Error, Game, Release, Result, RuntimeLayout};
+
+fn select(store: &Deployment, game: Game, layout: RuntimeLayout, version: &str,
+          input: &Path) -> Result<(Option<AcceptedCatalog>, Result<Release>)> {
+    let source = store.source(game, Some(layout))?;
+    let result = source.resolve(version, input);
+    let accepted = store.accepted_catalog()?;
+    Ok((accepted, result))
+}
+
+fn stage(store: &Deployment, game: Game, approved: &AcceptedCatalog,
+         selected: &Release, input: &Path) -> Result<()> {
+    if selected.sequence() != approved.sequence() {
+        return Err(Error::Stale);
+    }
+    let source = store.source(game, selected.layout())?.at_catalog(approved);
+    let missing = source.missing(selected.version())?;
+    if !missing.iter().all(|file| selected.artifacts().contains(file)) {
+        return Err(Error::Stale);
+    }
+    // The host supplies these exact files in a private import directory.
+    let staged = source.stage(selected.version(), input)?;
+    if &staged != selected {
+        return Err(Error::Stale);
+    }
+    Ok(())
+}
+```
+
+Record the game, layout, machine, artifact list and both catalog fields with approval.
+Verify the exact signed bytes against the updater catalog. The sequence alone cannot
+identify a conflicting copy. Refresh both stores again before authorizing deployment.
 
 ## Check game arguments
 

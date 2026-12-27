@@ -61,9 +61,9 @@ impl Record {
         if let Some(record) = &record {
             if files::fingerprint(&record.identity)? != key
                 || !files::valid(&record.epoch, 48)
-                || record.handoff.as_ref().is_some_and(|id| !files::valid(id, 64) || record.target.game != Game::Wuwa)
+                || record.handoff.as_ref().is_some_and(|id| !files::valid(id, 64) || !record.target.game.spec().custody)
                 || record.quarantine.as_ref().is_some_and(|q| !files::valid(&q.revision, 64)
-                    || q.replacement == record.identity || record.target.game != Game::Wuwa
+                    || q.replacement == record.identity || !record.target.game.spec().custody
                     || record.pending.is_some() || record.current.external.is_some())
                 || record.others.iter().any(|b| !files::valid(&b.epoch, 48)
                     || b.target.game != record.target.game || b.target.root != record.target.root) {
@@ -296,7 +296,7 @@ impl Installation {
         if record.pending.is_some() {
             return Err(Error::RecoveryRequired);
         }
-        if self.game == Game::Wuwa && record.target.placement == crate::Placement::GameLocal {
+        if self.game.spec().custody && record.target.placement == crate::Placement::GameLocal {
             self.opened(&record, true)?;
         } else {
             self.store.idle(record.target.game)?;

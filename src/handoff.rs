@@ -69,11 +69,7 @@ fn selection_id(target: &prelude_launch::Target, tag: Option<&str>) -> Result<St
 }
 
 fn name(game: Game) -> &'static str {
-    match game {
-        Game::Wuwa => "wuwa-start.json",
-        Game::Zzz => "zzz-start.json",
-        Game::Example => "example-start.json",
-    }
+    game.spec().hold
 }
 
 fn access_state(activity: Observed) -> Activity {

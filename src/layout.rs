@@ -25,12 +25,7 @@ pub enum RuntimeLayout {
 impl Game {
     /// Supported local layouts in default-first order. Empty for other placements.
     pub fn runtime_layouts(self, placement: Placement) -> &'static [RuntimeLayout] {
-        use RuntimeLayout::*;
-        match (self, placement) {
-            (Self::Wuwa, Placement::GameLocal) => &[Proxy, Standalone],
-            (Self::Zzz, Placement::GameLocal) => &[Standalone],
-            _ => &[],
-        }
+        if placement == Placement::GameLocal { self.spec().local.layouts() } else { &[] }
     }
 }
 
@@ -72,14 +67,14 @@ impl Record {
             || old.version.is_none() || old.external.is_some() || !old.addons.is_empty() {
             return Err(Error::Record);
         }
-        if self.target.game == Game::Wuwa {
-            check_slots(layout, &old.slots)?;
+        if self.target.game.spec().local.reversible() {
+            check_slots(self.target.game, layout, &old.slots)?;
         }
         if let Some(saved) = &old.rollback {
-            if self.target.game != Game::Wuwa || layout != RuntimeLayout::Standalone {
+            if !self.target.game.spec().local.reversible() || layout != RuntimeLayout::Standalone {
                 return Err(Error::Record);
             }
-            check_slots(RuntimeLayout::Proxy, &saved.slots)?;
+            check_slots(self.target.game, RuntimeLayout::Proxy, &saved.slots)?;
             for slot in [Slot::Compiler, Slot::Schema] {
                 let prior = &saved.slots[&slot];
                 let now = &old.slots[&slot];
@@ -113,7 +108,7 @@ impl Record {
             Intent::Disable | Intent::Remove | Intent::Delegate { .. } | Intent::Reclaim { .. } => return Ok(None),
         };
         let release = store.source(game, layout)?.release(version, installed)?;
-        if game == Game::Wuwa && old.layout.is_some() && old.version.as_deref() == Some(version) {
+        if game.spec().local.reversible() && old.layout.is_some() && old.version.as_deref() == Some(version) {
             exact(&release, &old.slots)?;
         }
         Ok(Some(release))
@@ -121,20 +116,21 @@ impl Record {
 
     fn transition(&self, store: &Deployment, intent: &Intent) -> Result<Release> {
         use RuntimeLayout::*;
+        let game = self.target.game;
         let old = &self.current;
-        if self.target.game != Game::Wuwa || self.target.placement != Placement::GameLocal || !old.addons.is_empty() {
+        if !game.spec().local.reversible() || self.target.placement != Placement::GameLocal || !old.addons.is_empty() {
             return Err(Error::Blocked);
         }
         let version = old.version.as_deref().ok_or(Error::Blocked)?;
-        let (from, to, target) = match (intent, old.selected(Game::Wuwa), &old.rollback) {
+        let (from, to, target) = match (intent, old.selected(game), &old.rollback) {
             (Intent::MigrateLayout { layout: Standalone }, Some(Proxy), None) => (Proxy, Standalone, version),
             (Intent::RollbackLayout, Some(Standalone), Some(saved)) => (Standalone, Proxy, saved.version.as_str()),
             _ => return Err(Error::Blocked),
         };
-        check_slots(from, &old.slots).map_err(|_| Error::Setup("a complete owned layout is required"))?;
-        let index = store.source(Game::Wuwa, Some(from))?.index(false)?;
-        let previous = release::select(&index, Game::Wuwa, version, Some(from))?;
-        let next = release::select(&index, Game::Wuwa, target, Some(to))?;
+        check_slots(game, from, &old.slots).map_err(|_| Error::Setup("a complete owned layout is required"))?;
+        let index = store.source(game, Some(from))?.index(false)?;
+        let previous = release::select(&index, game, version, Some(from))?;
+        let next = release::select(&index, game, target, Some(to))?;
         exact(&previous, &old.slots)?;
         if let Some(saved) = &old.rollback {
             exact(&next, &saved.slots)?;
@@ -153,15 +149,15 @@ impl Record {
     }
 }
 
-fn check_slots(layout: RuntimeLayout, slots: &BTreeMap<Slot, Ownership>) -> Result<()> {
-    for &slot in Slot::all(Game::Wuwa) {
+fn check_slots(game: Game, layout: RuntimeLayout, slots: &BTreeMap<Slot, Ownership>) -> Result<()> {
+    for &slot in Slot::all(game) {
         let required = layout == RuntimeLayout::Proxy || !matches!(slot, Slot::Startup | Slot::Dxgi);
         if slots.contains_key(&slot) != required {
             return Err(Error::Record);
         }
     }
     for (slot, item) in slots {
-        if !Slot::all(Game::Wuwa).contains(slot) || !files::valid(&item.digest, 64)
+        if !Slot::all(game).contains(slot) || !files::valid(&item.digest, 64)
             || item.borrowed && !matches!(slot, Slot::Schema | Slot::Compiler)
             || item.original.as_ref().is_some_and(|hash| *slot != Slot::Compiler || item.borrowed || !files::valid(hash, 64)) {
             return Err(Error::Record);
@@ -210,9 +206,9 @@ pub struct LayoutImage {
 }
 
 impl LayoutImage {
-    fn new(receipt: &Receipt, files: BTreeMap<&'static str, String>) -> Self {
+    fn new(game: Game, receipt: &Receipt, files: BTreeMap<&'static str, String>) -> Self {
         Self {
-            layout: receipt.selected(Game::Wuwa),
+            layout: receipt.selected(game),
             release: receipt.version.clone(),
             files,
             borrowed: receipt.slots.iter().filter(|(_, o)| o.borrowed).map(|(slot, _)| slot.name()).collect(),
@@ -222,8 +218,8 @@ impl LayoutImage {
 }
 
 impl LayoutPreview {
-    pub(crate) fn new(old: &Receipt, next: &Receipt, seen: &Observation, changes: &[Change]) -> Self {
-        let before = LayoutImage::new(old, seen.inventory());
+    pub(crate) fn new(game: Game, old: &Receipt, next: &Receipt, seen: &Observation, changes: &[Change]) -> Self {
+        let before = LayoutImage::new(game, old, seen.inventory());
         let mut files = before.files.clone();
         for change in changes {
             match &change.after {
@@ -231,7 +227,7 @@ impl LayoutPreview {
                 None => { files.remove(change.slot.name()); }
             }
         }
-        Self { before, after: LayoutImage::new(next, files) }
+        Self { before, after: LayoutImage::new(game, next, files) }
     }
 }
 

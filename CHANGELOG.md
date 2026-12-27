@@ -4,6 +4,15 @@
 
 ### Deployment
 
+- Read the verified store-wide floor and original signed bytes with
+  `Deployment::accepted_catalog`, including after selection refusal or expiry.
+  `Source::at_catalog` checks the approved sequence and digest under lock.
+  A corrupt prior acceptance blocks replacement. A signed empty catalog
+  advances the floor and authorizes no release.
+- Centralize trusted client paths, writable slots, layouts and ownership rules.
+  Keep legacy receipts, explicit migrations and the separate Stagehand choice
+  of Standalone for fresh game-local installs.
+
 - Review an external start with `preflight_external`, `prepare_external_trial`
   and `begin_external_trial`. The registered game determines eligibility. Only
   Windows WuWa Standalone with a verified Proxy rollback can start a trial.
@@ -12,11 +21,11 @@
   explicit `-force-d3d12` request.
 
 - Coordinate WuWa registration, deployment and starts with Overtone handoff v1.
-  WuWa writers require the shared per-user store. Fresh Proxy remains the default.
+  WuWa writers require the shared per-user store. Omitting the layout retains Proxy.
 - Quarantine an obsolete WuWa registration by revision and review its replacement separately.
 - Inspect an interrupted deployment and recover only the approved target and revision.
 - Select a persistent game-local WuWa layout. Preview and migrate a complete Proxy deployment
-  to Standalone, then roll back to the saved Proxy version. Proxy remains the default.
+  to Standalone, then roll back to the saved Proxy version. Legacy WuWa receipts retain Proxy.
 - Verify both staged layouts before migration and read back installed files before committing.
   Explicit selections use record format 2. Existing format 1 registrations remain readable.
 

@@ -124,8 +124,7 @@ impl Installation {
 
     fn profile_idle(&self) -> Result<()> {
         let snapshot = crate::Snapshot::capture();
-        self.store.check_idle(Game::Wuwa, &snapshot)?;
-        self.store.check_idle(Game::Zzz, &snapshot)
+        Game::SUPPORTED.into_iter().try_for_each(|game| self.store.check_idle(game, &snapshot))
     }
 
     fn document(&self, record: &Record, edit: Edit) -> Result<(SettingsPlan, Document)> {
@@ -136,7 +135,7 @@ impl Installation {
             return Err(Error::RecoveryRequired);
         }
         let opened = self.opened(record, edit == Edit::RemoveConsole)?;
-        if !edit.runtime() && record.target.game == Game::Wuwa && record.current.version.is_none()
+        if !edit.runtime() && record.target.game.spec().custody && record.current.version.is_none()
             && (record.claiming() || !crate::graphics::occupants(&opened.dir)?.is_empty()) {
             return Err(Error::HandoffRequired);
         }
@@ -152,7 +151,7 @@ impl Installation {
 }
 
 pub(crate) fn check(record: &Record) -> Result<()> {
-    if record.target.game != Game::Example {
+    if record.target.game.spec().section.is_some() {
         checked(record)?;
     }
     Ok(())
@@ -199,11 +198,8 @@ fn document(record: &Record, edit: Edit) -> Result<Document> {
     if !edit.runtime() && record.target.placement != crate::Placement::GameLocal {
         return Err(Error::Blocked);
     }
-    let section = match record.target.game {
-        Game::Wuwa => "Game.wuwa",
-        Game::Zzz => "Game.zzz",
-        Game::Example => return Err(Error::Setup("the example has no runtime settings")),
-    };
+    let spec = record.target.game.spec();
+    let section = spec.section.ok_or(Error::Setup("the example has no runtime settings"))?;
     let root = files::absolute(&record.target.root)?;
     let (parent, folder, file) = if edit.runtime() {
         let base = files::absolute(&roaming(record)?)?;
@@ -214,8 +210,8 @@ fn document(record: &Record, edit: Edit) -> Result<Document> {
             return Err(Error::Setup("profile overlaps the game or library"));
         }
         (files::directory(&base)?, "Overtone", "settings.ini")
-    } else if record.target.game == Game::Wuwa {
-        (files::directory(&root)?.open_dir_nofollow("Client")?, "Config", "UserEngine.ini")
+    } else if let Some([parent, folder, file]) = spec.console {
+        (files::directory(&root)?.open_dir_nofollow(parent)?, folder, file)
     } else {
         return Err(Error::Setup("no console setting for this title"));
     };

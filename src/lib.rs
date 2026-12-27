@@ -42,7 +42,7 @@ mod store;
 mod transaction;
 mod trial;
 
-pub use acquisition::Source;
+pub use acquisition::{AcceptedCatalog, Source};
 pub use layout::{LayoutImage, LayoutPreview, RuntimeLayout};
 pub use activation::Activation;
 pub use bundle::{Collection, Runtime};

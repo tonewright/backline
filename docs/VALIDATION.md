@@ -34,6 +34,28 @@ Only the unit test binary accepts the fixture signer and inert compiler. Linux u
 Proton drive links. These tests exercise file deployment without launching a runner or client.
 They do not qualify gameplay or a specific published Standalone runtime.
 
+## Reconcile a catalog with Stagehand
+
+Run `cargo test --locked --offline --lib accepted_catalog` in Backline for the
+[store tests](../tests/fixtures/accepted_catalog.rs). Run
+`python tools/check_catalog.py ../stagehand` for the same tests and an
+[exchange with Stagehand](../tests/fixtures/catalog_exchange.rs). Use `python3`
+on Linux. The script reads two files from the local Stagehand commit
+`e3e747c7169e6da0acf904a7b3c917168711ddc4` and builds a disposable Backline
+test copy offline. It needs cached dependencies. No helper, downloads, game
+files, external signing keys or Stagehand worktree changes are needed.
+
+The catalog run passed all nine tests on Windows and Linux (Ubuntu under WSL).
+The full offline suites passed 101 tests on Windows and 106 on Linux including
+seven doctests each. Clippy, rustdoc and the Rust and Python examples passed
+on both hosts. The Windows benchmark target compiled.
+
+The nine tests cover absent and malformed state, contention, signed byte and
+signature changes, wrong sequence and digest, missing objects, expiry, refusal,
+withdrawal, equal-sequence conflict, stale staging and verification of the same
+artifacts by both readers. The consumer verifier uses its fixture entry point.
+The product updater, platform trust and live installation remain untested here.
+
 ## Rehearse manual Kuro Play
 
 On Windows run `python tools/check_handoff.py ../stagehand --kuro` with Stagehand

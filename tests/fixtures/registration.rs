@@ -6,6 +6,7 @@
 use std::{fs, path::Path, process::Command};
 
 use super::*;
+use crate::Game;
 
 const CHILD: &str = "BACKLINE_LOCK_TEST_CHILD";
 

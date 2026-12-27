@@ -1,7 +1,8 @@
 # WuWa game-local layouts
 
-WuWa defaults to Proxy. Standalone requires an explicit choice and still needs gameplay
-qualification. Both use `Game::Wuwa`, `Placement::GameLocal` and `Client/Binaries/Win64`.
+Stagehand selects Standalone explicitly for fresh game-local installs. Backline preserves
+Proxy for legacy WuWa receipts and callers that omit a layout. Standalone still needs
+gameplay qualification. Both use `Game::Wuwa`, `Placement::GameLocal` and `Client/Binaries/Win64`.
 Layout choice leaves the starter, client, graphics requirements, texture tier and prefix
 unchanged. A manual Windows Kuro trial has a separate launch review.
 
@@ -88,7 +89,8 @@ original compiler returns if displaced. Detach other bindings before last-user r
 
 ## Stagehand handoff
 
-Tested local Backline implementation `1cd93c066f677431ac8d7cab1bda3439fba19c28`.
+Original external trial implementation `1cd93c066f677431ac8d7cab1bda3439fba19c28`.
+Use the [catalog handoff](CATALOG.md) for the subsequent acquisition API and revision.
 
 Follow [WuWa ownership](CUSTODY.md#stagehand-handoff) for release, claim, recovery and return.
 Keep ordinary preflight and `prepare_current` for direct starts. `prepare_start` accepts

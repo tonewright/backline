@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::access::Mode;
 use crate::store::Record;
-use crate::{Activity, Error, Game, Installation, Placement, Result, RuntimeLayout, Snapshot, files};
+use crate::{Activity, Error, Installation, Placement, Result, RuntimeLayout, Snapshot, files};
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -125,7 +125,7 @@ impl Installation {
     }
 
     fn review_retirement(&self, record: &Record) -> Result<Retirement> {
-        if record.target.game != Game::Wuwa || record.target.placement != Placement::GameLocal {
+        if !record.target.game.spec().custody || record.target.placement != Placement::GameLocal {
             return Err(Error::Blocked);
         }
         let receipt = &record.current;

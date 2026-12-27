@@ -206,7 +206,7 @@ pub(crate) fn build(
         generation: old.generation,
         ..Receipt::default()
     };
-    let strict = game == Game::Wuwa && (next.layout.is_some() || old.layout.is_some());
+    let strict = game.spec().local.reversible() && (next.layout.is_some() || old.layout.is_some());
     let mut changes = Vec::new();
     let mut steps = Vec::new();
     // Retire old activation in reverse dependency order before installing replacements.
@@ -285,7 +285,7 @@ pub(crate) fn build(
         && old.rollback.as_ref().is_none_or(|saved| next.slots != saved.slots) {
         return Err(crate::Error::Blocked);
     }
-    let local = (strict && ready).then(|| crate::LayoutPreview::new(old, &next, &seen, &changes));
+    let local = (strict && ready).then(|| crate::LayoutPreview::new(game, old, &next, &seen, &changes));
     let revision = if next.layout.is_some() || old.layout.is_some() {
         files::fingerprint(&(2, id, &intent, old, &next, release, &seen, &steps))?
     } else {
@@ -344,7 +344,8 @@ fn decide(
             _ => (Keep, None),
         });
     }
-    if slot == Slot::Dxgi && game == Game::Zzz && before.is_some() && intent != &Intent::Remove {
+    if slot == Slot::Dxgi && game.spec().local == crate::catalog::LocalRuntime::StandaloneOnly
+        && before.is_some() && intent != &Intent::Remove {
         return Some((Block, Some("incompatible_dxgi")));
     }
     None
