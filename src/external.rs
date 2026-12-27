@@ -35,9 +35,31 @@ pub struct ExternalPlayReview {
     pub revision: String,
 }
 
+/// Manual Play approval for one verified development build. Recheck producer trust before use.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DevelopmentPlayReview {
+    /// Exact authenticated runtime identity.
+    pub build: crate::DevelopmentId,
+    /// Receipt generation reviewed.
+    pub generation: u64,
+    /// Graphics request, profile and tier evidence.
+    pub preflight: ExternalPreflight,
+    /// Unchanged Repair approval.
+    pub deployment_revision: String,
+    /// One review bound to this installation, deployment and route.
+    pub revision: String,
+}
+
+enum Reviewed {
+    Signed(ExternalPlayReview),
+    Development(DevelopmentPlayReview),
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum ExternalPlay<'a> {
     Reserve(&'a ExternalPlayReview),
+    Development(&'a DevelopmentPlayReview),
     Dispatch(&'a [String]),
 }
 
@@ -64,6 +86,21 @@ impl Installation {
     /// Review routine external Play on a current, explicit Standalone binding.
     /// Implicit graphics require informed consent and leave the renderer unconfirmed.
     pub fn review_external_play(&self, options: &[String]) -> Result<ExternalPlayReview> {
+        match self.review_play(options)? {
+            Reviewed::Signed(review) => Ok(review),
+            Reviewed::Development(_) => Err(Error::Blocked),
+        }
+    }
+
+    /// Check the same manual route for the exact development build authorized on this handle.
+    pub fn review_development_play(&self, options: &[String]) -> Result<DevelopmentPlayReview> {
+        match self.review_play(options)? {
+            Reviewed::Development(review) => Ok(review),
+            Reviewed::Signed(_) => Err(Error::Blocked),
+        }
+    }
+
+    fn review_play(&self, options: &[String]) -> Result<Reviewed> {
         let (_locks, record) = self.access(Mode::Review)?;
         record.require_settled()?;
         let opened = self.opened(&record, false)?;
@@ -72,16 +109,15 @@ impl Installation {
         Ok(review)
     }
 
-    fn play_review(&self, record: &Record, opened: &Opened, options: &[String]) -> Result<ExternalPlayReview> {
+    fn play_review(&self, record: &Record, opened: &Opened, options: &[String]) -> Result<Reviewed> {
         let receipt = &record.current;
         if !record.target.supports_external_play()
             || receipt.layout != Some(RuntimeLayout::Standalone) {
             return Err(Error::Blocked);
         }
-        let release = receipt.version.as_ref().ok_or(Error::Record)?;
         let last = record.last_revision.as_deref().filter(|id| files::valid(id, 64)).ok_or(Error::Record)?;
         let preflight = self.external_review(record, options)?;
-        // Require a currently eligible signature even when no file needs changing.
+        // Require current eligibility even when no file needs changing.
         let plan = self.inspect_opened(record, Intent::Repair, opened, false)?;
         if !plan.ready() || plan.changed() || plan.local.is_none() {
             return Err(Error::Blocked);
@@ -90,25 +126,34 @@ impl Installation {
             crate::cache::verify(&files::directory(&self.store.objects())?, original, None)?;
         }
         let revision = files::fingerprint(&("external-current-v1", &preflight, &plan.revision, last))?;
-        Ok(ExternalPlayReview {
-            release: release.clone(), generation: receipt.generation, preflight,
-            deployment_revision: plan.revision, revision,
-        })
+        match (&receipt.version, &receipt.development) {
+            (Some(release), None) => Ok(Reviewed::Signed(ExternalPlayReview {
+                release: release.clone(), generation: receipt.generation, preflight,
+                deployment_revision: plan.revision, revision,
+            })),
+            (None, Some(build)) => Ok(Reviewed::Development(DevelopmentPlayReview {
+                build: build.clone(), generation: receipt.generation, preflight,
+                deployment_revision: plan.revision, revision,
+            })),
+            _ => Err(Error::Record),
+        }
     }
 
     pub(crate) fn external_authorization(
         &self, record: &Record, opened: &Opened, play: ExternalPlay<'_>,
     ) -> Result<String> {
         use ExternalPlay::*;
-        match play {
-            Reserve(approved) => {
-                let current = self.play_review(record, opened, &approved.preflight.options)?;
-                if current != *approved {
-                    return Err(Error::Stale);
-                }
-                Ok(current.revision)
-            }
-            Dispatch(options) => Ok(self.play_review(record, opened, options)?.revision),
+        let options = match play {
+            Reserve(review) => &review.preflight.options,
+            Development(review) => &review.preflight.options,
+            Dispatch(options) => options,
+        };
+        match (play, self.play_review(record, opened, options)?) {
+            (Reserve(saved), Reviewed::Signed(now)) if *saved == now => Ok(now.revision),
+            (Development(saved), Reviewed::Development(now)) if *saved == now => Ok(now.revision),
+            (Dispatch(_), Reviewed::Signed(now)) => Ok(now.revision),
+            (Dispatch(_), Reviewed::Development(now)) => Ok(now.revision),
+            _ => Err(Error::Stale),
         }
     }
 }

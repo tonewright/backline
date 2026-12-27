@@ -22,6 +22,16 @@ pub enum Intent {
         /// Runtime version in the accepted index.
         release: String,
     },
+    /// Explicitly select a verified development build for GameLocal Standalone.
+    SelectDevelopment {
+        /// Must match the host-authorized build on this store handle.
+        build: crate::DevelopmentId,
+    },
+    /// Explicitly leave development for a currently eligible signed runtime.
+    ReturnToSigned {
+        /// Exact staged version in the accepted index.
+        release: String,
+    },
     /// Suspend a managed external runtime without releasing its files. Ensure enables it again.
     #[serde(deserialize_with = "crate::no_fields")]
     Disable,
@@ -132,6 +142,8 @@ pub(crate) struct Receipt {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime: Option<crate::Runtime>,
     pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub development: Option<crate::DevelopmentId>,
     pub slots: BTreeMap<Slot, Ownership>,
     #[serde(default, rename = "addons", skip_serializing)]
     pub _addons: EmptyAddons,
@@ -163,14 +175,38 @@ impl Observation {
     }
 }
 
+// Keep the signed plan encoding stable. Development always has its own intent or prior receipt.
+#[derive(Clone, Copy, Serialize)]
+#[serde(untagged)]
+pub(crate) enum Payload<'a> {
+    Signed(&'a Release),
+    Development(&'a crate::DevelopmentBuild),
+}
+
+impl<'a> Payload<'a> {
+    pub fn artifact(self, slot: Slot) -> Option<&'a crate::Artifact> {
+        match self {
+            Self::Signed(release) => release.artifact(slot),
+            Self::Development(build) => build.artifacts().iter().find(|a| a.slot == slot),
+        }
+    }
+}
+
 pub(crate) fn build(
-    game: Game, id: &str, intent: Intent, old: &Receipt, release: Option<&Release>, seen: Observation,
+    game: Game, id: &str, intent: Intent, old: &Receipt, release: Option<Payload<'_>>, seen: Observation,
 ) -> Result<Plan> {
     let desired = |slot| release?.artifact(slot).map(|a| &a.sha256);
+    let (layout, version, development) = match release {
+        Some(Payload::Signed(r)) => {
+            // Preserve the receipt format of an existing v1 Standalone installation.
+            let layout = if old.version.is_some() && old.layout.is_none() { None } else { r.layout() };
+            (layout, Some(r.version.clone()), None)
+        }
+        Some(Payload::Development(b)) => (Some(crate::RuntimeLayout::Standalone), None, Some(b.id.clone())),
+        None => (None, None, None),
+    };
     let mut next = Receipt {
-        // Preserve the receipt format of an existing v1 Standalone installation.
-        layout: if old.version.is_some() && old.layout.is_none() { None } else { release.and_then(Release::layout) },
-        version: release.map(|r| r.version.clone()),
+        layout, version, development,
         generation: old.generation,
         ..Receipt::default()
     };
@@ -220,6 +256,9 @@ pub(crate) fn build(
     for &name in &seen.conflicts {
         steps.push(Step { name: name.into(), action: Action::Block, reason: Some("existing_addon") });
     }
+    if next.development != old.development && intent != Intent::Remove {
+        steps.push(Step { name: "selection".into(), action: Action::Select, reason: None });
+    }
     if next != *old || !changes.is_empty() {
         next.generation = old.generation.checked_add(1).ok_or(crate::Error::Record)?;
     }
@@ -258,7 +297,8 @@ fn decide(
             (_, None) if before == wanted => (Borrow, None),
             (_, Some(_)) if before == wanted => (Keep, None),
             (_, Some(entry)) if !entry.borrowed => (Update, None),
-            (_, None) if slot == Slot::Compiler && matches!(intent, Intent::Ensure { .. } | Intent::Install { .. }) => (Preserve, None),
+            (_, None) if slot == Slot::Compiler && matches!(intent,
+                Intent::Ensure { .. } | Intent::Install { .. } | Intent::SelectDevelopment { .. }) => (Preserve, None),
             _ => (Block, Some("foreign_occupant")),
         });
     }

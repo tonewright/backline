@@ -177,13 +177,36 @@ impl Installation {
             return Err(Error::Blocked);
         }
         let game = record.target.game;
-        let release = record.desired(&self.store, &intent, installed)?;
-        let plan = self.bind_plan(record, plan::build(game, self.id(), intent, &record.current, release.as_ref(), seen)?)?;
+        let development = match &intent {
+            Intent::SelectDevelopment { build } => Some(build),
+            Intent::Repair => record.current.development.as_ref(),
+            _ => None,
+        };
+        let signed;
+        let release = if let Some(id) = development {
+            let build = self.store.build_for(game, id)?;
+            if record.current.development.as_ref() == Some(id) {
+                crate::layout::exact(build.artifacts(), &record.current.slots)?;
+            }
+            Some(plan::Payload::Development(build))
+        } else {
+            signed = record.desired(&self.store, &intent, installed)?;
+            signed.as_ref().map(plan::Payload::Signed)
+        };
+        let mut plan = self.bind_plan(record, plan::build(game, self.id(), intent, &record.current, release, seen)?)?;
+        if plan.next.development.is_some() {
+            let floor = self.store.source(game).development_floor()?;
+            plan.revision = files::fingerprint(&("development-v1", &plan.revision, floor))?;
+        }
+        if (plan.next.development.is_some() || matches!(plan.intent, Intent::ReturnToSigned { .. }))
+            && let Some(hash) = record.current.slots.get(&crate::catalog::Slot::Compiler).and_then(|o| o.original.as_ref()) {
+            verify(&files::directory(&self.store.objects())?, hash, None)?;
+        }
         if !installed && plan.ready() && !plan.changes.is_empty() {
             let cache = files::directory(&self.store.objects())?;
             for item in &plan.changes {
                 if let Some(after) = &item.after {
-                    let artifact = release.as_ref().and_then(|r| r.artifact(item.slot));
+                    let artifact = release.and_then(|r| r.artifact(item.slot));
                     verify(&cache, after, artifact)?;
                 }
             }
@@ -304,7 +327,7 @@ impl Installation {
     fn finish(&self, record: &mut Record, revision: String, next: plan::Receipt, report: Report) -> Result<Report> {
         // Replacing a single record commits the receipt and clears the undo log together.
         record.last_revision = Some(revision);
-        record.format = if next.layout.is_some() { 2 } else { 1 };
+        record.format = if next.development.is_some() { 3 } else if next.layout.is_some() { 2 } else { 1 };
         record.current = next;
         record.pending = None;
         self.save(record).map_err(|_| Error::RecoveryRequired)?;

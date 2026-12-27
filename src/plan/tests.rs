@@ -21,7 +21,7 @@ fn compiler_restored_and_activation_removed_first() {
         let original = files::hash(b"original game compiler");
         seen.files.insert(Slot::Compiler, original.clone());
         let intent = Intent::Ensure { release: "1".into() };
-        let install = build(game, "id", intent, &Receipt::default(), Some(&release), seen).unwrap();
+        let install = build(game, "id", intent, &Receipt::default(), Some(Payload::Signed(&release)), seen).unwrap();
         assert_eq!(install.steps[0].action, Action::Preserve);
         assert!(install.ready());
         let mut seen = Observation::default();
@@ -40,13 +40,13 @@ fn compiler_restored_and_activation_removed_first() {
 fn a_new_build_can_retire_optional_files() {
     let mut release = fixture(Game::Zzz);
     let intent = Intent::Ensure { release: "1".into() };
-    let plan = build(Game::Zzz, "id", intent, &Receipt::default(), Some(&release), Observation::default()).unwrap();
+    let plan = build(Game::Zzz, "id", intent, &Receipt::default(), Some(Payload::Signed(&release)), Observation::default()).unwrap();
     let mut seen = Observation::default();
     for change in &plan.changes {
         seen.files.insert(change.slot, change.after.clone().unwrap());
     }
     release.artifacts.retain(|a| !matches!(a.slot, Slot::Schema));
-    let plan = build(Game::Zzz, "id", Intent::Repair, &plan.next, Some(&release), seen).unwrap();
+    let plan = build(Game::Zzz, "id", Intent::Repair, &plan.next, Some(Payload::Signed(&release)), seen).unwrap();
     assert_eq!(plan.changes.iter().map(|c| c.slot).collect::<Vec<_>>(), [Slot::Schema]);
 }
 
@@ -62,7 +62,7 @@ fn existing_proxies_and_chains_block_new_placements() {
                 seen.conflicts.push(conflict);
             }
             let intent = Intent::Ensure { release: "1".into() };
-            let plan = build(game, "id", intent, &Receipt::default(), Some(&release), seen).unwrap();
+            let plan = build(game, "id", intent, &Receipt::default(), Some(Payload::Signed(&release)), seen).unwrap();
             assert!(!plan.ready());
         }
     }
@@ -80,7 +80,7 @@ fn matching_modules_never_silently_adopt_a_manual_installation() {
                 }
             }
             let intent = Intent::Ensure { release: "1".into() };
-            let plan = build(game, "id", intent, &Receipt::default(), Some(&release), seen).unwrap();
+            let plan = build(game, "id", intent, &Receipt::default(), Some(Payload::Signed(&release)), seen).unwrap();
             assert!(!plan.ready());
             assert!(plan.steps.iter().any(|s| s.reason == Some("external_activation")));
         }
@@ -93,7 +93,7 @@ fn removing_leaves_an_updated_borrowed_compiler_in_place() {
     let intent = Intent::Ensure { release: "1".into() };
     let mut seen = Observation::default();
     seen.files.insert(Slot::Compiler, release.artifact(Slot::Compiler).unwrap().sha256.clone());
-    let install = build(Game::Zzz, "id", intent, &Receipt::default(), Some(&release), seen).unwrap();
+    let install = build(Game::Zzz, "id", intent, &Receipt::default(), Some(Payload::Signed(&release)), seen).unwrap();
     let mut seen = Observation::default();
     seen.files.insert(Slot::Compiler, files::hash(b"patched"));
     seen.files.insert(Slot::D3d12, release.artifact(Slot::D3d12).unwrap().sha256.clone());
@@ -110,7 +110,7 @@ fn an_occupied_startup_slot_blocks_standalone_without_being_claimed() {
     let intent = Intent::Ensure { release: "1".into() };
     let mut seen = Observation::default();
     seen.files.insert(Slot::Startup, files::hash(b"foreign"));
-    let plan = build(Game::Wuwa, "id", intent, &Receipt::default(), Some(&release), seen).unwrap();
+    let plan = build(Game::Wuwa, "id", intent, &Receipt::default(), Some(Payload::Signed(&release)), seen).unwrap();
     assert!(!plan.ready());
     assert!(!plan.next.slots.contains_key(&Slot::Startup));
     assert!(plan.changes.iter().all(|c| c.slot != Slot::Startup));
@@ -123,6 +123,6 @@ fn a_matching_hash_does_not_override_an_inconsistent_signed_length() {
     seen.files.insert(Slot::Schema, release.artifact(Slot::Schema).unwrap().sha256.clone());
     seen.sizes.insert(Slot::Schema, 100);
     let intent = Intent::Ensure { release: "1".into() };
-    let result = build(Game::Zzz, "id", intent, &Receipt::default(), Some(&release), seen);
+    let result = build(Game::Zzz, "id", intent, &Receipt::default(), Some(Payload::Signed(&release)), seen);
     assert!(matches!(result, Err(crate::Error::Release(_))));
 }

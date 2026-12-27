@@ -75,6 +75,9 @@ impl<'a> Request<'a> {
     }
 
     fn command(&self, record: &Record, launch: &Launch) -> Result<Option<String>> {
+        if record.current.development.is_some() && !matches!(launch.route(), Route::Windows | Route::Umu(_)) {
+            return Err(Error::Blocked);
+        }
         let selected = launch.target();
         let prefix = match &record.target.environment {
             Environment::Windows => None,

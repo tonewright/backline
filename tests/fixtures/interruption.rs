@@ -17,7 +17,7 @@ pub(crate) fn checkpoint(index: usize, boundary: &'static str) {
     }
 }
 
-fn interrupt(f: &Fixture, intent: Intent) {
+pub(super) fn interrupt(f: &Fixture, intent: Intent) {
     let plan = f.install.plan(intent).unwrap();
     let before = f.inventory();
     let receipt = f.install.record().unwrap().current;

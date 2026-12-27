@@ -15,6 +15,7 @@ use crate::{Activity, Error, Game, Result, Snapshot, Target, View, files};
 pub struct Deployment {
     pub(crate) base: PathBuf,
     user_store: Option<PathBuf>,
+    pub(crate) development: Option<std::sync::Arc<crate::DevelopmentBuild>>,
 }
 
 /// A registration handle. Reopened and checked before every operation.
@@ -114,6 +115,9 @@ pub struct Status {
     pub layout: Option<crate::RuntimeLayout>,
     /// Last committed version.
     pub release: Option<String>,
+    /// Active development identity. Mutually exclusive with a signed release.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub development: Option<crate::DevelopmentId>,
     /// Last committed generation.
     pub generation: u64,
     /// A quarantined receipt protects the old identity and cannot deploy.
@@ -154,7 +158,7 @@ impl Deployment {
         if cache != base.join("objects") {
             return Err(Error::Record);
         }
-        Ok(Self { base, user_store: Self::user_path().ok() })
+        Ok(Self { base, user_store: Self::user_path().ok(), development: None })
     }
 
     #[cfg(test)]
@@ -271,7 +275,7 @@ impl Installation {
             last_revision: record.last_revision,
             placement: record.target.placement,
             runtime: record.current.runtime,
-            release: record.current.version,
+            release: record.current.version, development: record.current.development,
             generation: record.current.generation,
             recovery_required: record.pending.is_some(),
             retired_revision: record.quarantine.map(|q| q.revision),
@@ -317,10 +321,18 @@ impl Installation {
             record.view = next.view;
             return self.save(&record);
         }
-        if !record.current.slots.is_empty() || record.current.version.is_some() {
+        if !record.current.slots.is_empty() || record.current.installed() {
             return Err(Error::Blocked);
         }
         std::fs::remove_file(self.store.base.join(self.name()))?;
         files::sync_path(&self.store.base)
+    }
+}
+
+impl Status {
+    /// Active game-local selection. A registration alone has no origin.
+    pub fn origin(&self) -> Option<crate::RuntimeOrigin> {
+        self.layout?;
+        crate::RuntimeOrigin::from_parts(&self.release, &self.development)
     }
 }

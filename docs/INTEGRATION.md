@@ -177,7 +177,9 @@ operation follows the current store catalog.
 4. Call `source.stage(version, directory)`. Backline verifies the files and reuses intact
    copies. [Preview and apply](../README.md#library) an `Intent::Ensure` for the exact version.
 
-Installation, repair, export and reviewed manual Play require a current signed index.
+For a catalog runtime, installation, repair, export and reviewed manual Play
+require a current signed index. [Local development builds](HOST-BUILDS.md)
+have a separate producer check and explicit selection.
 For an unchanged installation, `prepare_current` permits an expired, previously
 accepted index. A known withdrawal still blocks launch.
 
@@ -237,7 +239,7 @@ Ready WuWa and ZZZ plans include `plan.local` for installation, updates,
 repair and removal. This includes unchanged Ensure and supported v1 ZZZ
 receipts. Blocked plans omit it.
 
-Compare `local.before` and `local.after`. Each inventory includes the release,
+Compare `local.before` and `local.after`. Each inventory includes the origin,
 layout, file hashes by basename, borrowed names and original compiler.
 Inventories also contain unowned files. After removal, the release and layout
 are absent. The file list still includes retained support and restored originals.

@@ -13,8 +13,14 @@ use crate::store::Record;
 use crate::{Deployment, Error, Game, Intent, Placement, Release, Result, RuntimeLayout, files};
 
 impl Receipt {
+    pub fn installed(&self) -> bool {
+        self.version.is_some() || self.development.is_some()
+    }
+
     pub fn selected(&self, game: Game) -> Option<RuntimeLayout> {
-        self.version.as_ref()?;
+        if !self.installed() {
+            return None;
+        }
         if self.runtime.is_some() {
             return None;
         }
@@ -28,7 +34,8 @@ impl Record {
         let old = &self.current;
         let game = self.target.game;
         if old.slots.keys().any(|&slot| !game.runtime_slot(slot))
-            || old.version.is_none() != old.slots.is_empty() {
+            || old.installed() == old.slots.is_empty()
+            || old.development.is_some() != (self.format == 3) {
             return Err(Error::Record);
         }
         match (self.format, old.layout) {
@@ -36,6 +43,10 @@ impl Record {
             // Never reinterpret a layout-less WuWa deployment as Standalone.
             (1, None) if old.runtime.is_some() || game.spec().accepts_layoutless_local => {}
             (2, Some(RuntimeLayout::Standalone)) if old.version.is_some()
+                && game.supports_standalone(self.target.placement) => {}
+            (3, Some(RuntimeLayout::Standalone)) if old.version.is_none() && old.runtime.is_none()
+                && old.development.as_ref().is_some_and(|id| id.valid())
+                && old.slots.contains_key(&Slot::Schema)
                 && game.supports_standalone(self.target.placement) => {}
             _ => return Err(Error::Record),
         }
@@ -45,6 +56,9 @@ impl Record {
     pub(crate) fn desired(&self, store: &Deployment, intent: &Intent, installed: bool) -> Result<Option<Release>> {
         let game = self.target.game;
         let old = &self.current;
+        if old.development.is_some() && !matches!(intent, Intent::Remove | Intent::ReturnToSigned { .. }) {
+            return Err(Error::Blocked);
+        }
         let current = || old.version.as_deref().ok_or(Error::Setup("nothing to repair"));
         let version = match intent {
             Intent::Install { release } => {
@@ -54,12 +68,14 @@ impl Record {
                 release.as_str()
             }
             Intent::Ensure { release } => release.as_str(),
+            Intent::ReturnToSigned { release } if old.development.is_some() => release.as_str(),
+            Intent::SelectDevelopment { .. } | Intent::ReturnToSigned { .. } => return Err(Error::Blocked),
             Intent::Repair => current()?,
             Intent::Disable | Intent::Remove => return Ok(None),
         };
         let release = store.source(game).release(version, installed)?;
         if old.selected(game).is_some() && old.version.as_deref() == Some(version) {
-            exact(&release, &old.slots)?;
+            exact(release.artifacts(), &old.slots)?;
         }
         Ok(Some(release))
     }
@@ -80,8 +96,8 @@ fn check_slots(game: Game, slots: &BTreeMap<Slot, Ownership>) -> Result<()> {
     Ok(())
 }
 
-fn exact(release: &Release, slots: &BTreeMap<Slot, Ownership>) -> Result<()> {
-    if release.artifacts().len() != slots.len() || release.artifacts().iter().any(|entry| {
+pub(crate) fn exact(artifacts: &[crate::Artifact], slots: &BTreeMap<Slot, Ownership>) -> Result<()> {
+    if artifacts.len() != slots.len() || artifacts.iter().any(|entry| {
         slots.get(&entry.slot).is_none_or(|owned| owned.digest != entry.sha256)
     }) {
         return Err(Error::Release("signed layout differs from receipt"));
@@ -105,6 +121,9 @@ pub struct FileInventory {
     pub layout: Option<RuntimeLayout>,
     /// Exact runtime version.
     pub release: Option<String>,
+    /// Active development identity. Mutually exclusive with a signed release.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub development: Option<crate::DevelopmentId>,
     /// Fixed destination basenames mapped to SHA-256 digests.
     pub files: BTreeMap<&'static str, String>,
     /// Pre-existing support files excluded from ownership.
@@ -117,7 +136,7 @@ impl FileInventory {
     fn new(game: Game, receipt: &Receipt, files: BTreeMap<&'static str, String>) -> Self {
         Self {
             layout: receipt.selected(game),
-            release: receipt.version.clone(),
+            release: receipt.version.clone(), development: receipt.development.clone(),
             files,
             borrowed: receipt.slots.iter().filter(|(_, o)| o.borrowed).map(|(slot, _)| slot.name()).collect(),
             original_compiler: receipt.slots.get(&Slot::Compiler).and_then(|o| o.original.clone()),
@@ -136,5 +155,13 @@ impl DeploymentPreview {
             }
         }
         Self { before, after: FileInventory::new(game, next, files) }
+    }
+}
+
+impl FileInventory {
+    /// Active game-local selection. A registration alone has no origin.
+    pub fn origin(&self) -> Option<crate::RuntimeOrigin> {
+        self.layout?;
+        crate::RuntimeOrigin::from_parts(&self.release, &self.development)
     }
 }

@@ -4,8 +4,10 @@
 
 - Reserve an exact reviewed registration ID before committing, then
   [recover a lost reply](docs/PLACEMENT.md#recover-a-registration) by ID.
-- Document [local build restrictions and Windows ZZZ Play](docs/HOST-BUILDS.md).
-  Add fixtures for unsigned runtime rejection and resumed dispatch observation.
+- Add [authenticated local development builds and Play](docs/HOST-BUILDS.md)
+  for both GameLocal Standalone games. Match the new `SelectDevelopment`
+  and `ReturnToSigned` intents explicitly. Upgrade all hosts before use.
+  Development receipts use format 3 and carry a separate build identity.
 
 ## 0.1.0 · 2026-12-27
 

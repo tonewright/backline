@@ -27,7 +27,7 @@ impl Scan {
 
     pub(super) fn for_plan(record: &crate::store::Record, intent: &crate::Intent) -> Self {
         let game = record.target.game;
-        if *intent == crate::Intent::Remove && (!game.spec().extended_graphics || record.current.version.is_none()) {
+        if *intent == crate::Intent::Remove && (!game.spec().extended_graphics || !record.current.installed()) {
             Self::Passive
         } else {
             Self::active(game)

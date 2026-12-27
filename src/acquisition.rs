@@ -90,6 +90,13 @@ impl<'a> Source<'a> {
         Self { expected: Some(expected), ..self }
     }
 
+    // Check an optional host observation without requiring a signed catalog for a local build.
+    pub(crate) fn development_floor(&self) -> Result<Option<(u64, String)>> {
+        let catalog = self.store.catalog_locked(true)?;
+        self.check(catalog.as_ref().map(|(c, _)| &c.record))?;
+        Ok(catalog.map(|(c, _)| (c.record.sequence, c.record.digest)))
+    }
+
     fn check(&self, current: Option<&Accepted>) -> Result<()> {
         if let Some(expected) = self.expected
             && current.is_none_or(|a| a.sequence != expected.sequence() || a.digest != expected.digest()) {

@@ -129,7 +129,7 @@ impl Installation {
     fn document(&self, record: &Record, edit: Edit) -> Result<(SettingsPlan, Document)> {
         record.require_settled()?;
         let opened = self.opened(record, edit == Edit::RemoveConsole)?;
-        if !edit.runtime() && record.current.version.is_none()
+        if !edit.runtime() && !record.current.installed()
             && !crate::graphics::occupants(&opened.dir)?.is_empty() {
             return Err(Error::Blocked);
         }

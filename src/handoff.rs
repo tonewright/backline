@@ -138,6 +138,26 @@ impl Installation {
         self.current(release, Request::default())
     }
 
+    /// Reserve the exact current development build for a checked direct Prelude launch.
+    pub fn prepare_development(&self, build: &crate::DevelopmentId) -> Result<Reservation> {
+        self.current_development(build, Request::default())
+    }
+
+    /// Reserve one reviewed development manual Play. Consume with [Self::begin_external_play].
+    pub fn prepare_development_play(&self, review: &crate::DevelopmentPlayReview) -> Result<Reservation> {
+        let request = Request { play: Some(ExternalPlay::Development(review)), ..Request::default() };
+        self.current_development(&review.build, request)
+    }
+
+    fn current_development(&self, build: &crate::DevelopmentId, request: Request<'_>) -> Result<Reservation> {
+        let (_lock, record) = self.access(crate::access::Mode::Launch)?;
+        if record.current.development.as_ref() != Some(build) {
+            return Err(Error::Stale);
+        }
+        let report = Report { generation: record.current.generation, changed: Vec::new() };
+        self.reserve(&record, report, request)
+    }
+
     /// Reserve the current game-local deployment for a runner with explicit effective arguments.
     /// No command is started. Recompute the presentation before [Self::begin_runner].
     pub fn prepare_runner(
@@ -270,6 +290,9 @@ impl Installation {
             return Err(Error::Stale);
         }
         if request.profile.is_some() != (record.target.placement == crate::Placement::ManagedExternal) {
+            return Err(Error::Blocked);
+        }
+        if record.current.development.is_some() && request.play.is_none() && request.launch.is_none() {
             return Err(Error::Blocked);
         }
         let active = live(game, &Snapshot::capture())?;

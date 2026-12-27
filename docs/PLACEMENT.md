@@ -74,7 +74,8 @@ applications must use the same directory.
 | Record | Purpose |
 | --- | --- |
 | `accepted.json` | Sequence, digest and detached signature of the last accepted index. Its bytes live in `objects/`. |
-| `objects/` | Verified release files and original game files, keyed by SHA-256 |
+| Registration reservation | One pending ID commitment and the vacancy generation retained after detachment |
+| `objects/` | Verified runtime files and original game files, keyed by SHA-256 |
 | Installation record | Profile, directory identities, generation, ownership receipt and unfinished journal |
 | Per-game start record | Blocks competing operations while a launch is pending or active |
 
