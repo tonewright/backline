@@ -4,7 +4,7 @@
 use prelude_launch::{Activity as Observed, BoundLaunch, Handoff, Launch, Session};
 use serde::{Deserialize, Serialize};
 
-use crate::trial::ExternalPlay;
+use crate::external::ExternalPlay;
 use crate::{Deployment, Error, Game, Installation, Intent, LaunchProfile, PresentationIdentity, Report,
             Result, Snapshot, files, presentation::Request};
 
@@ -138,7 +138,7 @@ impl Installation {
         self.current(release, Request::default())
     }
 
-    /// Reserve only the reviewed current binding. Never use as a fallback for a refused trial.
+    /// Reserve only the reviewed current binding.
     /// Only [Self::begin_external_current] can consume this token.
     pub fn prepare_external_current(&self, review: &crate::ExternalCurrentReview) -> Result<Reservation> {
         let request = Request { play: Some(ExternalPlay::ReserveCurrent(review)), ..Request::default() };
@@ -149,22 +149,6 @@ impl Installation {
     /// Save the session and start observing before inviting the operator to press Play.
     pub fn begin_external_current(&self, token: &str, current_options: &[String]) -> Result<Dispatch> {
         let request = Request { play: Some(ExternalPlay::DispatchCurrent(current_options)), ..Request::default() };
-        self.authorize(token, request, None)
-    }
-
-    /// Reserve a game-local external trial with a current [crate::ExternalPreflight].
-    /// Pass the revision of the reviewed, ready [Intent::RollbackLayout] plan.
-    /// Only [Self::begin_external_trial] can consume this token.
-    pub fn prepare_external_trial(
-        &self, release: &str, review: &crate::ExternalPreflight, rollback: &str,
-    ) -> Result<Reservation> {
-        self.current(release, Request { play: Some(ExternalPlay::ReserveTrial(review, rollback)), ..Request::default() })
-    }
-
-    /// Recheck freshly collected options and rollback under lock and permit one external start.
-    /// No launcher or game is started. Observe the session even if startup is delayed.
-    pub fn begin_external_trial(&self, token: &str, current_options: &[String]) -> Result<Dispatch> {
-        let request = Request { play: Some(ExternalPlay::DispatchTrial(current_options)), ..Request::default() };
         self.authorize(token, request, None)
     }
 
@@ -209,7 +193,6 @@ impl Installation {
         if request.play.is_some() {
             self.store.idle(record.target.game)?;
         }
-        record.recheck_custody()?;
         let token = files::token()?;
         let hold = Hold::Prepared {
             token: token.clone(), target: self.id.clone(), revision,
@@ -290,7 +273,6 @@ impl Installation {
         if active != Activity::Idle {
             return Err(Error::Held(active));
         }
-        record.recheck_custody()?;
         let session = files::token()?;
         let hold = Hold::Sent { target, session: session.clone(), seen: false, selection };
         files::save(&self.store.base, name(game), &hold)?;

@@ -85,7 +85,6 @@ impl Installation {
         }
         let game = record.target.game;
         self.store.idle(game)?;
-        record.recheck_custody()?;
         let dir = match doc.parent.open_dir_nofollow(doc.folder) {
             Ok(dir) => dir,
             Err(e) if e.kind() == io::ErrorKind::NotFound && edit != Edit::RemoveConsole => {
@@ -109,7 +108,6 @@ impl Installation {
             if read(&dir, doc.file)? != doc.before {
                 return Err(Error::Stale);
             }
-            record.recheck_custody()?;
             dir.rename(&temp, &dir, doc.file)?;
             files::sync(&dir)
         };
@@ -129,18 +127,17 @@ impl Installation {
     }
 
     fn document(&self, record: &Record, edit: Edit) -> Result<(SettingsPlan, Document)> {
-        record.require_editable()?;
+        record.require_settled()?;
         let opened = self.opened(record, edit == Edit::RemoveConsole)?;
-        if !edit.runtime() && record.target.game.uses_overtone_custody() && record.current.version.is_none()
-            && (record.claiming() || !crate::graphics::occupants(&opened.dir)?.is_empty()) {
-            return Err(Error::HandoffRequired);
+        if !edit.runtime() && record.current.version.is_none()
+            && !crate::graphics::occupants(&opened.dir)?.is_empty() {
+            return Err(Error::Blocked);
         }
         let doc = document(record, edit)?;
         let meta = doc.parent.dir_metadata()?;
         let bindings = if edit.runtime() { vec![self.id().into()] } else { record.bindings(self.id()) };
         let revision = files::fingerprint(&(&bindings, self.id(), edit, meta.dev(), meta.ino(),
             doc.before.as_deref().map(files::hash), files::hash(&doc.after)))?;
-        let revision = record.bind_custody(revision)?;
         let changed = doc.before.as_deref().unwrap_or_default() != doc.after;
         Ok((SettingsPlan { bindings, edit, file: doc.file, changed, revision }, doc))
     }

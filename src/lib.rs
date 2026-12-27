@@ -21,12 +21,10 @@ struct LocalLayouts;
 mod access;
 mod acquisition;
 mod activation;
-mod addons;
 mod bundle;
 mod cache;
 mod catalog;
 mod chain;
-mod custody;
 mod discovery;
 mod files;
 mod graphics;
@@ -41,14 +39,13 @@ mod retirement;
 mod route;
 mod store;
 mod transaction;
-mod trial;
+mod external;
 
 pub use acquisition::{AcceptedCatalog, Source};
 pub use layout::{LayoutImage, LayoutPreview};
 pub use activation::Activation;
 pub use bundle::{Collection, Runtime};
 pub use graphics::{Conflict, GraphicsApi, GraphicsTool, LaunchProfile, Resource};
-pub use addons::{Addon, Proxy, Relocation, Tool};
 pub use access::{ReadGuard, Registration};
 pub use discovery::{DiscoveryGuard, LookupGuard};
 pub use cache::Eviction;
@@ -66,7 +63,7 @@ pub use release::{Artifact, Release};
 pub use store::{Deployment, Installation, Status};
 pub use transaction::{Inspection, Occupant, PendingDeployment, Report};
 pub use route::GraphicsSelection;
-pub use trial::{ExternalCurrentReview, ExternalPreflight};
+pub use external::{ExternalCurrentReview, ExternalPreflight};
 
 /// A failed check prevents authorization. Inspect state after interrupted writes.
 #[derive(Debug, thiserror::Error)]
@@ -81,24 +78,9 @@ pub enum Error {
     /// An obsolete registration still protects this identity and its backups.
     #[error("this directory identity is quarantined")]
     Quarantined,
-    /// WuWa writers must be visible to Overtone through the shared user store.
-    #[error("use Deployment::open_user() to coordinate WuWa ownership")]
+    /// This game requires one shared Backline store across product processes.
+    #[error("use Deployment::open_user() for this installation")]
     SharedStoreRequired,
-    /// The previous owner must first complete a reviewed release.
-    #[error("request an Overtone release for this installation")]
-    HandoffRequired,
-    /// Overtone needs to recover an interrupted release or return.
-    #[error("finish or recover Overtone's handoff first")]
-    HandoffUnfinished,
-    /// The custody record could not safely identify an eligible handoff.
-    #[error("verify the Overtone custody record and shared user store")]
-    OwnershipUnknown,
-    /// The registered folder belongs to a different owner.
-    #[error("the installation belongs to another owner")]
-    OwnedElsewhere,
-    /// The released inventory no longer matches disk.
-    #[error("the released files differ from Overtone's inventory")]
-    InventoryChanged,
     /// The caller stopped at a verified file boundary.
     #[error("operation cancelled")]
     Cancelled,
@@ -148,11 +130,6 @@ impl Error {
             Self::Replacement => "replacement_review_required",
             Self::Quarantined => "quarantined",
             Self::SharedStoreRequired => "shared_store_required",
-            Self::HandoffRequired => "handoff_required",
-            Self::HandoffUnfinished => "handoff_unfinished",
-            Self::OwnershipUnknown => "ownership_unknown",
-            Self::OwnedElsewhere => "owned_elsewhere",
-            Self::InventoryChanged => "files_changed",
             Self::Cancelled => "cancelled",
             Self::Busy => "busy",
             Self::Held(Activity::Unknown) => "activity_unknown",

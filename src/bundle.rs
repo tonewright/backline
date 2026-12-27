@@ -41,7 +41,7 @@ impl Record {
         let managed = placement == Placement::ManagedExternal;
         if self.others.iter().any(|b| b.target.placement != placement)
             || receipt.runtime.as_ref().is_some_and(|r| !managed || !files::valid(&r.id, 64))
-            || managed && (self.pending.is_some() || receipt.external.is_some() || !receipt.addons.is_empty()
+            || managed && (self.pending.is_some()
                 || receipt.version.is_some() != receipt.runtime.is_some()
                 || receipt.runtime.is_none() != receipt.slots.is_empty()) {
             return Err(Error::Record);

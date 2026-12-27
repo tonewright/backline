@@ -57,8 +57,8 @@ selected profile. Missing identities in old registrations require [migration](CO
 
 ## Ownership and recovery
 
-Check `capabilities` for `custody: [1]`, `retirement: [1]` and `pending_deployment: true`.
-Read the [review rules](CUSTODY.md) before applying a revision.
+Check `capabilities` for `retirement: [1]` and `pending_deployment: true`.
+Read the [review rules](PLACEMENT.md#review-a-replaced-directory) before applying a revision.
 
 | Operation | Fields | Result |
 | --- | --- | --- |
@@ -83,11 +83,10 @@ Read the [review rules](CUSTODY.md) before applying a revision.
 | `collection` | `game` | `removable` runtime IDs and filenames, `preserved` IDs and `revision` |
 | `collect` | `game`, `revision` | Rechecks activity, references and contents before cleanup |
 
-Check `capabilities.game_local_layouts` for supported layouts by game, default first.
-`resolve`, `missing`, `stage`, `eviction` and `evict` accept an optional `layout` of `proxy` or
-`standalone`. Omit it for the original game policy. Use the same selection throughout.
-`status.layout` and `inspect.layout` report the current local layout or null.
-`status.rollback_release` names the saved Proxy version when available.
+Both games advertise only `standalone` in `capabilities.game_local_layouts`.
+Omit `layout` or pass `standalone` to `resolve`, `missing`, `stage`,
+`eviction` and `evict`. `status.layout` and `inspect.layout` report the
+current game-local layout or null.
 
 ## Review changes
 
@@ -109,17 +108,11 @@ generation without changing files.
 
 | Intent | Where it applies |
 | --- | --- |
-| `{"action":"install","layout":"standalone","release":"VERSION"}` | Fresh local selection. WuWa also accepts `proxy`. |
-| `{"action":"migrate_layout","layout":"standalone"}` | Change a complete WuWa Proxy receipt at the same release |
-| `{"action":"rollback_layout"}` | Restore the saved Proxy version and file hashes |
+| `{"action":"install","layout":"standalone","release":"VERSION"}` | Fresh local selection. |
 | `{"action":"ensure","release":"VERSION"}` | Install the default, update the selected layout or enable an external runtime |
 | `{"action":"repair"}` | Restore the current release |
 | `{"action":"remove"}` | Restore game files or release the external selection |
 | `{"action":"disable"}` | Suspend a managed external runtime |
-| `{"action":"migrate","release":"VERSION","addons":[]}` | Adopt eligible game-local files |
-| `{"action":"set_addon","proxy":"dxgi","enabled":false}` | Park a migrated WuWa tool. Use `true` to enable it. |
-| `{"action":"delegate","owner":"my.launcher"}` | Transfer a clean game-local registration to another provider |
-| `{"action":"reclaim","owner":"my.launcher"}` | Reclaim it after that provider restores the original files |
 
 Ready game-local plans include `preview.local` when the current or next receipt
 has an explicit layout. This covers [WuWa](ONE-WAY-IN.md) and ZZZ Standalone,
@@ -132,12 +125,10 @@ The inventory includes unowned occupants. After removal, `layout` and `release`
 are null, `borrowed` is empty and `files` still includes retained support files
 and any restored compiler. Check `preview.layout` for the resulting selection.
 
-For a new WuWa [handoff](CUSTODY.md), send `addons: []`. Only existing tool receipts
-support `set_addon`.
 Check `preview.original_compiler` for the digest Backline would restore.
 
 Steps include `name`, optional `reason` and `action`. Actions are `select`, `keep`, `borrow`,
-`create`, `transfer`, `adopt`, `relocate`, `preserve`, `update`, `remove`, `restore` and `block`.
+`create`, `preserve`, `update`, `remove`, `restore` and `block`.
 
 ## Start and observe
 
@@ -174,11 +165,6 @@ input. Malformed requests may lack a response ID. Branch on `code`, never on `me
 | `release_rejected` | Check signature, expiry, version, compatibility and staged files. |
 | `cancelled` | Inspect the committed state. |
 | `missing_original` | Keep the receipt and recover the original from a trusted backup. |
-| `handoff_required` | Request a reviewed Overtone release. |
-| `handoff_unfinished` | Complete Overtone recovery before planning. |
-| `ownership_unknown` | Preserve both stores. Check the custody record, access and identity. |
-| `owned_elsewhere` | Overtone took the directory back. |
-| `files_changed` | Check the released inventory and compiler backup. |
 | `shared_store_required` | Resolve the shared per-user store before retrying. |
 | `replacement_review_required` | Review the obsolete registration and its replacement separately. |
 | `quarantined` | Inspect retirement. Reactivation needs the original directory. |

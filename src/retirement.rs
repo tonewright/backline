@@ -55,18 +55,10 @@ pub struct Retirement {
     pub layout: Option<RuntimeLayout>,
     /// Last committed generation.
     pub generation: u64,
-    /// Other deployment owner, if any.
-    pub external_owner: Option<String>,
     /// Recorded local slot names and digests.
     pub files: BTreeMap<&'static str, String>,
     /// Borrowed support files left in place.
     pub borrowed: Vec<&'static str>,
-    /// Recorded active and parked graphics tools.
-    pub addons: Vec<crate::Relocation>,
-    /// Release saved for rollback.
-    pub rollback_release: Option<String>,
-    /// Retained rollback files and digests.
-    pub rollback: BTreeMap<&'static str, String>,
     /// Displaced originals by slot and digest.
     pub originals: BTreeMap<&'static str, String>,
     /// Missing or damaged backup objects.
@@ -142,31 +134,20 @@ impl Installation {
                 }
             }
         }
-        for saved in receipt.rollback.iter().flat_map(|r| r.slots.values()) {
-            let hash = &saved.digest;
-            if files::digest(&cache, hash)?.as_ref() != Some(hash) {
-                unavailable_backups.push(hash.clone());
-            }
-        }
-        let revision = files::fingerprint(&("quarantine-v1", self.id(), record, record.custody_id(),
+        let revision = files::fingerprint(&("quarantine-v1", self.id(), record,
             state, observed_identity, activity, hold, &unavailable_backups))?;
         let ready = state == DirectoryState::Replaced && record.quarantine.is_none() && record.pending.is_none()
-            && receipt.external.is_none() && activity == Activity::Idle && unavailable_backups.is_empty();
+            && activity == Activity::Idle && unavailable_backups.is_empty();
         let can_reactivate = state == DirectoryState::Original && record.quarantine.is_some()
-            && receipt.external.is_none() && record.pending.is_none() && activity == Activity::Idle
+            && record.pending.is_none() && activity == Activity::Idle
             && unavailable_backups.is_empty();
-        let rollback = receipt.rollback.iter().flat_map(|saved| &saved.slots)
-            .map(|(slot, item)| (slot.name(), item.digest.clone())).collect();
         Ok(Retirement {
             root: record.target.root.clone(), bindings: record.bindings(self.id()),
             directory_identity: record.identity, observed_identity, state,
             generation: receipt.generation, release: receipt.version.clone(), layout: receipt.selected(self.game),
-            external_owner: receipt.external.as_ref().map(|x| x.owner.clone()),
             files: receipt.slots.iter().map(|(slot, o)| (slot.name(), o.digest.clone())).collect(),
             borrowed: receipt.slots.iter().filter(|(_, o)| o.borrowed).map(|(slot, _)| slot.name()).collect(),
-            addons: receipt.addons.values().cloned().collect(),
-            rollback_release: receipt.rollback.as_ref().map(|s| s.version.clone()),
-            originals, rollback, unavailable_backups, activity, recovery_required: record.pending.is_some(), can_reactivate,
+            originals, unavailable_backups, activity, recovery_required: record.pending.is_some(), can_reactivate,
             retired_revision: record.quarantine.as_ref().map(|q| q.revision.clone()), ready, revision,
         })
     }
@@ -189,7 +170,6 @@ impl Installation {
         if classify(&record) != (DirectoryState::Replaced, review.observed_identity) {
             return Err(Error::Stale);
         }
-        record.recheck_custody()?;
         record.quarantine = Some(Quarantine {
             revision: revision.into(), replacement: review.observed_identity.ok_or(Error::Stale)?,
         });
@@ -208,7 +188,6 @@ impl Installation {
             return Err(Error::Blocked);
         }
         self.opened(&record, false)?;
-        record.recheck_custody()?;
         record.quarantine = None;
         self.save(&record)
     }

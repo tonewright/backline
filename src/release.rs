@@ -80,7 +80,7 @@ pub struct Release {
 }
 
 impl Release {
-    /// Explicit local selection, or None for the original game defaults.
+    /// Standalone for signed runtime selection. The inert example has no layout.
     pub fn layout(&self) -> Option<RuntimeLayout> {
         self.layout
     }
@@ -205,8 +205,9 @@ pub(crate) fn select(index: &Index, game: Game, version: &str, layout: Option<Ru
         return Err(Error::Release("ambiguous, withdrawn or incompatible runtime"));
     }
 
-    let selected = layout.or_else(|| game.legacy_layout()).ok_or(Error::Release("no signed runtime layout"))?;
-    let strict = game.strict_layout(layout);
+    let selected = layout.or_else(|| game.runtime_layouts(crate::Placement::GameLocal).first().copied())
+        .ok_or(Error::Release("no signed runtime layout"))?;
+    let strict = game.strict_standalone();
     let mut artifacts = Vec::new();
     for &slot in game.slots() {
         if !selected.includes(slot) {
@@ -221,15 +222,12 @@ pub(crate) fn select(index: &Index, game: Game, version: &str, layout: Option<Ru
                 continue;
             }
             Slot::Schema => slot.name(),
-            Slot::D3d12 if selected == RuntimeLayout::Standalone => "overtone-d3d12-runtime.dll",
-            Slot::D3d12 => "overtone-d3d12.dll",
-            Slot::Dxgi => "overtone-dxgi.dll",
-            Slot::Startup => "overtone-start.dll",
+            Slot::D3d12 => "overtone-d3d12-runtime.dll",
             _ => continue,
         };
         let mut files = row.file.iter().filter(|a| a.name == name);
         let Some(asset) = files.next() else {
-            if !strict && matches!(slot, Slot::Schema | Slot::Startup) {
+            if !strict && slot == Slot::Schema {
                 continue;
             }
             return Err(Error::Release("runtime lacks a required module"));
@@ -238,9 +236,8 @@ pub(crate) fn select(index: &Index, game: Game, version: &str, layout: Option<Ru
             || asset.machine.as_deref().is_some_and(|m| m != "windows-x86_64") {
             return Err(Error::Release("invalid or incompatible artifact"));
         }
-        if strict && slot == Slot::D3d12 && row.file.iter().any(|other| {
-            matches!(other.name.as_str(), "overtone-d3d12.dll" | "overtone-d3d12-runtime.dll")
-                && other.name != name && other.sha256.eq_ignore_ascii_case(&asset.sha256)
+        if slot == Slot::D3d12 && row.file.iter().any(|other| {
+            other.name == "overtone-d3d12.dll" && other.sha256.eq_ignore_ascii_case(&asset.sha256)
         }) {
             return Err(Error::Release("runtime and stub must be distinct"));
         }
@@ -253,7 +250,7 @@ pub(crate) fn select(index: &Index, game: Game, version: &str, layout: Option<Ru
             slot,
         });
     }
-    Ok(Release { layout, sequence: index.sequence, version: version.into(), artifacts })
+    Ok(Release { layout: Some(selected), sequence: index.sequence, version: version.into(), artifacts })
 }
 
 #[cfg(test)]

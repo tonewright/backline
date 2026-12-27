@@ -45,9 +45,8 @@ impl Slot {
     }
 }
 
-// This is also the inventory allowed by handoff v1. Keep the names and dependency order
-// stable even if a future runtime needs additional slots. Removal uses the reverse order.
-pub(crate) const RUNTIME_V1: &[Slot] = &[
+// Scan forbidden occupants too. Removal reverses dependency order.
+pub(crate) const LOCAL_SLOTS: &[Slot] = &[
     Slot::Compiler, Slot::Schema, Slot::D3d12, Slot::Dxgi, Slot::Startup,
 ];
 
@@ -60,18 +59,12 @@ pub(crate) const ADDONS: &[Slot] = &[
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RuntimeLayout {
-    /// DXGI proxy, D3D12 stub and startup module.
-    Proxy,
     /// Single D3D12 runtime with no DXGI or startup module.
     Standalone,
 }
 
 impl RuntimeLayout {
     pub(crate) fn includes(self, slot: Slot) -> bool {
-        match slot {
-            Slot::Compiler | Slot::Schema | Slot::D3d12 => true,
-            Slot::Dxgi | Slot::Startup => self == Self::Proxy,
-            _ => false,
-        }
+        matches!(slot, Slot::Compiler | Slot::Schema | Slot::D3d12)
     }
 }

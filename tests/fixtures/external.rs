@@ -41,7 +41,7 @@ fn spawned() -> bool {
 }
 
 #[test]
-fn zzz_enforces_direct_graphics_and_has_no_external_trial() {
+fn zzz_enforces_direct_graphics_and_has_no_manual_play() {
     #[cfg(windows)]
     if spawned() {
         return;
@@ -80,7 +80,7 @@ fn zzz_enforces_direct_graphics_and_has_no_external_trial() {
 
 #[cfg(windows)]
 #[test]
-fn trial_requires_game_local_placement_and_a_saved_rollback() {
+fn manual_play_requires_game_local_placement() {
     if spawned() {
         return;
     }
@@ -89,8 +89,7 @@ fn trial_requires_game_local_placement_and_a_saved_rollback() {
     f.install.configure(edit.edit, &edit.revision).unwrap();
     f.fresh(Standalone);
     let args = options("-krqlv=sd");
-    let review = f.install.preflight_external(&args).unwrap();
-    assert!(matches!(f.install.prepare_external_trial("1", &review, "none"), Err(Error::Blocked)));
+    f.install.review_external_current(&args).unwrap();
     f.commit(Intent::Remove);
     let target = f.install.record().unwrap().target;
     f.install.unregister().unwrap();
@@ -101,11 +100,10 @@ fn trial_requires_game_local_placement_and_a_saved_rollback() {
 
 #[cfg(windows)]
 #[test]
-fn external_trial() {
+fn manual_play() {
     if spawned() {
         return;
     }
-    let profile = isolated();
     let f = Fixture::new(Game::Wuwa);
     let initial = f.inventory();
     let install = &f.install;
@@ -120,7 +118,6 @@ fn external_trial() {
     assert!(review("-krqlv=sd").is_err());
     let edit = install.settings(Edit::Paths).unwrap();
     install.configure(edit.edit, &edit.revision).unwrap();
-    let original = fs::read(&profile).unwrap();
     assert_eq!(review("-krqlv=sd").unwrap().graphics, GraphicsSelection::ImplicitUnconfirmed);
     for invalid in ["", "-dx12", "-krqlv=hd -krqlv=sd", "-krqlv=sd -krqlv=sd", "-krqlv=auto"] {
         assert!(review(invalid).is_err());
@@ -157,126 +154,23 @@ fn external_trial() {
     assert_eq!(route.options, [implicit]);
     let explicit = review("-krqlv=UHD -DX12").unwrap();
     assert_eq!(explicit.graphics, GraphicsSelection::ExplicitDx12);
-    assert_ne!(explicit, review("-d3d12 -krqlv=uhd").unwrap());
-    f.fresh(Proxy);
-    f.stage(Standalone, "1");
-    assert!(install.prepare_external_trial("1", &route, "no rollback").is_err());
-    f.commit(MIGRATE);
-    assert_eq!(route, review(implicit).unwrap());
-    assert!(matches!(install.review_external_current(&route.options), Err(Error::Blocked)));
-    let undo = install.plan(Intent::RollbackLayout).unwrap();
-    let rollback = &undo.revision;
-    let reserve = || install.prepare_external_trial("1", &route, rollback);
-    assert!(install.prepare_external_trial("2", &route, rollback).is_err());
-    assert!(install.prepare_external_trial("1", &route, "other").is_err());
-    let mut fabricated = route.clone();
-    fabricated.graphics = GraphicsSelection::ExplicitDx12;
-    assert!(install.prepare_external_trial("1", &fabricated, rollback).is_err());
-    let mut stale = route.clone();
-    stale.revision = "0".repeat(64);
-    assert!(matches!(install.prepare_external_trial("1", &stale, rollback), Err(Error::Stale)));
-    let launch = || Launch::windows(f.game.description().unwrap().at(&root).unwrap()).arg(implicit);
-    let spelled = install.prepare_external_trial("1", &explicit, rollback).unwrap();
-    let alternate = options("-d3d12 -krqlv=uhd");
-    assert!(install.begin_external_current(&spelled.token, &explicit.options).is_err());
-    assert!(install.begin_external_trial(&spelled.token, &alternate).is_err());
-    let sent = install.begin_external_trial(&spelled.token, &explicit.options).unwrap();
-    assert_eq!(install.observe(&sent.session).unwrap(), Activity::Unknown);
-    install.reconcile_cancelled(&f.status().hold_revision.unwrap()).unwrap();
-    let direct = install.prepare_current("1").unwrap();
-    assert!(install.begin_launch(&direct.token, launch()).is_err());
-    assert!(install.begin_external_trial(&direct.token, &route.options).is_err());
-    let bound = install.begin_launch(&direct.token, launch().arg("-dx12")).unwrap();
-    drop(bound);
-    install.reconcile_cancelled(&f.status().hold_revision.unwrap()).unwrap();
-
-    let changed = [original.as_slice(), b"Keep=1\r\n"].concat();
-    fs::write(&profile, &changed).unwrap();
-    assert_ne!(review(implicit).unwrap(), route);
-    assert!(reserve().is_err());
-    fs::write(&profile, &original).unwrap();
-    bundles("4.0.1", "4.0.1");
-    assert!(reserve().is_err());
-    bundles("4.0.0", "4.0.0");
-    let guard = install.read_guard().unwrap();
-    assert!(matches!(reserve(), Err(Error::Busy)));
-    drop(guard);
-    let before = f.inventory();
-    let first = reserve().unwrap();
-    let token = &first.token;
-    let dispatch = || install.begin_external_trial(token, &route.options);
-    assert!(reserve().is_err());
-    assert!(install.begin_dispatch(token).is_err());
-    assert!(install.begin_activation(token, &crate::LaunchProfile::default()).is_err());
-    assert!(install.begin_launch(token, launch().arg("-dx12")).is_err());
-    assert!(install.begin_external_trial(token, &explicit.options).is_err());
-    assert!(install.begin_external_trial(token, &options("-d3d11 -krqlv=uhd")).is_err());
-    assert!(undo.apply(install).is_err());
-    fs::write(&profile, &changed).unwrap();
-    assert!(dispatch().is_err());
-    fs::write(&profile, &original).unwrap();
-    bundles("4.0.1", "4.0.1");
-    assert!(dispatch().is_err());
-    bundles("4.0.0", "4.0.0");
-    let stub = f.cached(package(STUB, "1").as_bytes());
-    fs::remove_file(&stub).unwrap();
-    assert!(dispatch().is_err());
-    fs::write(stub, package(STUB, "1")).unwrap();
-    let tool = f.bin.join("dxgi.dll");
-    fs::write(&tool, b"foreign").unwrap();
-    assert!(dispatch().is_err());
-    fs::remove_file(tool).unwrap();
-    let moved = f.bin.with_file_name("previous");
-    fs::rename(&f.bin, &moved).unwrap();
-    fs::create_dir(&f.bin).unwrap();
-    for (name, bytes) in &before {
-        fs::write(f.bin.join(name), bytes).unwrap();
-    }
-    assert!(matches!(dispatch(), Err(Error::Stale)));
-    fs::rename(&f.bin, f.bin.with_file_name("copy")).unwrap();
-    fs::rename(moved, &f.bin).unwrap();
-    assert_eq!(f.status().activity, Activity::Prepared);
-    drop(dispatch().unwrap());
-    assert!(dispatch().is_err());
-    assert!(install.cancel(token).is_err());
-    let hold = f.status().hold_revision.unwrap();
-    assert_eq!(f.status().activity, Activity::Unknown);
-    assert!(install.reconcile_cancelled("wrong").is_err());
-    assert!(reserve().is_err());
-    assert!(undo.apply(install).is_err());
-    assert_eq!(f.inventory(), before);
-    install.reconcile_cancelled(&hold).unwrap();
-
-    let next = reserve().unwrap();
-    let sent = install.begin_external_trial(&next.token, &route.options).unwrap();
-    let poll = |image| install.observe_fixture(&sent.session, Snapshot::from_names([image])).unwrap();
-    assert_eq!(install.observe(&sent.session).unwrap(), Activity::Unknown);
-    assert_eq!(poll(f.game.images()[0]), Activity::Running);
-    assert_eq!(poll("idle"), Activity::Unknown);
-    assert_eq!(poll(f.game.images()[1]), Activity::Running);
-    let unknown = Snapshot::failed(std::io::Error::other("uncertain"));
-    assert_eq!(install.observe_fixture(&sent.session, unknown).unwrap(), Activity::Unknown);
-    assert!(undo.apply(install).is_err());
-    assert_eq!(poll("idle"), Activity::Idle);
-    assert_eq!(f.inventory(), before);
-    undo.apply(install).unwrap();
-    f.check(Proxy, "1");
-    f.commit(MIGRATE);
-    assert!(reserve().is_err());
-    let revision = install.plan(Intent::RollbackLayout).unwrap().revision;
-    f.publish(&catalog(2).replace("contracts =", "withdrawn = true\ncontracts ="));
-    assert!(install.store.resolve(f.game, "1", f.temp.path()).is_err());
-    assert!(matches!(install.prepare_external_trial("1", &route, &revision), Err(Error::Release(_))));
+    f.fresh(Standalone);
+    let current = install.review_external_current(&route.options).unwrap();
+    assert_eq!(current.preflight, route);
+    let hold = install.prepare_external_current(&current).unwrap();
+    bundles("4.0.0", "3.9.9");
+    assert!(install.begin_external_current(&hold.token, &route.options).is_err());
+    install.cancel(&hold.token).unwrap();
     f.commit(Intent::Remove);
-    assert_eq!(f.inventory(), initial);
+    assert_eq!(initial, f.inventory());
 }
 
 #[cfg(target_os = "linux")]
 #[test]
-fn proton_keeps_explicit_graphics_and_cannot_use_the_windows_trial() {
+fn proton_keeps_explicit_graphics_and_cannot_use_the_windows_route() {
     use crate::prelude::{Prefix, Umu};
 
-    let f = proxy();
+    let f = installed();
     let install = &f.install;
     let base = f.temp.path();
     let edit = install.settings(Edit::Paths).unwrap();

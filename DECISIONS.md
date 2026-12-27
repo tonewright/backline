@@ -10,12 +10,10 @@
 | Bind an external runtime to a runner or Prelude launch | [External activation](docs/ACTIVATION.md) |
 | Review explicit WuWa and ZZZ file inventories | [Game-local previews](docs/PROTOCOL.md#review-changes) |
 | Look up a JSON request or error | [CLI reference](docs/PROTOCOL.md) |
-| Migrate files or recover a failed launch | [Placement and recovery](docs/PLACEMENT.md) |
-| Choose, migrate or roll back a WuWa layout | [ONE-WAY-IN](docs/ONE-WAY-IN.md) |
+| Restore originals or recover a failed launch | [Placement and recovery](docs/PLACEMENT.md) |
+| Deploy Standalone for WuWa and ZZZ | [ONE-WAY-IN](docs/ONE-WAY-IN.md) |
 | Review manual Play on a current Standalone binding | [Current binding API](docs/INTEGRATION.md#review-routine-manual-play) |
-| Review an external trial with game-specific graphics policy | [Trial API](docs/INTEGRATION.md#review-an-external-trial) and [Stagehand handoff](docs/ONE-WAY-IN.md#stagehand-handoff) |
-| Switch ZZZ directly to Backline | [Single deployment writer](docs/INTEGRATION.md#zzz-writer-exclusion) |
-| Check Overtone custody, recover a claim or quarantine a registration | [Custody](docs/CUSTODY.md) |
+| Review a replaced directory or interrupted deployment | [Registration and recovery](docs/PLACEMENT.md#review-a-replaced-directory) |
 | Switch an existing installer to Backline | [Migration checklist](docs/COMPATIBILITY.md) |
 | Check test coverage and performance | [Validation](docs/VALIDATION.md) |
 | Protect user data or report a vulnerability | [Security](SECURITY.md) |

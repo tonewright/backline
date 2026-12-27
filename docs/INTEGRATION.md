@@ -8,7 +8,7 @@ Other languages can use the [JSON commands](PROTOCOL.md).
 | Component | Responsibility |
 | --- | --- |
 | Host | Discover and select a launcher, read its preferences, verify its identity, obtain consent, refresh its evidence and coordinate Play. |
-| Backline | Check the registered game's requirements, installed content, signed layout, custody, recovery and exclusive launch reservation. |
+| Backline | Check the registered game's requirements, installed content, signed layout, recovery and exclusive launch reservation. |
 | Prelude | Describe installations and supported routes, prepare commands and observe process activity. |
 | Overtone | Establish runtime initialization and rendering in the selected client. |
 
@@ -17,10 +17,8 @@ For a bound command it includes route identity in the approval, including Steam
 library and app ID where applicable. Removing those checks would allow a different
 command to consume an approval. The Rust re-export keeps Prelude types compatible.
 
-Add-on identifiers such as ReShade and OptiScaler select known file handling
-rules. The Overtone handoff identifies a deployment owner. These stay explicit
-because file placement and restoration depend on them. The v1 CLI exposes
-generic dispatch and managed activation. The reviewed trial is Rust-only.
+The v1 CLI exposes generic dispatch and managed activation. Reviewed
+manual Play is Rust-only. Backline never moves a third-party graphics tool.
 
 ## Select discovery sources
 
@@ -84,37 +82,16 @@ Use `guard.registration()?` to revalidate the original typed target, view, physi
 shared binding IDs. Compare these with the reviewed selection. Drop all guards before reserving
 or changing anything. JSON callers receive snapshots only.
 
-## ZZZ writer exclusion
+## Single deployment writer
 
-**Use Backline as the only ZZZ deployment writer.** Switch the supported
-Overtone build in one change. Route setup, updates, repair, Play preparation,
-removal and interrupted operations through Stagehand and one Backline
-`Deployment::open_user()` store. Remove direct placement from every caller,
-including startup, background tasks, tools, CLI and helpers. A refusal or
-lost reply must never invoke the old writer. Reconcile pending work through
-the same owner.
-
-- For a fresh install, review explicit Standalone. If a runtime module already
-  occupies the destination without a Backline owner, stop and preserve it,
-  even if its hash matches. Require a clean destination before retrying.
-  Do not auto-adopt, delete or run a legacy cleanup helper.
-- For existing Backline deployments, preserve receipt interpretation,
-  borrowed files and originals. Recheck the approved bindings, directory,
-  inventory, idle state and recovery status. Ensure keeps the existing layout.
-  Last removal restores originals and leaves legacy deployment disabled.
-
-Running older Overtone writers against the same directory is unsupported.
-Pause deployment if another writer is active. The host need not discover
-every old copy or coordinate with it. `Game::Zzz.uses_overtone_custody()`
-remains false. Overtone `153bf84d1` skips the custody lock for ZZZ.
-A Backline receipt cannot exclude an independent writer. If files change,
-stop on drift and review again. Keep [WuWa transfer](CUSTODY.md) separate.
+Use [Standalone](ONE-WAY-IN.md) for both games. Route all placement through
+Backline, including startup, update, repair, Play preparation and uninstall.
+Check [compatibility](COMPATIBILITY.md) before switching the host.
 
 ## Register an installation
 
 Use `Deployment::open_user()` in every application managing the same installation.
-When `target.game.uses_overtone_custody()` is true, follow the shared
-[lock order](CUSTODY.md#lock-order). For a stale registration, check
+For a stale registration, check
 `target.supports_replacement_review()` before asking the existing binding for
 `retirement()`. A stale path alone never authorizes registration or retirement.
 Ask the player for the game root and a separate mod library. Both must exist.
@@ -146,7 +123,7 @@ Check `status.view` against the paths the Windows runtime sees.
   (the receipt). Show all affected IDs (`plan.bindings`) before approval. Detach extra IDs with
   `unregister` before removal. Detaching leaves the files in place.
 
-For an explicit [WuWa layout](ONE-WAY-IN.md), stage through `store.source` and check
+For [Standalone](ONE-WAY-IN.md), stage through `store.source` and check
 `status.layout` on upgrades. The registration, launch route and prefix stay the same.
 
 ## Configure the profile
@@ -182,9 +159,8 @@ document atomically. After an interruption, read it again before asking for appr
 ## Stage a release
 
 For coordinated product updates use the [catalog handoff](CATALOG.md). The calls below
-use legacy layout defaults and follow the current store catalog on each call.
-Stagehand chooses Standalone explicitly for a fresh local install. Keep the receipt
-layout for updates and use [reviewed transitions](ONE-WAY-IN.md) for changes.
+select Standalone and follow the current store catalog on each call.
+Stagehand chooses Standalone explicitly for a fresh local install.
 
 1. Confirm the user's choice and distribution terms. Fetch `index.toml` and its detached hex
    signature `index.toml.sig` into a trusted folder outside the game.
@@ -265,18 +241,14 @@ responsibility.
 
 ### Review routine manual Play
 
-Choose the route from the approved deployment history **before** asking for
-consent. For an explicit Windows WuWa Standalone install without a saved
-Proxy rollback, use `target.supports_external_current()` to offer review.
-A migrated binding with saved rollback uses the [migration trial](#review-an-external-trial)
-even when the rollback cache needs repair. Stop on any refusal. Never retry
-via another route or generic `prepare_current` and `begin_dispatch`.
+Use `target.supports_external_current()` to offer review for a Windows WuWa
+game-local binding. Stop on refusal. Never retry through generic dispatch.
 
 1. Establish one product owner and binding. Refresh writer eligibility,
    launcher path, identity and hash, user, selected installation, graphics,
    tier, tools and pending updates. Release read guards. Call
    `install.review_external_current(&options)?` with the complete graphics
-   and tier choices under the same [option rules](#review-an-external-trial).
+   and tier choices under the same [option rules](#manual-play-options).
 2. Bind the entire `ExternalCurrentReview` and host evidence to fresh,
    one-use consent. Compare its `preflight` with the reviewed route and
    `deployment_revision` with a ready, unchanged Backline repair plan.
@@ -292,37 +264,19 @@ via another route or generic `prepare_current` and `begin_dispatch`.
    An initial empty scan or a gap after the wrapper yields `Unknown`.
    `Running` can mean the wrapper alone. Only a client sighting followed by
    a clean idle scan completes normal observation.
-5. Follow the [trial recovery rules](ONE-WAY-IN.md#observation-and-failure).
+5. Follow the [observation and recovery rules](ONE-WAY-IN.md#observation-and-failure).
    Cancel only a known unused token. Never retry a lost dispatch reply.
    Failed scans and timeouts leave the hold unresolved. Reconcile only the
    exact hold after stopping delayed starts and confirming idle.
 
 Review, reservation and dispatch validate the active signed catalog, installed
-hashes, restoration backup, binding, custody, profile, options and tier.
+hashes, restoration backup, binding, profile, options and tier.
 A missing file or pending journal stops Play. The API performs no deployment,
 repair, launch or rollback. The caller owns consent and launcher evidence.
 
-### Review an external trial
+### Manual Play options
 
-The host selects and verifies the launcher. Backline selects policy from the
-registered target. Use `target.supports_external_trial()` to decide whether
-to offer review for that game, environment and placement. Preflight still
-checks the binding and current evidence.
-External here describes who starts the game. The files remain game-local.
-For runtime files outside the game use [managed activation](ACTIVATION.md).
-
-| Registered target | External trial policy |
-| --- | --- |
-| WuWa, Windows, one GameLocal binding | Review before transfer or after migration. Reservation requires signed Standalone with a ready saved Proxy rollback. |
-| WuWa under Proton, other placements, multiple bindings | Unavailable |
-| ZZZ and the disposable Example | Unavailable |
-
-The Rust host owns consent, the identity of the external launcher and the
-source of each option. Bind those to the review and refresh them before
-dispatch. The [Stagehand handoff](ONE-WAY-IN.md#stagehand-handoff) describes
-one integration through Kuro.
-
-Call `install.preflight_external(&options)` before release and again after migration.
+Use `install.preflight_external(&options)` for route review alone.
 Pass just the complete graphics and texture choices from the reviewed route. Omit
 unrelated launcher data such as account tokens. Keep unknown graphics or tier
 switches in the input so they fail closed. Never recover from a refusal by dropping
@@ -337,43 +291,9 @@ A previous run or the set of downloaded tiers cannot select it for the user.
 
 SD is built in. For HD or UHD this review requires the selected directory and
 `launcherDownloadConfig.json` with its three-part numeric version. A malformed
-HD or UHD entry or a selected version behind its peer blocks the trial. A review
+HD or UHD entry or a selected version behind its peer blocks Play. A review
 binds the selected directory identity and exact metadata bytes. It cannot verify
 every texture file or detect a pending update outside Backline.
-
-Keep the full `ExternalPreflight` in the approval alongside the signed file inventory
-and host evidence. The following example starts **after** approval of the current
-migration, rollback preview and trial. The callback refreshes the host inventory
-and options without opening another Backline review during the reservation.
-
-```rust
-use backline_deploy::{Dispatch, Error, ExternalPreflight, Installation, Result};
-
-fn manual_play(
-    install: &Installation, version: &str, approved: &ExternalPreflight,
-    rollback_revision: &str, options: &[String],
-    refresh: impl FnOnce() -> Result<Vec<String>>,
-) -> Result<Dispatch> {
-    if install.preflight_external(options)? != *approved {
-        return Err(Error::Stale);
-    }
-    let hold = install.prepare_external_trial(version, approved, rollback_revision)?;
-    let fresh = match refresh() {
-        Ok(options) => options,
-        Err(error) => {
-            install.cancel(&hold.token)?;
-            return Err(error);
-        }
-    };
-    install.begin_external_trial(&hold.token, &fresh)
-}
-```
-
-Use the reviewed Backline `Intent::RollbackLayout` plan's `revision`. Both calls
-rebuild that plan under lock and recheck the route. An error after attempting
-dispatch requires hold inspection. On success save the session privately and
-poll `observe_with_snapshot` while the user presses Play once in the launcher. No code
-here launches anything. Never follow this with a Prelude start.
 
 ## Start a game
 
@@ -386,7 +306,7 @@ For `game_local`, choose **one** reservation method.
 
 | Installation | Method |
 | --- | --- |
-| [Reviewed external trial](#review-an-external-trial) | `prepare_external_trial` then only `begin_external_trial` |
+| [Manual Play](#review-routine-manual-play) | `prepare_external_current` then only `begin_external_current` |
 | Already current on other routes | `prepare_current(release)` |
 | Approved change still pending | `prepare_start(release, revision)` applies the approved `ensure` plan and reserves the start. Skip `apply`. |
 
@@ -424,17 +344,3 @@ For incomplete or shortened names use `Snapshot::failed` or `Snapshot::capture`.
 Steam uses the recorded app ID and the player's Steam options. An existing Steam process may
 ignore new environment variables. For non-Steam Proton launches, keep the same prefix and runner
 throughout. Your launcher must map its arguments to the selected game.
-
-## Own the files yourself
-
-Skip delegation if your application only starts the game.
-
-1. Before writing files, review and apply `Intent::Delegate { owner }` on one clean game-local
-   registration. Backline records the original file hashes and blocks managed changes.
-   Use a stable launcher ID. It serves only as a label.
-2. After staging, call `export` for a private copy and `manifest.json` under Backline state.
-   Your application owns activation, settings, updates, conflict handling and cleanup.
-   An export grants no redistribution rights.
-3. Restore the initial files, then review and apply `Intent::Reclaim { owner }` with the same ID.
-   On WuWa, owner `overtone` must also release through [handoff v1](CUSTODY.md).
-   Backline checks the original files even if the prefix or library is gone.

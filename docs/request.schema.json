@@ -549,7 +549,7 @@
         }
       }
     },
-    "layout": { "enum": [ "proxy", "standalone" ] },
+    "layout": { "enum": [ "standalone" ] },
     "intent": {
       "oneOf": [
         {
@@ -560,21 +560,6 @@
             "layout": { "$ref": "#/$defs/layout" }
           },
           "required": [ "action", "release", "layout" ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "action": { "const": "migrate_layout" },
-            "layout": { "const": "standalone" }
-          },
-          "required": [ "action", "layout" ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": { "action": { "const": "rollback_layout" } },
-          "required": [ "action" ],
           "additionalProperties": false
         },
         {
@@ -606,72 +591,6 @@
             "action": { "const": "remove" }
           },
           "required": [ "action" ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "action": { "const": "migrate" },
-            "release": { "type": "string" },
-            "addons": {
-              "type": "array",
-              "maxItems": 2,
-              "items": {
-                "type": "object",
-                "properties": {
-                  "tool": {
-                    "enum": [ "reshade", "optiscaler" ]
-                  },
-                  "proxy": {
-                    "enum": [ "dxgi", "d3d12" ]
-                  },
-                  "sha256": {
-                    "pattern": "^[a-f0-9]{64}$",
-                    "type": "string"
-                  }
-                },
-                "required": [ "tool", "proxy", "sha256" ],
-                "additionalProperties": false
-              }
-            }
-          },
-          "required": [ "action", "release", "addons" ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "action": { "const": "set_addon" },
-            "proxy": {
-              "enum": [ "dxgi", "d3d12" ]
-            },
-            "enabled": { "type": "boolean" }
-          },
-          "required": [ "action", "proxy", "enabled" ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "action": { "const": "delegate" },
-            "owner": {
-              "pattern": "^[A-Za-z0-9._-]{1,128}$",
-              "type": "string"
-            }
-          },
-          "required": [ "action", "owner" ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "action": { "const": "reclaim" },
-            "owner": {
-              "pattern": "^[A-Za-z0-9._-]{1,128}$",
-              "type": "string"
-            }
-          },
-          "required": [ "action", "owner" ],
           "additionalProperties": false
         }
       ]

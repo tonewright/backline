@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, fs, path::PathBuf};
 
 use ring::signature::Ed25519KeyPair;
 
-use crate::RuntimeLayout::{Proxy, Standalone};
+use crate::RuntimeLayout::Standalone;
 use crate::{Activity, Deployment, Environment, Error, Game, Installation, Intent, Placement, RuntimeLayout,
             Snapshot, Target, files};
 
@@ -17,7 +17,6 @@ const RUNTIME: &str = "overtone-d3d12-runtime.dll";
 const SCHEMA: &str = "overtone.settings.json";
 const DXGI: &str = "overtone-dxgi.dll";
 const START: &str = "overtone-start.dll";
-const MIGRATE: Intent = Intent::MigrateLayout { layout: Standalone };
 
 pub(crate) fn signer() -> Ed25519KeyPair {
     Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap()
@@ -143,10 +142,9 @@ impl Fixture {
         let inventory = self.install.inspect().unwrap();
         assert_eq!(inventory.layout, Some(layout));
         assert!(inventory.slots.iter().all(|slot| !slot.drifted));
-        let proxy = layout == Proxy;
         for (dest, name) in [("dxgi.dll", DXGI), ("version.dll", START),
-                             ("d3d12.dll", if proxy { STUB } else { RUNTIME }), (SCHEMA, SCHEMA)] {
-            if !proxy && matches!(name, DXGI | START) {
+                             ("d3d12.dll", RUNTIME), (SCHEMA, SCHEMA)] {
+            if matches!(name, DXGI | START) {
                 assert!(!self.bin.join(dest).exists());
             } else {
                 assert_eq!(fs::read(self.bin.join(dest)).unwrap(), package(name, version).as_bytes());
@@ -182,94 +180,36 @@ impl Fixture {
     }
 }
 
-fn proxy() -> Fixture {
+fn installed() -> Fixture {
     let f = Fixture::new(Game::Wuwa);
-    f.fresh(Proxy);
-    f.stage(Standalone, "1");
+    f.fresh(Standalone);
     f
 }
 
 #[test]
-fn round_trip_restores_every_byte_and_reconciles_a_lost_response() {
-    let f = Fixture::new(Game::Wuwa);
-    let initial = f.inventory();
-    f.fresh(Proxy);
-    let before = f.inventory();
-    f.stage(Standalone, "1");
-    let plan = f.install.plan(MIGRATE).unwrap();
-    assert_eq!(plan.layout, Some(Standalone));
-    assert_eq!(plan.apply(&f.install).unwrap().changed, ["version.dll", "dxgi.dll", "d3d12.dll"]);
-    let reopened = Deployment::isolated(f.temp.path()).unwrap().target(f.install.id()).unwrap();
-    assert!(plan.apply(&reopened).is_err());
-    let status = reopened.status(&Snapshot::from_names(["idle"])).unwrap();
-    assert_eq!(status.last_revision, Some(plan.revision));
-    assert_eq!(status.rollback_release.as_deref(), Some("1"));
-    f.check(Standalone, "1");
-    assert!(f.install.store.eviction(Game::Wuwa, "1").unwrap().objects.is_empty());
-    let report = f.commit(Intent::RollbackLayout);
-    assert_eq!(report.changed, ["d3d12.dll", "dxgi.dll", "version.dll"]);
-    assert_eq!(before, f.inventory());
-    f.check(Proxy, "1");
-    assert!(f.status().rollback_release.is_none());
-    f.commit(Intent::Remove);
-    assert_eq!(initial, f.inventory());
-    assert_eq!(f.status().layout, None);
-}
-
-#[test]
-fn fresh_standalone_preserves_borrowed_support_files() {
-    let f = Fixture::new(Game::Wuwa);
-    fs::write(f.bin.join("dxcompiler.dll"), COMPILER).unwrap();
-    fs::write(f.bin.join(SCHEMA), package(SCHEMA, "1")).unwrap();
-    let before = f.inventory();
-    f.fresh(Standalone);
-    f.blocked(Intent::RollbackLayout);
-    f.blocked(Intent::Install { layout: Proxy, release: "1".into() });
-    f.commit(Intent::Remove);
-    assert_eq!(before, f.inventory());
-    f.fresh(Proxy);
-    f.stage(Standalone, "1");
-    f.commit(MIGRATE);
-    f.commit(Intent::RollbackLayout);
-    f.commit(Intent::Remove);
-    assert_eq!(before, f.inventory());
-}
-
-#[test]
-fn upgrades_repair_and_rollback_keep_the_choice_and_originals() {
-    for rollback in [false, true] {
-        let f = proxy();
+fn default_acquisition_and_ensure_install_only_standalone() {
+    for game in [Game::Wuwa, Game::Zzz] {
+        let f = Fixture::new(game);
         let before = f.inventory();
-        f.commit(MIGRATE);
-        f.stage(Standalone, "2");
-        f.commit(Intent::Ensure { release: "2".into() });
-        f.check(Standalone, "2");
-        fs::remove_file(f.bin.join("d3d12.dll")).unwrap();
-        f.commit(Intent::Repair);
-        f.check(Standalone, "2");
-        if rollback {
-            let plan = f.install.plan(Intent::RollbackLayout).unwrap();
-            let preview = plan.local.as_ref().unwrap();
-            assert_eq!(preview.before.release.as_deref(), Some("2"));
-            assert_eq!(preview.after.release.as_deref(), Some("1"));
-            assert_eq!(preview.before.files.len(), 3);
-            assert_eq!(preview.after.files.len(), 5);
-            for (name, hash) in &preview.after.files {
-                assert_eq!(*hash, files::hash(&before[*name]));
-            }
-            plan.apply(&f.install).unwrap();
-            assert_eq!(f.inventory(), before);
-            f.check(Proxy, "1");
-        }
-        f.commit(Intent::Remove);
-        assert_eq!(fs::read(f.bin.join("dxcompiler.dll")).unwrap(), b"original");
-        assert!(!f.bin.join("d3d12.dll").exists());
+        let store = &f.install.store;
+        let release = store.resolve(game, "1", f.temp.path()).unwrap();
+        assert_eq!(release.layout(), Some(Standalone));
+        let names: Vec<_> = release.artifacts().iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["dxcompiler.dll", SCHEMA, RUNTIME]);
+        f.stage(Standalone, "1");
+        f.commit(Intent::Ensure { release: "1".into() });
+        f.check(Standalone, "1");
+        let remove = f.install.plan(Intent::Remove).unwrap();
+        remove.apply(&f.install).unwrap();
+        let reopened = Deployment::isolated(f.temp.path()).unwrap().target(f.install.id()).unwrap();
+        assert_eq!(reopened.record().unwrap().last_revision, Some(remove.revision));
+        assert_eq!(before, f.inventory());
     }
 }
 
 #[test]
 fn explicit_install_and_ensure_preserve_the_registered_policy() {
-    for (game, layout) in [(Game::Wuwa, Proxy), (Game::Wuwa, Standalone), (Game::Zzz, Standalone)] {
+    for (game, layout) in [(Game::Wuwa, Standalone), (Game::Zzz, Standalone)] {
         let f = Fixture::new(game);
         let before = f.inventory();
         f.fresh(layout);
@@ -277,65 +217,8 @@ fn explicit_install_and_ensure_preserve_the_registered_policy() {
         f.commit(Intent::Ensure { release: "2".into() });
         f.check(layout, "2");
         assert_eq!(f.install.record().unwrap().current.layout, Some(layout));
-        f.blocked(Intent::RollbackLayout);
         f.commit(Intent::Remove);
         assert_eq!(f.inventory(), before);
-    }
-}
-
-#[test]
-fn default_proxy_receipts_and_zzz_keep_their_legacy_layouts() {
-    for (game, layout) in [(Game::Wuwa, Proxy), (Game::Zzz, Standalone)] {
-        let f = Fixture::new(game);
-        let before = f.inventory();
-        f.stage(layout, "1");
-        f.commit(Intent::Ensure { release: "1".into() });
-        f.check(layout, "1");
-        let mut record = f.install.record().unwrap();
-        assert_eq!(record.format, 1);
-        assert!(record.current.layout.is_none());
-        for intent in [Intent::Ensure { release: "1".into() }, Intent::Repair, Intent::Remove] {
-            let plan = f.install.plan(intent).unwrap();
-            assert!(plan.ready() && plan.local.is_none());
-            assert!(serde_json::to_value(plan).unwrap().get("local").is_none());
-        }
-        record.format = 99;
-        f.install.save(&record).unwrap();
-        assert!(matches!(f.install.record(), Err(Error::Record)));
-        record.format = 1;
-        f.install.save(&record).unwrap();
-        if game == Game::Wuwa {
-            f.stage(Standalone, "1");
-            f.commit(MIGRATE);
-            assert_eq!(f.install.record().unwrap().format, 2);
-            f.check(Standalone, "1");
-        } else {
-            assert!(f.install.store.source(game, Some(Proxy)).is_err());
-            f.blocked(MIGRATE);
-        }
-        f.commit(Intent::Remove);
-        assert_eq!(f.inventory(), before);
-    }
-}
-
-#[test]
-fn transition_requires_both_verified_images_and_original_before_changes() {
-    let f = proxy();
-    for intent in [MIGRATE, Intent::RollbackLayout] {
-        let plan = f.install.plan(intent).unwrap();
-        let before = f.inventory();
-        for bytes in [package(STUB, "1"), package(RUNTIME, "1"), package(SCHEMA, "1"), package(START, "1"),
-                      package(DXGI, "1"), "inert compiler".into(), "original".into()] {
-            let path = f.cached(bytes.as_bytes());
-            fs::remove_file(&path).unwrap();
-            assert!(plan.apply(&f.install).is_err());
-            fs::write(&path, "corruption").unwrap();
-            assert!(plan.apply(&f.install).is_err());
-            assert_eq!(f.inventory(), before);
-            assert!(!f.status().recovery_required);
-            fs::write(path, bytes).unwrap();
-        }
-        plan.apply(&f.install).unwrap();
     }
 }
 
@@ -343,33 +226,29 @@ fn transition_requires_both_verified_images_and_original_before_changes() {
 fn foreign_modules_and_graphics_tools_are_never_moved_or_adopted() {
     let f = Fixture::new(Game::Wuwa);
     f.stage(Standalone, "1");
-    f.stage(Proxy, "1");
     for name in ["dxgi.dll", "version.dll", "d3d12.dll", "dxgi.reshade.dll", "d3d12.reshade.dll",
                  "winmm.dll", "winhttp.dll", "DBGHELP.DLL", "wininet.dll", "d3d11.dll"] {
         fs::write(f.bin.join(name), "foreign").unwrap();
         let before = f.inventory();
-        for layout in [Proxy, Standalone] {
-            f.blocked(Intent::Install { layout, release: "1".into() });
-        }
+        f.blocked(Intent::Install { layout: Standalone, release: "1".into() });
         assert_eq!(before, f.inventory());
         fs::remove_file(f.bin.join(name)).unwrap();
     }
     fs::write(f.bin.join("d3d12.dll"), package(RUNTIME, "1")).unwrap();
     f.blocked(Intent::Install { layout: Standalone, release: "1".into() });
     fs::remove_file(f.bin.join("d3d12.dll")).unwrap();
-    f.fresh(Proxy);
+    f.fresh(Standalone);
     let chain = f.bin.join("overtone-chain");
     fs::create_dir(&chain).unwrap();
     fs::write(chain.join("ReShade.dll"), "tool").unwrap();
-    f.blocked(MIGRATE);
+    f.blocked(Intent::Repair);
     assert_eq!(fs::read(chain.join("ReShade.dll")).unwrap(), b"tool");
     fs::remove_file(chain.join("ReShade.dll")).unwrap();
     fs::remove_dir(chain).unwrap();
-    f.commit(MIGRATE);
     fs::write(f.bin.join("OptiScaler.ini"), "preferences").unwrap();
     fs::write(f.bin.join("version.dll"), "OptiScaler").unwrap();
     assert!(f.install.inspect().unwrap().conflicts.contains(&"version.dll"));
-    for action in [Intent::RollbackLayout, Intent::Remove, Intent::Repair] {
+    for action in [Intent::Remove, Intent::Repair] {
         f.blocked(action);
     }
     assert_eq!(fs::read(f.bin.join("OptiScaler.ini")).unwrap(), b"preferences");
@@ -378,8 +257,8 @@ fn foreign_modules_and_graphics_tools_are_never_moved_or_adopted() {
 
 #[test]
 fn approvals_bind_the_directory_files_receipt_and_idle_state() {
-    let f = proxy();
-    let plan = f.install.plan(MIGRATE).unwrap();
+    let f = installed();
+    let plan = f.install.plan(Intent::Repair).unwrap();
     let before = f.inventory();
     for name in Game::Wuwa.images() {
         let snapshot = Snapshot::from_names([name]);
@@ -403,7 +282,7 @@ fn approvals_bind_the_directory_files_receipt_and_idle_state() {
     let path = f.bin.join("dxgi.dll");
     fs::write(&path, b"foreign").unwrap();
     assert!(plan.apply(&f.install).is_err());
-    fs::write(path, &before["dxgi.dll"]).unwrap();
+    fs::remove_file(path).unwrap();
     let mut record = f.install.record().unwrap();
     record.current.generation += 1;
     f.install.save(&record).unwrap();
@@ -414,13 +293,12 @@ fn approvals_bind_the_directory_files_receipt_and_idle_state() {
 #[cfg(unix)]
 #[test]
 fn attached_prefix_changes_approval_and_only_last_user_removes() {
-    let f = proxy();
-    let plan = f.install.plan(MIGRATE).unwrap();
+    let f = installed();
+    let plan = f.install.plan(Intent::Repair).unwrap();
     let mut target = f.install.record().unwrap().target;
     target.environment = prefix(f.temp.path(), "other");
     let other = f.install.attach(target).unwrap();
     assert!(matches!(plan.apply(&f.install), Err(Error::Stale)));
-    f.commit(MIGRATE);
     assert_eq!(other.inspect().unwrap().layout, Some(Standalone));
     f.blocked(Intent::Remove);
     other.unregister().unwrap();
@@ -434,24 +312,8 @@ mod interruption;
 pub(crate) use interruption::checkpoint;
 
 #[test]
-fn legacy_proxy_without_startup_stays_removable() {
-    let f = Fixture::new(Game::Wuwa);
-    let initial = f.inventory();
-    f.stage(Proxy, "1");
-    f.publish(&catalog(2).replace(START, "no-start.dll"));
-    f.install.store.resolve(f.game, "1", f.temp.path()).unwrap();
-    f.commit(Intent::Ensure { release: "1".into() });
-    assert_eq!(f.install.inspect().unwrap().layout, Some(Proxy));
-    assert!(!f.bin.join("version.dll").exists());
-    assert!(matches!(f.install.plan(MIGRATE), Err(Error::Setup(_))));
-    f.commit(Intent::Remove);
-    assert_eq!(initial, f.inventory());
-}
-
-#[test]
-fn explicit_eviction_respects_current_and_saved_layouts() {
-    let f = proxy();
-    f.commit(MIGRATE);
+fn explicit_eviction_respects_current_runtime() {
+    let f = installed();
     let source = f.install.store.source(f.game, Some(Standalone)).unwrap();
     assert!(source.eviction("1").unwrap().objects.is_empty());
     assert!(f.install.store.eviction(f.game, "1").unwrap().objects.is_empty());
@@ -461,17 +323,17 @@ fn explicit_eviction_respects_current_and_saved_layouts() {
     assert!(runtime.exists());
     source.evict("1", &eviction.revision).unwrap();
     assert!(!runtime.exists());
-    assert!(f.cached(package(STUB, "1").as_bytes()).exists());
+    assert!(!f.cached(package(STUB, "1").as_bytes()).exists());
 }
 
 #[path = "accepted_catalog.rs"]
 mod accepted_catalog;
 
-#[path = "ownership.rs"]
-mod ownership;
+#[path = "replacement.rs"]
+mod replacement;
 
 #[path = "standalone_preview.rs"]
 mod standalone_preview;
 
-#[path = "trial.rs"]
-mod trial;
+#[path = "external.rs"]
+mod external;

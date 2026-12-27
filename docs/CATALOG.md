@@ -1,43 +1,24 @@
 # Stagehand catalog handoff
 
-## Current local revision for Stagehand
+## Standalone API change
 
-Use Backline `2783c421070d27b2776d79aa84deed97d6f5f5c4` on
-`feature/current-external-play` for the local manual Play integration.
-Stagehand `664555935dc29b527ab2334df37155bc46d3d963` pins the earlier
-`dc16156940d3c79e3b86157a67a44120a069a5a3`, which supports migration
-trials only. The new revision passed [disposable consumer checks](VALIDATION.md#verify-routine-manual-play).
-It includes the catalog API from `6575bd3` and pins Prelude
-`d9ef14288bafd69f657bef7840d62d3bf32d5d23`. Consume it through
-`stagehand::backline::prelude`. Use a local path dependency in a disposable
-checkout. Keep the production dependency unchanged until the commits are available
-upstream. Offline builds require both revisions locally.
+Update both hosts together. This local revision breaks callers compiled
+against Backline `2783c42`. Keep Prelude `d9ef14288bafd69f657bef7840d62d3bf32d5d23`
+through the Backline re-export. Rebuild consumers and refresh approvals.
+Exercise only disposable installations until the host work is verified.
 
-On Linux, treat a matching thread label as busy. Keep the hold unresolved
-when only the label disappears. Use Backline observation for completion and
-supply only full basenames from complete surveys to `Snapshot::from_names`.
+At Stagehand `d634d90` review `src/game.rs`, `src/native.rs`, `src/main.rs`,
+`src/wuwa.rs`, `src/wuwa/handoff.rs` and `src/wuwa/execution/trial.rs`.
+The [catalog check](VALIDATION.md#reconcile-a-catalog-with-stagehand) builds
+the index reader in isolation. It does not build the product host.
 
-Earlier [consumer and product checks](VALIDATION.md#verify-catalog-policy-and-recovery)
-passed with Stagehand `0ff1dd7e1b6bf9891f76ea5a227cc54f4efdf3fc` on Windows
-and Linux. Existing callers can retain the same APIs. `Game::ALL` includes the
-inert example. Preserve originals and pending work on `record_invalid`. Backline
-now checks all journal destinations and both digests before undo. The nine
-catalog checks still use the verifier from Stagehand
-`e3e747c7169e6da0acf904a7b3c917168711ddc4` and passed on both hosts.
-
-## Manual Play for Stagehand and Overtone
-
-Choose the [current binding flow](INTEGRATION.md#review-routine-manual-play)
-only for an explicit, unchanged Windows WuWa Standalone deployment with one
-binding and no saved rollback. Check `target.supports_external_current()`.
-Use `review_external_current`, `prepare_external_current` and
-`begin_external_current` with fresh host evidence and one-use consent.
-Implicit graphics require explicit disclosure of an unknown renderer.
-Save and observe the session before one manual Play.
-
-Keep the separate [migration trial](ONE-WAY-IN.md#stagehand-handoff) for
-migrated receipts. Never fall back to another hold or generic dispatch on
-refusal. No host adapter or production integration has been changed here.
+| Caller | Required change |
+| --- | --- |
+| Product host | Route every deployment operation through Stagehand and Backline. Delete direct placement, old updater and recovery fallbacks. Preserve product reference checks. |
+| Registration | Use `Deployment::open_user()` and normal Backline locks. Remove `uses_overtone_custody` and transfer orchestration. Keep `supports_replacement_review` and reviewed replacement registration. |
+| Selection | Use only `RuntimeLayout::Standalone`. Drop Proxy, adoption, add-on relocation, delegation, migration and rollback intents, errors and UI. Remove reads of `external_owner`, `addons` and `rollback_release`. |
+| Execution | Keep `Install`, `Ensure`, `Repair`, `Remove` and reviewed checkpoints. Refuse [unsupported state](ONE-WAY-IN.md#unsupported-state). Retain `Disable` only for managed external activation. |
+| Manual Play | Drop migration trials. Check `supports_external_current()` and use the [current review, reservation and dispatch](INTEGRATION.md#review-routine-manual-play). Revalidate options. Keep observing delayed starts. No fallback on refusal. |
 
 ## Picker and review capabilities
 
@@ -48,19 +29,7 @@ folder fallback. Call `matches_folder_name(entry.file_name())` before probing
 a named child. Keep explicit manual inputs, generic Epic records, source
 priority and guarded revalidation in Stagehand.
 
-Use `target.supports_replacement_review()` when a registration is stale.
-Use `target.supports_external_trial()` to offer a trial review. A true
-result still requires preflight and approval. Keep the specific WuWa writer
-and transfer checks in the adapter that understands that protocol.
-
 ## Shared native deployment preview
-
-Use `target.game.uses_overtone_custody()` for the [registration and plan
-lock order](CUSTODY.md#lock-order). WuWa returns true, ZZZ and the example
-return false. Drop the read guard before custody planning, then reacquire
-it and compare registration and status. For ZZZ, [remove the legacy writer
-from the supported build](INTEGRATION.md#zzz-writer-exclusion) and use only
-the shared deployment path. Never fall back on refusal or a lost reply.
 
 For WuWa and ZZZ, require `plan.ready()` and use `plan.local.as_ref()` for
 the reviewed `LayoutPreview`. Explicit ZZZ Standalone now supplies both
@@ -74,18 +43,10 @@ If a borrowed file disappears, a removal preview still lists it in
 `before.borrowed` and omits the path from both file maps. Repair and Ensure
 block if they would recreate it as owned. Keep the product's drift checks.
 
-Blocked plans, shared removal and layout-less v1 operations have no preview.
-Keep the existing selection on Ensure. Never infer permission to migrate
-or roll back from a preview. ZZZ retains its prior approval calculation,
-optional schema and scan policy. The extra reversible checks still apply
-to explicit WuWa layouts. Preserve Stagehand's consent, exclusive binding,
-directory, graphics, custody and recovery checks. Rebuild any Stagehand
-checkpoint that includes the serialized preview before seeking approval.
-
-Run `cargo test --locked --offline --lib one_way` from Backline. These
-[fixtures](VALIDATION.md#verify-catalog-policy-and-recovery) use test-signed
-inert bytes. The shared Stagehand executor and live releases remain outside
-this check.
+Stop on a missing preview or blocked plan. Recheck all affected product
+users, file hashes, originals, directory identity, launch holds and pending
+work. The [Backline fixtures](VALIDATION.md) exercise the library. Rebuild
+the host against the new API and test its callers separately.
 
 ## Read the accepted catalog
 
@@ -136,21 +97,6 @@ expired metadata. Known withdrawals still block launch.
    before returning `Error::Stale`. Unbound calls retain their current-catalog
    semantics. The stores have separate locks. Refresh both before authorizing
    each subsequent transaction. Staging grants no deployment authority.
-
-## Deployment boundaries
-
-Stagehand chooses Standalone for fresh game-local installations with
-`Operation::install`. Backline's compiled game descriptions fix executable
-paths, allowed destinations, layouts, add-on slots, settings and custody.
-A signed catalog cannot define new paths or grant a capability. Prelude
-remains generic. WuWa handoff v1 and its release inventory remain specific
-to Overtone. Existing receipt and journal formats are unchanged.
-
-Layout-less local v1 receipts retain WuWa Proxy and ZZZ Standalone. `Ensure`
-preserves the receipt choice. Require explicit migration before replacing Proxy
-and a verified saved layout for rollback. Fresh Standalone has no historical
-Proxy. Preserve ownership, backups, borrowed files and independent approvals.
-See [ONE-WAY-IN](ONE-WAY-IN.md) and [custody](CUSTODY.md).
 
 ## Disposable check
 

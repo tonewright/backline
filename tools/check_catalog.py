@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-STAGEHAND = "e3e747c7169e6da0acf904a7b3c917168711ddc4"
+STAGEHAND = "d634d90d70cc40d1f73e794d3b22dde3c797ac2c"
 
 
 def main():

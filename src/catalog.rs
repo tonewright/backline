@@ -7,7 +7,7 @@ mod slots;
 mod target;
 
 pub use slots::RuntimeLayout;
-pub(crate) use slots::{ADDONS, RUNTIME_V1, Slot};
+pub(crate) use slots::{ADDONS, LOCAL_SLOTS, Slot};
 pub(crate) use target::Opened;
 pub use target::{Environment, Placement, Target, View};
 
@@ -31,14 +31,15 @@ pub enum Game {
 }
 
 // Only compiled descriptions can grant a destination or a deployment capability.
-// The original layout order is part of the v1 receipt contract.
 pub(crate) struct Description {
     images: [&'static str; 2],
     directory: &'static str,
     pub hold: &'static str,
     pub section: Option<&'static str>,
     pub console: Option<[&'static str; 3]>,
-    custody: bool,
+    pub replacement_review: bool,
+    pub shared_store: bool,
+    pub accepts_layoutless_local: bool,
     pub addons: &'static [Slot],
     local: LocalRuntime,
     observer: OnceLock<prelude_launch::Game>,
@@ -108,8 +109,8 @@ pub(crate) enum ExternalPolicy {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LocalRuntime {
-    ReversibleProxy,
-    StandaloneOnly,
+    StrictStandalone,
+    Standalone,
     Example,
 }
 
@@ -124,9 +125,11 @@ impl Game {
             hold: "wuwa-start.json",
             section: Some("Game.wuwa"),
             console: Some(["Client", "Config", "UserEngine.ini"]),
-            custody: true,
+            replacement_review: true,
+            shared_store: true,
+            accepts_layoutless_local: false,
             addons: ADDONS,
-            local: LocalRuntime::ReversibleProxy,
+            local: LocalRuntime::StrictStandalone,
             observer: OnceLock::new(),
             graphics: &["-dx12", "-d3d12"],
             incompatible: &["-dx11", "-d3d11"],
@@ -142,9 +145,11 @@ impl Game {
             hold: "zzz-start.json",
             section: Some("Game.zzz"),
             console: None,
-            custody: false,
+            replacement_review: false,
+            shared_store: false,
+            accepts_layoutless_local: true,
             addons: &[],
-            local: LocalRuntime::StandaloneOnly,
+            local: LocalRuntime::Standalone,
             observer: OnceLock::new(),
             graphics: &["-force-d3d12"],
             incompatible: &["-force-d3d11"],
@@ -160,7 +165,9 @@ impl Game {
             hold: "example-start.json",
             section: None,
             console: None,
-            custody: false,
+            replacement_review: false,
+            shared_store: false,
+            accepts_layoutless_local: true,
             addons: &[],
             local: LocalRuntime::Example,
             observer: OnceLock::new(),
@@ -193,41 +200,24 @@ impl Game {
         }
     }
 
-    /// Whether registration and plan review take Overtone custody before Backline locks.
-    /// Release read guards before review and recheck the registration after reacquiring them.
-    /// Retirement additionally requires game-local placement.
-    pub fn uses_overtone_custody(self) -> bool {
-        self.spec().custody
-    }
-
-    /// Supported local layouts in legacy-default-first order. Empty for other placements.
+    /// Supported game-local layouts. Empty for other placements.
     pub fn runtime_layouts(self, placement: Placement) -> &'static [RuntimeLayout] {
         use RuntimeLayout::*;
         if placement != Placement::GameLocal {
             return &[];
         }
         match self.spec().local {
-            LocalRuntime::ReversibleProxy => &[Proxy, Standalone],
-            LocalRuntime::StandaloneOnly => &[Standalone],
+            LocalRuntime::StrictStandalone | LocalRuntime::Standalone => &[Standalone],
             LocalRuntime::Example => &[],
         }
     }
 
-    // Shared by v1 receipts and acquisitions that omit a layout.
-    pub(crate) fn legacy_layout(self) -> Option<RuntimeLayout> {
-        self.runtime_layouts(Placement::GameLocal).first().copied()
-    }
-
-    pub(crate) fn reversible(self) -> bool {
-        self.spec().local == LocalRuntime::ReversibleProxy
+    pub(crate) fn strict_standalone(self) -> bool {
+        self.spec().local == LocalRuntime::StrictStandalone
     }
 
     pub(crate) fn strict_layout(self, layout: Option<RuntimeLayout>) -> bool {
-        layout.is_some() && self.reversible()
-    }
-
-    pub(crate) fn forbids_dxgi(self) -> bool {
-        self.spec().local == LocalRuntime::StandaloneOnly
+        layout.is_some() && self.strict_standalone()
     }
 
     pub(crate) fn is_example(self) -> bool {
@@ -237,7 +227,7 @@ impl Game {
     // Scan the full runtime inventory, including conflicting names we cannot write.
     pub(crate) fn slots(self) -> &'static [Slot] {
         match self.spec().local {
-            LocalRuntime::ReversibleProxy | LocalRuntime::StandaloneOnly => RUNTIME_V1,
+            LocalRuntime::StrictStandalone | LocalRuntime::Standalone => LOCAL_SLOTS,
             LocalRuntime::Example => &[Slot::Example],
         }
     }
@@ -248,10 +238,6 @@ impl Game {
         }
         self.slots().contains(&slot) && self.runtime_layouts(Placement::GameLocal).iter()
             .any(|layout| layout.includes(slot))
-    }
-
-    pub(crate) fn writable(self, slot: Slot) -> bool {
-        self.runtime_slot(slot) || self.spec().addons.contains(&slot)
     }
 
     pub(crate) fn images(self) -> [&'static str; 2] {

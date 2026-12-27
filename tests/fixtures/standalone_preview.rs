@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Explicit Standalone inventories are independent of reversible layout validation.
+//! Explicit Standalone inventories are independent of strict layout validation.
 
 use super::*;
 use crate::catalog::Slot;
@@ -44,8 +44,6 @@ fn preview_tracks_install_ensure_repair_and_original_restoration() {
     assert_eq!(update.after.layout, Some(Standalone));
     upgrade.apply(&f.install).unwrap();
     f.check(Standalone, "2");
-    f.blocked(MIGRATE);
-    f.blocked(Intent::RollbackLayout);
 
     fs::remove_file(f.bin.join("d3d12.dll")).unwrap();
     let repair = f.install.plan(Intent::Repair).unwrap();
@@ -121,15 +119,14 @@ fn missing_borrowed_support_cannot_become_owned_on_repair_or_ensure() {
 
 fn check_missing_borrowed(game: Game, explicit: bool, name: &str) {
     let f = Fixture::new(game);
-    let layout = if explicit { Standalone } else { game.legacy_layout().unwrap() };
     fs::write(f.bin.join("dxcompiler.dll"), COMPILER).unwrap();
     fs::write(f.bin.join(SCHEMA), package(SCHEMA, "1")).unwrap();
     let mut initial = f.inventory();
-    f.stage(layout, "1");
+    f.stage(Standalone, "1");
     let ensure = Intent::Ensure { release: "1".into() };
     f.commit(if explicit { install() } else { ensure.clone() });
     let receipt = f.install.record().unwrap().current;
-    f.stage(layout, "2");
+    f.stage(Standalone, "2");
     let old = f.install.plan(Intent::Repair).unwrap();
     fs::remove_file(f.bin.join(name)).unwrap();
     let missing = f.inventory();
@@ -145,7 +142,7 @@ fn check_missing_borrowed(game: Game, explicit: bool, name: &str) {
 
     let remove = f.install.plan(Intent::Remove).unwrap();
     assert!(remove.ready());
-    assert_eq!(remove.local.is_some(), explicit);
+    assert!(remove.local.is_some());
     if let Some(local) = &remove.local {
         assert!(local.before.borrowed.contains(&name));
         assert!(!local.before.files.contains_key(name));
@@ -177,9 +174,9 @@ fn missing_schema_follows_the_existing_game_policy() {
 }
 
 #[test]
-fn standalone_only_keeps_the_existing_v2_approval_and_scan_policy() {
+fn zzz_binds_the_v2_inventory_and_preserves_its_scan_policy() {
     let f = Fixture::new(Game::Zzz);
-    // Outside the fixed inventory. Only the reversible policy checks this at final readback.
+    // Outside the fixed inventory. Only the strict policy checks this at final readback.
     fs::write(f.bin.join("winhttp.dll"), b"unrelated").unwrap();
     f.stage(Standalone, "1");
     let plan = f.install.plan(install()).unwrap();

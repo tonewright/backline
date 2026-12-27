@@ -1,23 +1,16 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Game-local runtime selection and proof of a reversible layout change.
+//! Game-local Standalone receipt validation and deployment previews.
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::catalog::Slot;
 use crate::plan::{Change, Observation, Ownership, Receipt};
 use crate::store::Record;
-use crate::{Deployment, Error, Game, Intent, Placement, Release, Result, RuntimeLayout, cache, files, release};
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Rollback {
-    pub version: String,
-    pub slots: BTreeMap<Slot, Ownership>,
-}
+use crate::{Deployment, Error, Game, Intent, Placement, Release, Result, RuntimeLayout, files};
 
 impl Receipt {
     pub fn selected(&self, game: Game) -> Option<RuntimeLayout> {
@@ -25,18 +18,8 @@ impl Receipt {
         if self.runtime.is_some() {
             return None;
         }
-        self.layout.or_else(|| game.legacy_layout())
-    }
-
-    pub fn rollback_for(&self, intent: &Intent) -> Result<Option<Rollback>> {
-        match intent {
-            Intent::MigrateLayout { .. } => Ok(Some(Rollback {
-                version: self.version.clone().ok_or(Error::Blocked)?,
-                slots: self.slots.clone(),
-            })),
-            Intent::RollbackLayout | Intent::Remove => Ok(None),
-            _ => Ok(self.rollback.clone()),
-        }
+        // Only ZZZ had a Standalone default in v1. Validation rejects ambiguous records.
+        self.layout.or_else(|| game.runtime_layouts(Placement::GameLocal).first().copied())
     }
 }
 
@@ -49,37 +32,19 @@ impl Record {
     pub(crate) fn validate_layout(&self) -> Result<()> {
         let old = &self.current;
         let game = self.target.game;
-        // A receipt can acknowledge only destinations the registered game can own.
         if old.slots.keys().any(|&slot| !game.runtime_slot(slot))
-            || old.addons.iter().any(|(&source, item)| source != item.addon.source()
-                || !game.spec().addons.contains(&item.location())) {
+            || old.version.is_none() != old.slots.is_empty() {
             return Err(Error::Record);
         }
-        let Some(layout) = old.layout else {
-            return if self.format == 1 && old.rollback.is_none() { Ok(()) } else { Err(Error::Record) };
-        };
-        if self.format != 2 || !game.runtime_layouts(self.target.placement).contains(&layout)
-            || old.version.is_none() || old.external.is_some() || !old.addons.is_empty() {
-            return Err(Error::Record);
+        match (self.format, old.layout) {
+            (1, None) if old.version.is_none() || game.is_example() => return Ok(()),
+            // Never reinterpret a layout-less WuWa deployment as Standalone.
+            (1, None) if old.runtime.is_some() || game.spec().accepts_layoutless_local => {}
+            (2, Some(layout)) if old.version.is_some()
+                && game.runtime_layouts(self.target.placement).contains(&layout) => {}
+            _ => return Err(Error::Record),
         }
-        if game.reversible() {
-            check_slots(game, layout, &old.slots)?;
-        }
-        if let Some(saved) = &old.rollback {
-            if !game.reversible() || layout != RuntimeLayout::Standalone {
-                return Err(Error::Record);
-            }
-            check_slots(game, RuntimeLayout::Proxy, &saved.slots)?;
-            for slot in [Slot::Compiler, Slot::Schema] {
-                let prior = &saved.slots[&slot];
-                let now = &old.slots[&slot];
-                if prior.borrowed != now.borrowed || prior.original != now.original
-                    || prior.borrowed && prior.digest != now.digest {
-                    return Err(Error::Record);
-                }
-            }
-        }
-        Ok(())
+        check_slots(game, &old.slots)
     }
 
     pub(crate) fn desired(&self, store: &Deployment, intent: &Intent, installed: bool) -> Result<Option<Release>> {
@@ -88,19 +53,15 @@ impl Record {
         let current = || old.version.as_deref().ok_or(Error::Setup("nothing to repair"));
         let (version, layout) = match intent {
             Intent::Install { release, layout } => {
-                if old.version.is_some() || !old.slots.is_empty() || !old.addons.is_empty()
+                if old.version.is_some() || !old.slots.is_empty()
                     || !game.runtime_layouts(self.target.placement).contains(layout) {
                     return Err(Error::Blocked);
                 }
                 (release.as_str(), Some(*layout))
             }
-            Intent::MigrateLayout { .. } | Intent::RollbackLayout => {
-                return self.transition(store, intent).map(Some);
-            }
-            Intent::Migrate { .. } | Intent::SetAddon { .. } if old.layout.is_some() => return Err(Error::Blocked),
-            Intent::Ensure { release } | Intent::Migrate { release, .. } => (release.as_str(), old.layout),
-            Intent::Repair | Intent::SetAddon { .. } => (current()?, old.layout),
-            Intent::Disable | Intent::Remove | Intent::Delegate { .. } | Intent::Reclaim { .. } => return Ok(None),
+            Intent::Ensure { release } => (release.as_str(), old.layout),
+            Intent::Repair => (current()?, old.layout),
+            Intent::Disable | Intent::Remove => return Ok(None),
         };
         let release = store.source(game, layout)?.release(version, installed)?;
         if game.strict_layout(old.layout) && old.version.as_deref() == Some(version) {
@@ -108,47 +69,12 @@ impl Record {
         }
         Ok(Some(release))
     }
-
-    fn transition(&self, store: &Deployment, intent: &Intent) -> Result<Release> {
-        use RuntimeLayout::*;
-        let game = self.target.game;
-        let old = &self.current;
-        if !game.reversible() || self.target.placement != Placement::GameLocal || !old.addons.is_empty() {
-            return Err(Error::Blocked);
-        }
-        let version = old.version.as_deref().ok_or(Error::Blocked)?;
-        let (from, to, target) = match (intent, old.selected(game), &old.rollback) {
-            (Intent::MigrateLayout { layout: Standalone }, Some(Proxy), None) => (Proxy, Standalone, version),
-            (Intent::RollbackLayout, Some(Standalone), Some(saved)) => (Standalone, Proxy, saved.version.as_str()),
-            _ => return Err(Error::Blocked),
-        };
-        check_slots(game, from, &old.slots).map_err(|_| Error::Setup("a complete owned layout is required"))?;
-        let index = store.source(game, Some(from))?.index(false)?;
-        let previous = release::select(&index, game, version, Some(from))?;
-        let next = release::select(&index, game, target, Some(to))?;
-        exact(&previous, &old.slots)?;
-        if let Some(saved) = &old.rollback {
-            exact(&next, &saved.slots)?;
-        }
-
-        // Check the union before journaling, including retained and borrowed dependencies.
-        let cache = files::directory(&store.objects())?;
-        let additional = next.artifacts().iter().filter(|a| previous.artifact(a.slot) != Some(*a));
-        for entry in previous.artifacts().iter().chain(additional) {
-            cache::verify(&cache, &entry.sha256, Some(entry))?;
-        }
-        if let Some(original) = &old.slots[&Slot::Compiler].original {
-            cache::verify(&cache, original, None)?;
-        }
-        Ok(next)
-    }
 }
 
-fn check_slots(game: Game, layout: RuntimeLayout, slots: &BTreeMap<Slot, Ownership>) -> Result<()> {
-    for &slot in game.slots() {
-        if slots.contains_key(&slot) != layout.includes(slot) {
-            return Err(Error::Record);
-        }
+fn check_slots(game: Game, slots: &BTreeMap<Slot, Ownership>) -> Result<()> {
+    if !slots.contains_key(&Slot::D3d12) || !slots.contains_key(&Slot::Compiler)
+        || game.strict_standalone() && !slots.contains_key(&Slot::Schema) {
+        return Err(Error::Record);
     }
     for (slot, item) in slots {
         if !game.slots().contains(slot) || !files::valid(&item.digest, 64)
@@ -167,12 +93,6 @@ fn exact(release: &Release, slots: &BTreeMap<Slot, Ownership>) -> Result<()> {
         return Err(Error::Release("signed layout differs from receipt"));
     }
     Ok(())
-}
-
-impl Intent {
-    pub(crate) fn transition(&self) -> bool {
-        matches!(self, Self::MigrateLayout { .. } | Self::RollbackLayout)
-    }
 }
 
 /// Before and after a ready explicit game-local operation, including unchanged support files.

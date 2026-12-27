@@ -99,19 +99,13 @@ impl Target {
     /// Whether this placement supports review of a replaced physical registration.
     /// Use [crate::Installation::retirement] to check its actual state.
     pub fn supports_replacement_review(&self) -> bool {
-        self.placement == Placement::GameLocal && self.game.uses_overtone_custody()
-    }
-
-    /// Whether this target has an external trial policy. Checks no files or live state.
-    /// Binding, profile, content and rollback checks still apply at review and reservation.
-    pub fn supports_external_trial(&self) -> bool {
-        self.external_policy().is_some()
+        self.placement == Placement::GameLocal && self.game.spec().replacement_review
     }
 
     /// Whether this target supports routine manual Play review. The binding must still
-    /// pass [crate::Installation::review_external_current] without a saved rollback.
+    /// pass [crate::Installation::review_external_current].
     pub fn supports_external_current(&self) -> bool {
-        matches!(self.external_policy(), Some(ExternalPolicy::WindowsWuwa))
+        self.external_policy().is_some()
     }
 
     pub(crate) fn external_policy(&self) -> Option<ExternalPolicy> {

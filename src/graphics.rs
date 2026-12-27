@@ -103,7 +103,7 @@ impl LaunchProfile {
             }
         }
         for tool in &self.tools {
-            if !crate::plan::valid_owner(&tool.id) || !ids.insert(&tool.id) {
+            if !valid_id(&tool.id) || !ids.insert(&tool.id) {
                 return Err(Error::Setup("invalid or duplicate graphics tool identifier"));
             }
             if let Some(required) = tool.api {
@@ -163,6 +163,11 @@ pub(crate) fn occupants(dir: &Dir) -> Result<Vec<&'static str>> {
         }
     }
     Ok(found.into_iter().collect())
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128
+        && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
 }
 
 pub(crate) fn occupant(dir: &Dir, raw: &str) -> Result<Option<&'static str>> {

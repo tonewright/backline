@@ -62,7 +62,7 @@ impl Deployment {
 }
 
 impl crate::Source<'_> {
-    /// Preview eviction for this selection, excluding current and rollback files.
+    /// Preview eviction for this selection, excluding current files and saved originals.
     pub fn eviction(&self, version: &str) -> Result<Eviction> {
         let _lock = self.store.lock_file("lock", false)?;
         self.evictable(version)
@@ -86,8 +86,7 @@ impl crate::Source<'_> {
         let release = self.release(version, false)?;
         let mut pinned = BTreeSet::new();
         self.store.receipts(|receipt| {
-            let saved = receipt.rollback.into_iter().flat_map(|r| r.slots.into_values());
-            for item in receipt.slots.into_values().chain(saved) {
+            for item in receipt.slots.into_values() {
                 pinned.insert(item.digest);
                 pinned.extend(item.original);
             }

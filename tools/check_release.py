@@ -113,9 +113,11 @@ def check(base, exe, source, version):
         commit(**ensure)
         (dest / "d3d12.dll").unlink()
         commit("repair")
+        installed = compiler.read_bytes()
         compiler.write_bytes(b"game patch")
-        commit("migrate", release=version, addons=[])
-        original = b"game patch"
+        assert not rpc("plan", target=target, intent=ensure)["ready"]
+        assert compiler.read_bytes() == b"game patch"
+        compiler.write_bytes(installed)
         hold = rpc("prepare_current", target=target, release=version)
         rpc("cancel", target=target, token=hold["token"])
         commit("remove")
@@ -148,36 +150,13 @@ def check(base, exe, source, version):
         rpc("unregister", target=target)
         target = rpc("register", selection=binding)["target"]
 
-        # A previous installer left a pinned compiler, its backup and exact signed proxies.
-        legacy = dest / "overtone-chain/kept/game"
-        legacy.mkdir(parents=True)
-        shutil.copyfile(compiler, legacy / compiler.name)
-        for item in release["artifacts"]:
-            if item["destination"].endswith(".dll"):
-                shutil.copyfile(Path(source) / item["name"], dest / item["destination"])
-        if game == "wuwa":
-            # The complete positive adoption path runs against the real helper in check_handoff.py.
-            def refused(addons):
-                before = {p.name: p.read_bytes() for p in dest.iterdir() if p.is_file()}
-                rpc("plan", "handoff_required", target=target,
-                    intent=dict(action="migrate", release=version, addons=addons))
-                assert before == {p.name: p.read_bytes() for p in dest.iterdir() if p.is_file()}
-
-            refused([])
-            (dest / "ReShade.ini").write_bytes(b"untouched")
-            addons = []
-            for proxy, data in {"dxgi": b"ReShade ReShadeRegisterAddon", "d3d12": b"OptiScaler"}.items():
-                (dest / (proxy + ".dll")).write_bytes(data)
-                addons.append(dict(tool=data.split()[0].decode().lower(), proxy=proxy,
-                                   sha256=hashlib.sha256(data).hexdigest()))
-            refused(addons)
-            (dest / "dxgi.dll").rename(dest / "dxgi.reshade.dll")
-            (dest / "d3d12.dll").rename(dest / "winmm.dll.disabled")
-            refused(addons)
-        else:
-            commit("migrate", release=version, addons=[])
-            commit("remove")
-            assert compiler.read_bytes() == original
+        # Exact signed bytes are still unowned. Never adopt a leftover runtime.
+        runtime = next(a for a in release["artifacts"] if a["destination"] == "d3d12.dll")
+        assert runtime["name"] == "overtone-d3d12-runtime.dll"
+        shutil.copyfile(Path(source) / runtime["name"], dest / "d3d12.dll")
+        before = {p.name: p.read_bytes() for p in dest.iterdir() if p.is_file()}
+        assert not rpc("plan", target=target, intent=ensure)["ready"]
+        assert before == {p.name: p.read_bytes() for p in dest.iterdir() if p.is_file()}
         rpc("unregister", target=target)
         print(game, version, "passed")
 

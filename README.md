@@ -8,9 +8,9 @@ Windows and Linux. On Linux, Backline runs natively while the game runs through 
 Your launcher downloads the selected release, asks for approval and starts the game.
 Runtime DLLs ship separately.
 
-**Use one installer per game directory.** To move an existing WuWa deployment from Overtone,
-follow the [ownership handoff](docs/CUSTODY.md). Check [compatibility](docs/COMPATIBILITY.md)
-before switching installers.
+**Backline is the sole deployment writer for WuWa and ZZZ.** Both games use
+[Standalone](docs/ONE-WAY-IN.md). Review [compatibility](docs/COMPATIBILITY.md)
+before switching. Preserve unsupported older installations and their backups.
 
 ## Try it without a game
 
@@ -33,9 +33,9 @@ cargo run --locked --example play
 | Goal | Guide |
 | --- | --- |
 | Install beside the game executable | [Game-local placement](docs/PLACEMENT.md) (default) |
-| Test WuWa’s standalone D3D12 runtime | [Game-local layouts and rollback](docs/ONE-WAY-IN.md). Proxy remains the default. |
+| Install the D3D12 runtime | [Standalone deployment](docs/ONE-WAY-IN.md) |
 | Keep files outside the game and let Backline manage versions | [External activation](docs/ACTIVATION.md). Your launcher must support loading from that directory. |
-| Manage files with your own installer | [Export and delegation](docs/INTEGRATION.md#own-the-files-yourself) |
+| Export a verified copy outside the game | [Acquisition and export](docs/PROTOCOL.md#acquire-and-clean-up-files) |
 
 Backline does not support prefix-only activation.
 

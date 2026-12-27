@@ -19,41 +19,10 @@ pub enum Intent {
         /// Explicit selection retained across upgrades and repair.
         layout: crate::RuntimeLayout,
     },
-    /// Switch a complete WuWa Proxy receipt to Standalone at its current version.
-    MigrateLayout {
-        /// Destination layout. Reverse a transition with RollbackLayout.
-        layout: crate::RuntimeLayout,
-    },
-    /// Restore the exact previous WuWa Proxy release and ownership.
-    RollbackLayout,
     /// Install the default or reconcile the selected layout at one exact staged version.
     Ensure {
         /// Runtime version in the accepted index.
         release: String,
-    },
-    /// Take ownership of exact signed modules and explicitly selected add-ons.
-    Migrate {
-        /// Exact signed release matching the existing modules.
-        release: String,
-        /// Previously inspected proxies approved for relocation.
-        addons: Vec<crate::Addon>,
-    },
-    /// Enable or park a previously migrated tool.
-    SetAddon {
-        /// Original proxy slot.
-        proxy: crate::Proxy,
-        /// Desired activation.
-        enabled: bool,
-    },
-    /// Hand a clean registration to an independent provider. No file writes.
-    Delegate {
-        /// Stable launcher identifier, never a command or path.
-        owner: String,
-    },
-    /// Return a registration after the external provider has restored its initial files.
-    Reclaim {
-        /// Same identifier used during delegation.
-        owner: String,
     },
     /// Suspend a managed external runtime without releasing its files. Ensure enables it again.
     Disable,
@@ -69,16 +38,10 @@ pub enum Intent {
 pub enum Action {
     /// Change the selected runtime or its enabled state.
     Select,
-    /// Change which application owns deployment.
-    Transfer,
     /// No file mutation.
     Keep,
     /// A matching file already existed. Never delete it.
     Borrow,
-    /// Take responsibility for removing an exact signed module.
-    Adopt,
-    /// Move an approved tool to or from a fixed supported name.
-    Relocate,
     /// A new managed file.
     Create,
     /// Save a game compiler before deployment.
@@ -161,20 +124,25 @@ pub(crate) struct Ownership {
 pub(crate) struct Receipt {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<crate::RuntimeLayout>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rollback: Option<crate::layout::Rollback>,
     pub generation: u64,
-    #[serde(default)]
-    pub external: Option<External>,
+    // Old standalone receipts serialized an empty owner and relocation map.
+    #[serde(default, rename = "external", skip_serializing)]
+    pub _legacy: (),
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime: Option<crate::Runtime>,
     pub version: Option<String>,
     pub slots: BTreeMap<Slot, Ownership>,
-    #[serde(default)]
-    pub addons: BTreeMap<Slot, crate::addons::Relocation>,
+    #[serde(default, rename = "addons", skip_serializing)]
+    pub _addons: EmptyAddons,
 }
 
+// Only an empty relocation inventory is compatible with Standalone.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EmptyAddons {}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Change {
     pub slot: Slot,
     pub before: Option<String>,
@@ -186,7 +154,6 @@ pub(crate) struct Observation {
     pub files: BTreeMap<Slot, String>,
     pub sizes: BTreeMap<Slot, u64>,
     pub conflicts: Vec<&'static str>,
-    pub compiler_backup: Option<String>,
 }
 
 impl Observation {
@@ -198,16 +165,10 @@ impl Observation {
 pub(crate) fn build(
     game: Game, id: &str, intent: Intent, old: &Receipt, release: Option<&Release>, seen: Observation,
 ) -> Result<Plan> {
-    if matches!(intent, Intent::Delegate { .. } | Intent::Reclaim { .. }) {
-        return transfer(id, intent, old, &seen);
-    }
-    if old.external.is_some() {
-        return Err(crate::Error::Blocked);
-    }
     let desired = |slot| release?.artifact(slot).map(|a| &a.sha256);
     let mut next = Receipt {
-        layout: release.and_then(Release::layout),
-        rollback: old.rollback_for(&intent)?,
+        // Preserve the receipt format of an existing v1 Standalone installation.
+        layout: if old.version.is_some() && old.layout.is_none() { None } else { release.and_then(Release::layout) },
         version: release.map(|r| r.version.clone()),
         generation: old.generation,
         ..Receipt::default()
@@ -231,29 +192,20 @@ pub(crate) fn build(
             artifact.check_size(*size)?;
         }
         if strict && (ours.is_none() && before.is_some() && matches!(slot, Slot::Dxgi | Slot::Startup)
-            || ours.is_some_and(|o| before.is_none() && (intent.transition() || o.borrowed && intent != Intent::Remove))) {
+            || ours.is_some_and(|o| before.is_none() && o.borrowed && intent != Intent::Remove)) {
             steps.push(Step { name: slot.name().into(), action: Action::Block, reason: Some("layout_conflict") });
             continue;
         }
-        let Some((mut action, mut reason)) = decide(game, slot, &intent, before, ours, wanted) else {
+        let Some((action, reason)) = decide(slot, &intent, before, ours, wanted) else {
             continue;
         };
-        if action == Action::Adopt && slot == Slot::Compiler {
-            if seen.compiler_backup.is_none() {
-                action = Action::Borrow;
-                reason = Some("no_displaced_original");
-            } else {
-                reason = Some("restore_legacy_compiler");
-            }
-        }
         steps.push(Step { name: slot.name().into(), action, reason });
-        if action == Action::Block || (action == Action::Keep && ours.is_none()) {
+        if action == Action::Block {
             continue;
         }
         if let Some(digest) = wanted {
             let original = match action {
                 Action::Preserve => before.cloned(),
-                Action::Adopt if slot == Slot::Compiler => seen.compiler_backup.clone(),
                 _ => ours.and_then(|o| o.original.clone()),
             };
             let borrowed = action == Action::Borrow || (action == Action::Keep && ours.is_some_and(|o| o.borrowed));
@@ -263,36 +215,17 @@ pub(crate) fn build(
             Action::Create | Action::Preserve | Action::Update => wanted.cloned(),
             Action::Remove => None,
             Action::Restore => ours.and_then(|o| o.original.clone()),
-            Action::Select | Action::Keep | Action::Borrow | Action::Block | Action::Adopt | Action::Relocate | Action::Transfer => continue,
+            Action::Select | Action::Keep | Action::Borrow | Action::Block => continue,
         };
         changes.push(Change { slot, before: before.cloned(), after });
     }
-    if matches!(intent, Intent::SetAddon { .. }) && !changes.is_empty() {
-        return Err(crate::Error::Setup("repair the runtime first"));
-    }
-    next.addons = crate::addons::reconcile(game, &intent, old, &seen, &mut steps, &mut changes)?;
-    for (&source, item) in &next.addons {
-        let proxy = next.slots.get_mut(&source);
-        if let Some(proxy) = proxy {
-            proxy.original = Some(item.addon.sha256.clone());
-        } else if !steps.iter().any(|s| s.action == Action::Block) {
-            return Err(crate::Error::Blocked);
-        }
-    }
     for &name in &seen.conflicts {
-        if crate::addons::managed(old, name) || crate::addons::managed(&next, name) {
-            continue;
-        }
         steps.push(Step { name: name.into(), action: Action::Block, reason: Some("existing_addon") });
     }
     if next != *old || !changes.is_empty() {
         next.generation = old.generation.checked_add(1).ok_or(crate::Error::Record)?;
     }
     let ready = !steps.iter().any(|s| s.action == Action::Block);
-    if intent == Intent::RollbackLayout && ready
-        && old.rollback.as_ref().is_none_or(|saved| next.slots != saved.slots) {
-        return Err(crate::Error::Blocked);
-    }
     let local = (explicit.is_some() && ready).then(|| crate::LayoutPreview::new(game, old, &next, &seen, &changes));
     let revision = if explicit.is_some() {
         files::fingerprint(&(2, id, &intent, old, &next, release, &seen, &steps))?
@@ -308,21 +241,11 @@ pub(crate) fn build(
 }
 
 fn decide(
-    game: Game, slot: Slot, intent: &Intent, before: Option<&String>, ours: Option<&Ownership>,
+    slot: Slot, intent: &Intent, before: Option<&String>, ours: Option<&Ownership>,
     wanted: Option<&String>,
 ) -> Option<(Action, Option<&'static str>)> {
     use Action::*;
     let module = slot.is_module();
-    if matches!(intent, Intent::Migrate { .. }) && before.is_some() && wanted.is_some() {
-        if before == wanted && ours.is_none_or(|o| o.borrowed) && (module || slot == Slot::Compiler) {
-            return Some((Adopt, Some("verified_release")));
-        }
-        if before != wanted && ours.is_none_or(|o| Some(&o.digest) != before)
-            && (slot == Slot::Compiler || crate::addons::selected(intent, slot)) {
-            let reason = if ours.is_some() { "replace_restoration_baseline" } else { "approved_original" };
-            return Some((Preserve, Some(reason)));
-        }
-    }
     if module && before.is_some() && (ours.is_some_and(|o| o.borrowed) || (wanted == before && ours.is_none())) {
         // An unowned active module could outlive our compiler or another dependency on removal.
         return Some((Block, Some("external_activation")));
@@ -342,7 +265,6 @@ fn decide(
             (_, Some(_)) if before == wanted => (Keep, None),
             (_, Some(entry)) if !entry.borrowed => (Update, None),
             (_, None) if slot == Slot::Compiler && matches!(intent, Intent::Ensure { .. } | Intent::Install { .. }) => (Preserve, None),
-            (_, None) if slot == Slot::Startup => (Keep, Some("optional_slot_occupied")),
             _ => (Block, Some("foreign_occupant")),
         });
     }
@@ -354,48 +276,10 @@ fn decide(
             _ => (Keep, None),
         });
     }
-    if slot == Slot::Dxgi && game.forbids_dxgi() && before.is_some() && intent != &Intent::Remove {
+    if slot == Slot::Dxgi && before.is_some() && intent != &Intent::Remove {
         return Some((Block, Some("incompatible_dxgi")));
     }
     None
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub(crate) struct External {
-    pub owner: String,
-    baseline: String,
-}
-
-pub(crate) fn valid_owner(owner: &str) -> bool {
-    !owner.is_empty() && owner.len() <= 128
-        && owner.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-}
-
-fn transfer(id: &str, intent: Intent, old: &Receipt, seen: &Observation) -> Result<Plan> {
-    if !seen.conflicts.is_empty() {
-        return Err(crate::Error::Blocked);
-    }
-    let baseline = files::fingerprint(seen)?;
-    let external = match &intent {
-        Intent::Delegate { owner } if old.external.is_none() && old.version.is_none()
-            && old.slots.is_empty() && old.addons.is_empty()
-            && valid_owner(owner) => {
-                Some(External { owner: owner.clone(), baseline })
-            }
-        Intent::Reclaim { owner } if old.external.as_ref().is_some_and(|x| {
-            &x.owner == owner && x.baseline == baseline
-        }) => None,
-        _ => return Err(crate::Error::Blocked),
-    };
-    let revision = files::fingerprint(&(1, id, &intent, old, seen))?;
-    let generation = old.generation.checked_add(1).ok_or(crate::Error::Record)?;
-    let next = Receipt { generation, external, ..Receipt::default() };
-    let steps = vec![Step { name: "ownership".into(), action: Action::Transfer, reason: None }];
-    Ok(Plan {
-        bundle: None, layout: None, local: None,
-        bindings: vec![id.to_owned()], original_compiler: None, steps, revision, intent, generation: old.generation,
-        changes: Vec::new(), next,
-    })
 }
 
 #[cfg(test)]

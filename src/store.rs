@@ -14,7 +14,7 @@ use crate::{Activity, Error, Game, Result, Snapshot, Target, View, files};
 #[derive(Clone, Debug)]
 pub struct Deployment {
     pub(crate) base: PathBuf,
-    pub(crate) authority: Option<crate::custody::Authority>,
+    user_store: Option<PathBuf>,
 }
 
 /// A registration handle. Reopened and checked before every operation.
@@ -40,11 +40,7 @@ pub(crate) struct Record {
     pub last_revision: Option<String>,
     pub pending: Option<Journal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub handoff: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quarantine: Option<crate::retirement::Quarantine>,
-    #[serde(skip)]
-    pub custody: Option<crate::custody::Turn>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -63,23 +59,14 @@ impl Record {
         Ok(())
     }
 
-    pub(crate) fn require_editable(&self) -> Result<()> {
-        if self.current.external.is_some() {
-            return Err(Error::Blocked);
-        }
-        self.require_settled()
-    }
-
     pub(crate) fn load(store: &Deployment, key: &str) -> Result<Option<Self>> {
         let record: Option<Self> = files::record(&store.base, &format!("{key}.json"))?;
         if let Some(record) = &record {
-            let custody = record.target.game.uses_overtone_custody();
             if files::fingerprint(&record.identity)? != key
                 || !files::valid(&record.epoch, 48)
-                || record.handoff.as_ref().is_some_and(|id| !files::valid(id, 64) || !custody)
                 || record.quarantine.as_ref().is_some_and(|q| !files::valid(&q.revision, 64)
-                    || q.replacement == record.identity || !custody
-                    || record.pending.is_some() || record.current.external.is_some())
+                    || q.replacement == record.identity || !record.target.supports_replacement_review()
+                    || record.pending.is_some())
                 || record.others.iter().any(|b| !files::valid(&b.epoch, 48)
                     || b.target.game != record.target.game || b.target.root != record.target.root) {
                 return Err(Error::Record);
@@ -117,10 +104,6 @@ pub struct Status {
     pub id: String,
     /// Registered profiles sharing this physical installation.
     pub bindings: Vec<String>,
-    /// Last committed active and parked tools. Use inspection to verify them.
-    pub addons: Vec<crate::Relocation>,
-    /// An independent provider controls placement until explicit reclamation.
-    pub external_owner: Option<String>,
     /// Approval of the most recent state-changing deployment, for lost response reconciliation.
     pub last_revision: Option<String>,
     /// Registered deployment strategy.
@@ -129,8 +112,6 @@ pub struct Status {
     pub runtime: Option<crate::Runtime>,
     /// Selected game-local layout, including the default for legacy receipts.
     pub layout: Option<crate::RuntimeLayout>,
-    /// Original Proxy version retained for a reviewed rollback.
-    pub rollback_release: Option<String>,
     /// Last committed version.
     pub release: Option<String>,
     /// Last committed generation.
@@ -166,21 +147,29 @@ impl Deployment {
     }
 
     /// Open a trusted private state directory outside every game and prefix.
-    /// WuWa writers must use the same directory as [Self::open_user] so Overtone can see their receipts.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let base = files::state(path.as_ref())?;
         let cache = files::state(&base.join("objects"))?;
         if cache != base.join("objects") {
             return Err(Error::Record);
         }
-        Ok(Self { base, authority: crate::custody::Authority::user().ok() })
+        Ok(Self { base, user_store: Self::user_path().ok() })
     }
 
     #[cfg(test)]
     pub(crate) fn isolated(home: &Path) -> Result<Self> {
         let mut store = Self::open(home.join("backline"))?;
-        store.authority = Some(crate::custody::Authority::fixture(home));
+        store.user_store = Some(store.base.clone());
         Ok(store)
+    }
+
+    pub(crate) fn check_store(&self, game: Game) -> Result<()> {
+        if game.spec().shared_store && !self.user_store.as_ref().is_some_and(|path| {
+            path.is_absolute() && path.canonicalize().as_ref().ok() == Some(&self.base)
+        }) {
+            return Err(Error::SharedStoreRequired);
+        }
+        Ok(())
     }
 
     pub(crate) fn receipts(&self, mut visit: impl FnMut(Receipt)) -> Result<()> {
@@ -278,9 +267,6 @@ impl Installation {
             id: self.id.clone(),
             bindings: record.bindings(&self.id),
             layout: record.current.selected(record.target.game),
-            rollback_release: record.current.rollback.map(|saved| saved.version),
-            addons: record.current.addons.into_values().collect(),
-            external_owner: record.current.external.map(|x| x.owner),
             last_revision: record.last_revision,
             placement: record.target.placement,
             runtime: record.current.runtime,
@@ -294,10 +280,10 @@ impl Installation {
         })
     }
 
-    /// Attach another existing Proton prefix to the same deployment and rollback history.
+    /// Attach another existing Proton prefix to the same deployment.
     pub fn attach(&self, target: Target) -> Result<Self> {
         let (_locks, mut record) = self.access(crate::access::Mode::Registry)?;
-        record.require_editable()?;
+        record.require_settled()?;
         if target.game != record.target.game || target.root != record.target.root || target.placement != record.target.placement {
             return Err(Error::Setup("select the same installation"));
         }
@@ -310,7 +296,6 @@ impl Installation {
         }
         let epoch = files::token()?;
         let id = format!("{}{}", &self.id[..64], epoch);
-        record.recheck_custody()?;
         record.others.push(Binding { epoch, target, view: opened.view });
         self.save(&record)?;
         Ok(Self { store: self.store.clone(), id, game: self.game })
@@ -319,13 +304,12 @@ impl Installation {
     /// Detach one profile. The last binding requires a clean installation.
     pub fn unregister(&self) -> Result<()> {
         let (_locks, mut record) = self.access(crate::access::Mode::Registry)?;
-        record.require_editable()?;
-        if self.game.uses_overtone_custody() && record.target.placement == crate::Placement::GameLocal {
+        record.require_settled()?;
+        if record.target.supports_replacement_review() {
             self.opened(&record, true)?;
         } else {
             self.store.idle(record.target.game)?;
         }
-        record.recheck_custody()?;
         if let Some(next) = record.others.pop() {
             record.epoch = next.epoch;
             record.target = next.target;

@@ -78,7 +78,7 @@ impl Deployment {
         Ok(Some((AcceptedCatalog { record, bytes }, index)))
     }
 
-    /// Select an explicit game-local layout, or None for the original release policy.
+    /// Select an explicit game-local layout, or None for the same Standalone default.
     pub fn source(&self, game: Game, layout: Option<RuntimeLayout>) -> Result<Source<'_>> {
         if layout.is_some_and(|l| !game.runtime_layouts(Placement::GameLocal).contains(&l)) {
             return Err(Error::Setup("unsupported runtime layout"));

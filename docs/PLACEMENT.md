@@ -9,15 +9,14 @@ This guide covers files beside the game. For a runtime outside the game, see
 
 | Game | Destination | Installation order |
 | --- | --- | --- |
-| WuWa default | `Client/Binaries/Win64` under the selected root | Compiler, optional schema, D3D12 stub, DXGI runtime, optional startup library |
+| WuWa | `Client/Binaries/Win64` under the selected root | Compiler, required schema, D3D12 runtime |
 | ZZZ | Game root | Compiler, optional schema, D3D12 runtime. Existing DXGI blocks activation. |
 | Example | Game root | `backline-example.txt` containing `demo-1` or `demo-2` |
 
 WuWa starts `Wuthering Waves.exe` and runs `Client-Win64-Shipping.exe`. ZZZ uses
 `ZenlessZoneZero.exe` for both. The example requires `Backline-Example.exe`.
 
-The default WuWa policy can skip startup when another tool occupies `version.dll`.
-[Explicit WuWa layouts](ONE-WAY-IN.md) require a complete image and reject foreign proxies.
+[Standalone](ONE-WAY-IN.md) blocks foreign DXGI and startup DLLs on WuWa.
 All policies use the same pinned compiler.
 
 | What Backline finds | What it does |
@@ -25,37 +24,11 @@ All policies use the same pinned compiler.
 | Missing file | Creates or repairs it from staged bytes. |
 | Matching support file owned by someone else | Borrows it and leaves it alone on removal, even if changed. |
 | Missing borrowed dependency required by the release | Blocks repair and updates. Removal leaves the path absent. |
-| Matching activation module without a receipt | Requires explicit migration so removal can retire it with its dependencies. |
+| Matching activation module without a receipt | Blocks installation. Leave the file untouched. |
 | Original game compiler | Shows the planned backup, saves a verified copy and restores it on removal. |
-| Changed managed file | Stops repair. A patched compiler requires review before migration. |
+| Changed managed file | Stops repair. Preserve both the changed file and the saved original. |
 | Obsolete managed file | Removes it in reverse installation order if unchanged. |
 | Foreign module, ambiguous case, hard link, symlink or active legacy chain | Blocks the change. |
-
-## Migrate an existing copy
-
-**WuWa requires a [reviewed release](CUSTODY.md).** Adopt only the complete signed Proxy
-with an empty add-on list. For a different build, have Overtone restore the game first.
-A fresh, clean installation needs no transfer.
-
-Inspect the idle installation and resolve the exact signed release. Review `migrate` before
-upgrading. It can adopt matching activation modules and preserve a different game compiler.
-
-**Compiler backups.** A matching compiler normally stays borrowed. If a signed proxy also
-matches, check `overtone-chain/kept/game/dxcompiler.dll`. Backline includes its digest in the
-plan and saves a separate copy before adoption. The old backup stays in place.
-After a patch, `replace_restoration_baseline` means removal will restore the newly observed
-compiler. Decline if you expected a different original.
-
-**Previously recorded WuWa add-ons.** Existing receipts can track these destinations.
-
-| Tool | Supported destination |
-| --- | --- |
-| ReShade | `dxgi.reshade.dll` or `d3d12.reshade.dll` |
-| OptiScaler | An unused `winmm.dll` |
-
-Use `set_addon` to toggle a recorded tool. Removal restores enabled tools to their original
-names and leaves disabled tools parked. Settings and shaders stay in place. Resolve foreign
-proxies and active chains with the original installer before a handoff.
 
 ## What survives a restart
 
@@ -76,9 +49,44 @@ applications must use the same directory.
 still in use stay protected. A pending journal blocks eviction. The caller removes
 its own exports. Use [collection](ACTIVATION.md#switch-versions-or-remove-files) for managed runtimes.
 
-Re-registering after detaching invalidates old approvals. See the [WuWa lock order](CUSTODY.md)
-and replacement review. Competing operations return `busy`.
+Re-registering after detaching invalidates old approvals. Registration takes the
+registry lock exclusively. Other operations take the registry lock, then
+the destination, game image and applicable prefix locks. Competing operations return `busy`.
 Never wait for UI input or downloads while holding a lock.
+
+## Identify pending work
+
+Call `Installation::pending_deployment()`. A pending transaction reports the original
+binding ID in `target`, the physical `directory_identity` and the approved Backline plan
+`revision`. This query keeps the committed status digest stable. It exposes no journal
+edits. Compare all three fields with the saved approval and use
+`recover_revision(&revision)` on that binding. It checks again under the write lock.
+A different or completed transaction returns `stale_plan`. Reconcile before retrying.
+
+If there is no journal, compare the committed generation, `last_revision`, layout and
+inspected inventory. Older journals report no target or revision. Preserve them for
+separate review using the existing `recover()` path. Never infer consent from a missing
+field. Upgrade all participating callers together. Older readers may refuse the new receipt fields.
+
+## Review a replaced directory
+
+1. Reopen the old ID and call `Installation::retirement()`. Show both identities,
+   bindings, originals, borrowed files, activity and recovery.
+   A missing path, inaccessible entry or unavailable volume is insufficient evidence.
+2. Only a different directory on the same volume can qualify. Require `ready`, review the
+   affected bindings and pass the approved revision to `retire`. Pending work, uncertain
+   activity or damaged backups block retirement.
+3. Quarantine preserves the old key, receipt and cache references. It changes no game
+   files. Other paths to the old identity remain blocked. After a lost reply check
+   `retired_revision` or repeat the same approval.
+4. For the new directory call `Deployment::review_registration(&target)`. Show its
+   identity and `prior_bindings`. Obtain separate approval for
+   `register_reviewed(target, &revision)`. Deployment still needs its own plan.
+5. If the original returns at its registered path, review retirement again.
+   `can_reactivate` permits a separate `reactivate(&revision)` after revalidation.
+   Inspect the original files before deploying or starting.
+
+This recovery path covers game-local WuWa only. See [CLI operations](PROTOCOL.md#ownership-and-recovery).
 
 ## Recover a deployment
 
@@ -95,7 +103,7 @@ validation, keep the state and originals intact for review. A `record_invalid`
 error grants no permission to clear pending work.
 
 1. Close the game and stop pending launches. Check `status.recovery_required`.
-2. Compare [pending approval](CUSTODY.md#recover-an-interrupted-claim) with your checkpoint.
+2. Compare [pending approval](#identify-pending-work) with your checkpoint.
    Use `recover_revision` for a match. For older journals, review `recover` separately.
    Recovery and removal can work without the mod library, profile or client.
 3. If a file matches neither expected state, stop. Preserve the files and state directory.

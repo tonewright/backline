@@ -170,9 +170,9 @@ fn expired_evidence_remains_visible_but_cannot_stage_or_be_replayed() {
 
 #[test]
 fn signed_catalog_changes_revoke_approval_and_never_redirect_the_runtime() {
-    let f = proxy();
+    let f = installed();
     let before = f.inventory();
-    let plan = f.install.plan(MIGRATE).unwrap();
+    let plan = f.install.plan(Intent::Repair).unwrap();
     let source = f.install.store.source(Game::Wuwa, Some(Standalone)).unwrap();
     let dir = f.temp.path();
     f.publish(&catalog(2));
@@ -186,7 +186,7 @@ fn signed_catalog_changes_revoke_approval_and_never_redirect_the_runtime() {
     ].into_iter().enumerate() {
         f.publish(&catalog(i as u64 + 3).replace(from, to));
         assert!(source.resolve("1", dir).is_err());
-        f.blocked(MIGRATE);
+        f.blocked(Intent::Repair);
         assert!(plan.apply(&f.install).is_err());
         assert_eq!(f.inventory(), before);
     }

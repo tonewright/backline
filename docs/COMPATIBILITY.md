@@ -5,15 +5,15 @@ The [validation results](VALIDATION.md) cover disposable installations. Live gam
 
 ## Before switching
 
-- For WuWa, verify every writer understands [handoff v1](CUSTODY.md) and uses the same
-  per-user store. Stop older writers. If a custom store already holds a deployment, preserve
-  it and resolve ownership with its original installer before switching stores.
-- For [ZZZ](INTEGRATION.md#zzz-writer-exclusion), retire direct placement in
-  the supported build. Require a clean install or an existing Backline deployment.
-  Skip the legacy migration path below.
-- Compare `status` and `inspect` against the existing installation. Test older releases, patched
-  compilers, nested chains, companion files and add-ons. Use the original installer to remove
-  unsupported layouts. Follow [migration](PLACEMENT.md#migrate-an-existing-copy) for exact matches.
+- Switch every deployment caller to Stagehand and Backline at once. Remove direct
+  writes from Play, startup, helpers, CLI, background updates, repair and uninstall.
+  Never invoke a legacy writer on a refusal or a lost response.
+- Require a clean destination or a supported Standalone receipt. Do not mix builds
+  that write to the same location. Stop on competing work or unresolved old state,
+  including any outstanding transfer known to the host. Backline no longer reads
+  Overtone's private store. See [unsupported state](ONE-WAY-IN.md#unsupported-state).
+- Check `status` and `inspect`. Preserve originals, borrowed files, unknown modules
+  and active tools. Do not infer ownership from a matching hash.
 - If an older registration lacks library or starter identity, preserve its state directory.
   Remove the deployment with the owning version, then register again.
 - Use one store in every process. Protect file reads, including background jobs, with
@@ -37,7 +37,7 @@ Test full disks, access denial, game patches, concurrent launches and restricted
 ## Switch the installer
 
 Switch install, update, repair, removal and Play preparation together on one writable target.
-Retire the old writer. To roll back, restore the files through the active owner first.
+Verify the supported host contains no fallback to direct placement.
 
 For `permission_refused`, preserve the user's journal and stop. Never fall back to another writer.
 **Never elevate the RPC executable.** Overtone's current helper cannot create a Backline receipt.

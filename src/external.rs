@@ -7,7 +7,6 @@ use crate::{Error, GraphicsSelection, Installation, Intent, Result, RuntimeLayou
             catalog::Opened, files, profile, route, store::Record};
 
 /// Reviewable external start for a game-local deployment. Bind the entire value to the host's approval.
-/// This survives a layout migration and grants no deployment or launch authority.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExternalPreflight {
@@ -19,7 +18,7 @@ pub struct ExternalPreflight {
     pub revision: String,
 }
 
-/// One reviewed, unchanged Standalone deployment without a saved Proxy rollback.
+/// One reviewed, unchanged Standalone deployment.
 /// Bind this entire value and the host's route evidence to separate one-use Play consent.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,53 +37,45 @@ pub struct ExternalCurrentReview {
 
 #[derive(Clone, Copy)]
 pub(crate) enum ExternalPlay<'a> {
-    ReserveTrial(&'a ExternalPreflight, &'a str),
-    DispatchTrial(&'a [String]),
     ReserveCurrent(&'a ExternalCurrentReview),
     DispatchCurrent(&'a [String]),
 }
 
 impl Installation {
     /// Review the graphics and tier options for an external start under the registered game's policy.
-    /// Currently available for a single Windows WuWa GameLocal binding before or after migration.
+    /// Currently available for a single Windows WuWa GameLocal binding.
     /// Pass only current graphics and tier options. Unknown or repeated options are refused.
-    /// Use [Self::preflight] for direct starts. For a fresh Standalone binding without
-    /// rollback history use [Self::review_external_current] before requesting approval.
+    /// Use [Self::preflight] for direct starts.
     pub fn preflight_external(&self, options: &[String]) -> Result<ExternalPreflight> {
         let (_locks, record) = self.access(Mode::Review)?;
         record.require_settled()?;
         self.opened(&record, false)?;
-        let review = self.external_review(&record, options)?;
-        record.recheck_custody()?;
-        Ok(review)
+        self.external_review(&record, options)
     }
 
     fn external_review(&self, record: &Record, options: &[String]) -> Result<ExternalPreflight> {
         let route::ExternalOptions { graphics, options, content } = route::external(record, options)?;
         let settings = profile::revision(record)?;
-        let revision = files::fingerprint(&("external-trial-v1", self.id(), record.identity, &record.target,
+        let revision = files::fingerprint(&("external-preflight-v2", self.id(), record.identity, &record.target,
             &record.view, graphics, &options, settings, content))?;
         Ok(ExternalPreflight { graphics, options, revision })
     }
 
     /// Review routine external Play on a current, explicit Standalone binding.
-    /// A migrated installation must use the separate rollback-backed trial.
     /// Implicit graphics require informed consent and leave the renderer unconfirmed.
     pub fn review_external_current(&self, options: &[String]) -> Result<ExternalCurrentReview> {
         let (_locks, record) = self.access(Mode::Review)?;
-        record.require_editable()?;
+        record.require_settled()?;
         let opened = self.opened(&record, false)?;
         let review = self.current_review(&record, &opened, options)?;
         self.store.idle(record.target.game)?;
-        record.recheck_custody()?;
         Ok(review)
     }
 
     fn current_review(&self, record: &Record, opened: &Opened, options: &[String]) -> Result<ExternalCurrentReview> {
         let receipt = &record.current;
         if !record.target.supports_external_current()
-            || receipt.layout != Some(RuntimeLayout::Standalone) || receipt.rollback.is_some()
-            || record.handoff.as_deref() != record.custody_id() {
+            || receipt.layout != Some(RuntimeLayout::Standalone) {
             return Err(Error::Blocked);
         }
         let release = receipt.version.as_ref().ok_or(Error::Record)?;
@@ -118,26 +109,6 @@ impl Installation {
                 Ok(current.revision)
             }
             DispatchCurrent(options) => Ok(self.current_review(record, opened, options)?.revision),
-            ReserveTrial(review, rollback) => {
-                self.trial_authorization(record, opened, &review.options, Some((review, rollback)))
-            }
-            DispatchTrial(options) => self.trial_authorization(record, opened, options, None),
         }
-    }
-
-    fn trial_authorization(
-        &self, record: &Record, opened: &Opened, options: &[String], approved: Option<(&ExternalPreflight, &str)>,
-    ) -> Result<String> {
-        // A ready layout rollback verifies both signed layouts, current files and saved originals.
-        let undo = self.inspect_opened(record, Intent::RollbackLayout, opened, false)?;
-        if !undo.ready() {
-            return Err(Error::Blocked);
-        }
-        let current = self.external_review(record, options)?;
-        if let Some((review, rollback)) = approved
-            && (undo.revision != rollback || current != *review) {
-            return Err(Error::Stale);
-        }
-        files::fingerprint(&("external-trial-dispatch-v1", current, undo.revision, &record.last_revision))
     }
 }

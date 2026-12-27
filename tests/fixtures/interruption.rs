@@ -57,14 +57,8 @@ fn interrupt(f: &Fixture, intent: Intent) {
 fn reopening_after_every_durable_boundary_restores_the_prior_receipt_and_bytes() {
     let f = Fixture::new(Game::Wuwa);
     let initial = f.inventory();
-    f.stage(Proxy, "1");
     f.stage(Standalone, "1");
     f.stage(Standalone, "2");
-    interrupt(&f, Intent::Install { layout: Proxy, release: "1".into() });
-    interrupt(&f, MIGRATE);
-    interrupt(&f, Intent::RollbackLayout);
-    interrupt(&f, Intent::Remove);
-    assert_eq!(initial, f.inventory());
     interrupt(&f, Intent::Install { layout: Standalone, release: "1".into() });
     interrupt(&f, Intent::Ensure { release: "2".into() });
     interrupt(&f, Intent::Remove);
@@ -82,23 +76,24 @@ fn standalone_only_journals_recover_the_approved_install_and_last_removal() {
 }
 
 #[test]
-fn final_readback_checks_retained_and_retired_files_before_committing() {
-    for name in [SCHEMA, "dxgi.dll"] {
-        let f = proxy();
+fn final_readback_checks_support_and_forbidden_modules_before_committing() {
+    for name in ["dxcompiler.dll", "dxgi.dll"] {
+        let f = installed();
+        f.stage(Standalone, "2");
         let before = f.inventory();
-        let plan = f.install.plan(MIGRATE).unwrap();
+        let update = Intent::Ensure { release: "2".into() };
+        let plan = f.install.plan(update.clone()).unwrap();
         let path = f.bin.join(name);
-        let result = f.install.apply_with_progress(MIGRATE, &plan.revision, |progress| {
+        let result = f.install.apply_with_progress(update, &plan.revision, |progress| {
             if progress.name == "d3d12.dll" {
                 fs::write(&path, "foreign").unwrap();
             }
             true
         });
-        assert!(matches!(result, Err(Error::Stale | Error::RecoveryRequired)));
-        assert_eq!(f.status().layout, Some(Proxy));
+        assert!(matches!(result, Err(Error::Stale)));
+        assert_eq!(f.status().release.as_deref(), Some("1"));
         assert_eq!(fs::read(&path).unwrap(), b"foreign");
         if name == "dxgi.dll" {
-            assert!(f.status().recovery_required);
             fs::remove_file(&path).unwrap();
         } else {
             fs::write(&path, &before[name]).unwrap();
@@ -165,6 +160,73 @@ fn observed_proxy_names_do_not_grant_standalone_only_receipts_ownership() {
             record.current.slots.remove(&slot);
         }
         f.install.save(&record).unwrap();
+        f.commit(Intent::Remove);
+        assert_eq!(fs::read(f.bin.join("dxcompiler.dll")).unwrap(), b"original");
+    }
+}
+
+#[test]
+fn older_transfers_and_proxy_receipts_never_authorize_changes_or_recovery() {
+    use serde_json::json;
+
+    let f = installed();
+    let before = f.inventory();
+    let original = f.cached(b"original");
+    let store = &f.install.store;
+    let path = store.base.join(format!("{}.json", &f.install.id()[..64]));
+    let valid = fs::read(&path).unwrap();
+    let hash = files::hash(b"original");
+    for scenario in ["v1", "proxy", "rollback", "handoff", "delegated", "relocation", "claim"] {
+        let mut record: serde_json::Value = serde_json::from_slice(&valid).unwrap();
+        match scenario {
+            "v1" => {
+                record["format"] = json!(1);
+                record["current"].as_object_mut().unwrap().remove("layout");
+            }
+            "proxy" => record["current"]["layout"] = json!("proxy"),
+            "rollback" => record["current"]["rollback"] = json!({"version":"1","slots":{}}),
+            "handoff" => record["handoff"] = json!(hash),
+            "delegated" => record["current"]["external"] = json!({"owner":"overtone","baseline":hash}),
+            "relocation" => record["current"]["addons"] = json!({"dxgi":{}}),
+            "claim" => record["pending"] = json!({
+                "token": files::token().unwrap(), "started": 1,
+                "approval": {"target": f.install.id(), "revision": hash, "custody": hash},
+                "changes": [{"slot":"d3d12","before":null,"after":files::hash(&before["d3d12.dll"])}]
+            }),
+            _ => unreachable!(),
+        }
+        let bytes = serde_json::to_vec(&record).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        assert!(matches!(f.install.plan(Intent::Remove), Err(Error::Record)), "{scenario}");
+        assert!(matches!(f.install.recover(), Err(Error::Record)));
+        assert!(f.install.prepare_current("1").is_err());
+        assert!(store.eviction(f.game, "1").is_err());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(fs::read(&original).unwrap(), b"original");
+        assert_eq!(f.inventory(), before);
+    }
+    fs::write(path, valid).unwrap();
+    f.commit(Intent::Remove);
+    assert_eq!(fs::read(f.bin.join("dxcompiler.dll")).unwrap(), b"original");
+}
+
+#[test]
+fn existing_standalone_receipts_survive_the_switch_without_adoption() {
+    for game in [Game::Wuwa, Game::Zzz] {
+        let f = Fixture::new(game);
+        f.fresh(Standalone);
+        let path = f.install.store.base.join(format!("{}.json", &f.install.id()[..64]));
+        let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        record["current"]["external"] = serde_json::Value::Null;
+        record["current"]["addons"] = serde_json::json!({});
+        if game == Game::Zzz {
+            record["format"] = 1.into();
+            record["current"].as_object_mut().unwrap().remove("layout");
+        }
+        fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
+        f.check(Standalone, "1");
+        let plan = f.install.plan(Intent::Ensure { release: "1".into() }).unwrap();
+        assert!(plan.ready() && !plan.changed());
         f.commit(Intent::Remove);
         assert_eq!(fs::read(f.bin.join("dxcompiler.dll")).unwrap(), b"original");
     }

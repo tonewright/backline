@@ -1,15 +1,13 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Resolve only the physical key before taking the cross-program lock. Repeat the
-//! entire selection under the registry lock and publish at most one registration.
+//! Select and revalidate the physical directory under the registry lock.
 
 use std::fs::File;
 
 use serde::Serialize;
 
 use crate::catalog::Opened;
-use crate::custody::Turn;
 use crate::plan::Receipt;
 use crate::store::Record;
 use crate::{Deployment, Error, Installation, Result, Target, files};
@@ -26,7 +24,6 @@ pub struct RegistrationPlan {
 }
 
 struct Selection {
-    turn: Option<Turn>,
     _registry: File,
     key: String,
     opened: Opened,
@@ -51,23 +48,12 @@ impl Deployment {
     }
 
     fn selection(&self, target: &Target) -> Result<Selection> {
-        let probe = if target.game.uses_overtone_custody() { Some(target.destination()?.1) } else { None };
-        let mut turn = match probe {
-            Some(id) => Some(Turn::take(self, &files::fingerprint(&id)?)?),
-            None => None,
-        };
+        self.check_store(target.game)?;
         let registry = self.lock()?;
         self.idle(target.game)?;
         let opened = target.open(&self.base)?;
         let identity = opened.identity;
         let key = files::fingerprint(&identity)?;
-        if probe.is_some_and(|id| id != identity) {
-            return Err(Error::Stale);
-        }
-        if let Some(turn) = &mut turn {
-            turn.validate(identity, false)?;
-        }
-        let digest = turn.as_ref().and_then(Turn::digest);
         let mut prior = Record::load(self, &key)?;
         let mut prior_bindings = Vec::new();
         let mut approvals = Vec::new();
@@ -75,16 +61,13 @@ impl Deployment {
             if record.quarantine.is_some() {
                 return Err(Error::Quarantined);
             }
-            if let Some(turn) = &turn {
-                record.check_custody(turn)?;
-            }
             let epoch = record.others.iter().find(|b| &b.target == target)
                 .map_or(&record.epoch, |b| &b.epoch).clone();
             record.select(&epoch)?;
             if &record.target != target || record.view != opened.view {
                 return Err(Error::Setup("destination is already bound to another selection"));
             }
-        } else if target.game.uses_overtone_custody() {
+        } else if target.game.spec().replacement_review {
             let root = files::absolute(&target.root)?;
             self.records(|old_key, old| {
                 if old.target.game == target.game && (old.target.root == target.root
@@ -99,9 +82,9 @@ impl Deployment {
             prior_bindings.sort();
             approvals.sort();
         }
-        let revision = files::fingerprint(&(target, identity, &opened.view, &prior, &prior_bindings, approvals, digest))?;
+        let revision = files::fingerprint(&(target, identity, &opened.view, &prior, &prior_bindings, approvals))?;
         let review = RegistrationPlan { directory_identity: identity, prior_bindings, revision };
-        Ok(Selection { turn, _registry: registry, key, opened, prior, review })
+        Ok(Selection { _registry: registry, key, opened, prior, review })
     }
 
     fn bind(&self, target: Target, revision: Option<&str>) -> Result<Installation> {
@@ -121,16 +104,13 @@ impl Deployment {
         let binding = Installation { store: self.clone(), game: target.game, id };
         if selection.prior.is_none() {
             let opened = selection.opened;
-            if target.game.uses_overtone_custody() && target.destination()?.1 != opened.identity {
+            if target.destination()?.1 != opened.identity {
                 return Err(Error::Stale);
-            }
-            if let Some(turn) = &selection.turn {
-                turn.recheck()?;
             }
             let record = Record {
                 format: 1, epoch, others: Vec::new(), target, identity: opened.identity, view: opened.view,
                 current: Receipt::default(), last_revision: None, pending: None,
-                custody: None, handoff: None, quarantine: None,
+                quarantine: None,
             };
             binding.publish_registration(&record)?;
         }

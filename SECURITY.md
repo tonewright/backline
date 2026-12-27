@@ -25,9 +25,10 @@ alone cannot establish trust. Never adopt an unknown DLL to clear a conflict.
 All participating applications must share one store. Stop competing writers and keep readers
 out during pending or active starts. Recovery can change files too.
 
-WuWa writers must share the same [custody and receipt directories](docs/CUSTODY.md).
-Check the effective user and environment of each process. Keep the custody record, lock files
-and original backups intact even after removal.
+Use `Deployment::open_user()` for both products. WuWa requires the shared
+Backline store. Check the effective user and environment of each process.
+Remove legacy placement paths from the host. A receipt cannot exclude other
+programs. Preserve unrecognized records, pending journals and original backups.
 
 Prelude sees executable names in the caller's process namespace. Linux scans cover the current
 user. Verify visibility before enabling writes. Unknown activity blocks access, but an independent

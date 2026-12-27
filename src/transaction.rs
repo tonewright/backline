@@ -5,15 +5,13 @@ mod pending;
 mod scan;
 pub use pending::PendingDeployment;
 
-use std::io;
-
 use cap_std::fs::{Dir, OpenOptions};
 use serde::{Deserialize, Serialize};
 
 use scan::{Scan, observe, scan_directory};
 
 use crate::cache::verify;
-use crate::catalog::{Opened, Slot};
+use crate::catalog::Opened;
 use crate::plan::{self, Change};
 use crate::store::Record;
 use crate::{Error, Game, Installation, Intent, Plan, Result, files};
@@ -52,6 +50,7 @@ pub struct Report {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Journal {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     approval: Option<pending::Approval>,
@@ -64,8 +63,8 @@ impl Journal {
     // Check both directions before touching even the first temporary file or undo destination.
     fn validate(&self, game: Game) -> Result<()> {
         if self.started > self.changes.len() || !files::valid(&self.token, 48)
-            || self.changes.len() > game.slots().len() + game.spec().addons.len()
-            || self.changes.iter().any(|change| !game.writable(change.slot)
+            || self.changes.len() > game.slots().len()
+            || self.changes.iter().any(|change| !game.runtime_slot(change.slot)
                 || change.before.iter().chain(&change.after).any(|hash| !files::valid(hash, 64))) {
             return Err(Error::Record);
         }
@@ -88,11 +87,7 @@ impl Installation {
             Scan::Active
         };
         let mut observed = observe(&opened.dir, game, scan)?;
-        crate::addons::inspect(&opened.dir, &mut observed, &Intent::Repair, &record.current)?;
-        observed.conflicts.retain(|name| !record.current.addons.values().any(|item| {
-            item.name() == *name && observed.files.get(&item.location()) == Some(&item.addon.sha256)
-        }));
-        if let Some(layout) = record.current.layout && game.reversible() {
+        if let Some(layout) = record.current.layout && game.strict_standalone() {
             for &slot in game.slots() {
                 if !layout.includes(slot) && observed.files.contains_key(&slot) {
                     observed.conflicts.push(slot.name());
@@ -107,14 +102,9 @@ impl Installation {
                 name: slot.name(), sha256, drifted,
                 owned: !drifted && entry.is_some_and(|owned| !owned.borrowed),
             }
-        }).chain(record.current.addons.values().map(|item| {
-            let sha256 = observed.files.get(&item.location()).cloned();
-            let drifted = sha256.as_ref() != Some(&item.addon.sha256);
-            Occupant { name: item.name(), sha256, drifted, owned: false }
-        })).collect();
+        }).collect();
         for slot in game.spec().addons {
-            if !crate::addons::managed(&record.current, slot.name())
-                && let Some(hash) = files::digest(&opened.dir, slot.name())? {
+            if let Some(hash) = files::digest(&opened.dir, slot.name())? {
                 slots.push(Occupant { name: slot.name(), sha256: Some(hash), drifted: false, owned: false });
             }
         }
@@ -135,18 +125,13 @@ impl Installation {
             let plan = self.bundle_plan(record, None, intent, None, false)?;
             return Ok((None, self.bind_plan(record, plan)?));
         }
-        let opened = self.opened(record, matches!(intent, Intent::Remove | Intent::Reclaim { .. }))?;
+        let opened = self.opened(record, intent == Intent::Remove)?;
         let plan = self.inspect_opened(record, intent, &opened, false)?;
         Ok((Some(opened.dir), plan))
     }
 
     pub(crate) fn inspect_opened(&self, record: &Record, intent: Intent, opened: &Opened, installed: bool) -> Result<Plan> {
         let game = record.target.game;
-        let transfer = matches!(intent, Intent::Delegate { .. } | Intent::Reclaim { .. });
-        if (record.current.external.is_some() && !transfer) || (transfer && !record.others.is_empty()) {
-            return Err(Error::Blocked);
-        }
-        record.authorize_intent(&intent)?;
         let release = record.desired(&self.store, &intent, installed)?;
         if record.target.placement == crate::Placement::ManagedExternal {
             let plan = self.bundle_plan(record, Some(&opened.dir), intent, release, installed)?;
@@ -156,36 +141,19 @@ impl Installation {
             return Err(Error::Blocked);
         }
         let layout = release.as_ref().and_then(crate::Release::layout);
-        let scan = if record.strict_layout(layout) || record.claiming() {
+        let scan = if record.strict_layout(layout) {
             Scan::Layout
-        } else if release.is_some() || transfer {
+        } else if release.is_some() {
             Scan::Active
         } else {
             Scan::Passive
         };
-        let mut seen = observe(&opened.dir, game, scan)?;
-        if !game.is_example() {
-            crate::addons::inspect(&opened.dir, &mut seen, &intent, &record.current)?;
-            let exact_proxy = [Slot::Dxgi, Slot::D3d12].into_iter().any(|slot| {
-                release.as_ref().and_then(|r| r.artifact(slot))
-                    .is_some_and(|artifact| seen.files.get(&slot) == Some(&artifact.sha256))
-            });
-            if !record.claiming() && matches!(intent, Intent::Migrate { .. })
-                && exact_proxy && !seen.conflicts.contains(&crate::chain::ROOT) {
-                seen.compiler_backup = crate::chain::backup(&opened.dir)?
-                    .map(|file| files::transfer(file, io::sink()).map(|pair| pair.0)).transpose()?;
-            }
-        }
-        record.check_claim(&opened.dir, &intent, &mut seen, release.as_ref())?;
+        let seen = observe(&opened.dir, game, scan)?;
         let plan = self.bind_plan(record, plan::build(game, self.id(), intent, &record.current, release.as_ref(), seen)?)?;
-        if !installed && !plan.intent.transition() && plan.ready() && !plan.changes.is_empty() {
+        if !installed && plan.ready() && !plan.changes.is_empty() {
             let cache = files::directory(&self.store.objects())?;
             for item in &plan.changes {
                 if let Some(after) = &item.after {
-                    if game.spec().addons.contains(&item.slot)
-                        && plan.changes.iter().any(|c| c.before.as_ref() == Some(after)) {
-                        continue;
-                    }
                     let artifact = release.as_ref().and_then(|r| r.artifact(item.slot));
                     verify(&cache, after, artifact)?;
                 }
@@ -196,7 +164,6 @@ impl Installation {
 
     fn bind_plan(&self, record: &Record, mut plan: Plan) -> Result<Plan> {
         plan.bindings = record.bindings(self.id());
-        plan.revision = record.bind_custody(plan.revision)?;
         plan.revision = files::fingerprint(&(&plan.revision, &plan.bindings))?;
         if record.strict_layout(plan.next.layout) && plan.ready() {
             plan.revision = files::fingerprint(&(&plan.revision, &record.target, &record.view, &record.others))?;
@@ -264,67 +231,31 @@ impl Installation {
             self.store.idle(game)?;
         }
         for change in &plan.changes {
-            // Layout transitions already verified every preimage against the signed cache under this lock.
-            if !plan.intent.transition() && let Some(before) = &change.before
+            if let Some(before) = &change.before
                 && files::digest(&cache, before)?.as_ref() != Some(before) {
                 self.store.idle(game)?;
                 let input = files::required(dir, change.slot.name())?;
                 files::cache(&self.store.objects(), input, before, None)?;
             }
         }
-        if matches!(plan.intent, Intent::Migrate { .. })
-            && let Some(original) = plan.next.slots.get(&Slot::Compiler).and_then(|o| o.original.as_ref())
-            && !plan.changes.iter().any(|c| c.slot == Slot::Compiler)
-            && files::digest(&cache, original)?.as_ref() != Some(original) {
-            self.store.idle(game)?;
-            let backup = crate::chain::backup(dir)?.ok_or(Error::MissingOriginal)?;
-            files::cache(&self.store.objects(), backup, original, None)?;
-        }
-        for (slot, item) in &plan.next.addons {
-            if !record.current.addons.contains_key(slot)
-                && !plan.changes.iter().any(|c| c.slot == *slot)
-                && files::digest(&cache, &item.addon.sha256)?.as_ref() != Some(&item.addon.sha256) {
-                self.store.idle(game)?;
-                let input = files::required(dir, item.name())?;
-                files::cache(&self.store.objects(), input, &item.addon.sha256, None)?;
-            }
-        }
-        // An adoption can commit without writing files. Otherwise recheck after the first callback.
-        let recheck_claim = |record: &Record| -> Result<()> {
-            let (_, checked) = self.preview(record, plan.intent.clone())?;
-            if !checked.ready() || checked.revision != plan.revision {
-                return Err(Error::Stale);
-            }
-            Ok(())
-        };
-        if record.claiming() && plan.changes.is_empty() {
-            recheck_claim(record)?;
-            self.store.idle(game)?;
-        }
-        let approval = pending::Approval::new(self, record, &plan.revision);
+        let approval = pending::Approval::new(self, &plan.revision);
         let journal = Journal { approval: Some(approval), token: files::token()?, started: 0, changes: plan.changes };
         let outcome = self.run(game, dir, &cache, &journal, false, |started| {
             let name = journal.changes[started - 1].slot.name();
             if !proceed(crate::Progress { name, completed: started - 1, total: journal.changes.len() }) {
                 return Err(Error::Cancelled);
             }
-            if started == 1 && record.claiming() {
-                recheck_claim(record)?;
-            }
             self.store.idle(game)?;
-            record.recheck_custody()?;
             record.pending = Some(Journal {
                 approval: journal.approval.clone(), started, token: journal.token.clone(), changes: journal.changes.clone(),
             });
             self.save(record)
         }).and_then(|()| {
-            record.recheck_custody()?;
             if record.strict_layout(plan.next.layout) {
                 let local = plan.local.as_ref().ok_or(Error::Record)?;
                 let opened = self.opened(record, plan.intent == Intent::Remove)?;
                 let found = observe(&opened.dir, game, Scan::Layout)?;
-                if !found.conflicts.is_empty() || found.inventory() != local.after.files
-                    || record.claiming() && crate::chain::released_digest(&opened.dir)?.is_some() {
+                if !found.conflicts.is_empty() || found.inventory() != local.after.files {
                     return Err(Error::Stale);
                 }
                 self.store.idle(game)?;
@@ -345,7 +276,6 @@ impl Installation {
         // Replacing a single record commits the receipt and clears the undo log together.
         record.last_revision = Some(revision);
         record.format = if next.layout.is_some() { 2 } else { 1 };
-        record.handoff = next.version.as_ref().and_then(|_| record.custody_id().map(String::from));
         record.current = next;
         record.pending = None;
         self.save(record).map_err(|_| Error::RecoveryRequired)?;

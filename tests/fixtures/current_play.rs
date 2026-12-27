@@ -13,7 +13,7 @@ fn configured() -> Fixture {
 }
 
 #[test]
-fn current_play_is_reviewed_single_use_and_separate_from_trials_and_direct_starts() {
+fn current_play_is_reviewed_single_use_and_separate_from_direct_starts() {
     if spawned() {
         return;
     }
@@ -22,10 +22,6 @@ fn current_play_is_reviewed_single_use_and_separate_from_trials_and_direct_start
     let implicit = options("-krqlv=sd");
     assert!(install.review_external_current(&implicit).is_err());
     let initial = f.inventory();
-    f.stage(Proxy, "1");
-    f.commit(Intent::Ensure { release: "1".into() });
-    assert!(matches!(install.review_external_current(&implicit), Err(Error::Blocked)));
-    f.commit(Intent::Remove);
     f.fresh(Standalone);
     let before = f.inventory();
     let reviewed = install.review_external_current(&implicit).unwrap();
@@ -34,9 +30,7 @@ fn current_play_is_reviewed_single_use_and_separate_from_trials_and_direct_start
     assert_eq!(reviewed.deployment_revision, install.plan(Intent::Repair).unwrap().revision);
     assert_eq!(reviewed.release, "1");
     assert_eq!(reviewed.generation, f.status().generation);
-    assert!(f.status().rollback_release.is_none());
     assert!(install.preflight(&implicit).is_err());
-    assert!(install.prepare_external_trial("1", &reviewed.preflight, &reviewed.deployment_revision).is_err());
     for bad in ["", "-dx11 -krqlv=sd", "-dx12 -d3d12 -krqlv=sd", "-krqlv=sd -extra"] {
         assert!(install.review_external_current(&options(bad)).is_err());
     }
@@ -60,7 +54,6 @@ fn current_play_is_reviewed_single_use_and_separate_from_trials_and_direct_start
     assert!(reserve().is_err());
     assert!(install.plan(Intent::Remove).is_err());
     assert!(install.begin_dispatch(token).is_err());
-    assert!(install.begin_external_trial(token, &implicit).is_err());
     let game = f.game.description().unwrap().at(f.temp.path().join("game")).unwrap();
     assert!(install.begin_launch(token, Launch::windows(game).arg("-dx12").arg("-krqlv=sd")).is_err());
     assert!(install.begin_external_current(token, &options("-d3d11 -krqlv=sd")).is_err());
@@ -99,7 +92,7 @@ fn current_play_is_reviewed_single_use_and_separate_from_trials_and_direct_start
 }
 
 #[test]
-fn current_play_rechecks_the_signed_binding_route_custody_and_original() {
+fn current_play_rechecks_the_signed_binding_route_and_original() {
     if spawned() {
         return;
     }
@@ -114,12 +107,6 @@ fn current_play_rechecks_the_signed_binding_route_custody_and_original() {
     let review = install.review_external_current(&args).unwrap();
     let hold = install.prepare_external_current(&review).unwrap();
     let begin = || install.begin_external_current(&hold.token, &args);
-    let custody = f.temp.path().join("Overtone/handoffs").join(format!("{}.json", &install.id()[..64]));
-    let identity = install.record().unwrap().identity;
-    let release = serde_json::json!({"format":1, "identity":identity, "to":"backline", "state":"released", "after":{}});
-    fs::write(&custody, release.to_string()).unwrap();
-    assert!(begin().is_err());
-    fs::remove_file(custody).unwrap();
     let tool = f.bin.join("winhttp.dll");
     fs::write(&tool, b"foreign").unwrap();
     assert!(begin().is_err());
@@ -157,7 +144,7 @@ fn current_play_rechecks_the_signed_binding_route_custody_and_original() {
 }
 
 #[test]
-fn current_play_preserves_borrowed_support_and_refuses_proxy_and_migrated_receipts() {
+fn current_play_preserves_borrowed_support() {
     if spawned() {
         return;
     }
@@ -175,14 +162,7 @@ fn current_play_preserves_borrowed_support_and_refuses_proxy_and_migrated_receip
     fs::write(&path, COMPILER).unwrap();
     f.commit(Intent::Remove);
     assert_eq!(fs::read(&path).unwrap(), COMPILER);
-    f.fresh(Proxy);
-    assert!(matches!(review(), Err(Error::Blocked)));
-    f.stage(Standalone, "1");
-    f.commit(MIGRATE);
-    assert!(matches!(review(), Err(Error::Blocked)));
-    fs::remove_file(f.cached(package(STUB, "1").as_bytes())).unwrap();
-    assert!(f.install.plan(Intent::RollbackLayout).is_err());
-    assert!(matches!(review(), Err(Error::Blocked)));
+    assert!(review().is_err());
     assert!(f.install.prepare_external_current(&approved).is_err());
     assert_eq!(f.status().activity, Activity::Idle);
 }

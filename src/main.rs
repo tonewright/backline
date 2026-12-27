@@ -111,11 +111,11 @@ fn execute(op: Operation) -> Result<Value> {
             "version": env!("CARGO_PKG_VERSION"), "games": Game::ALL,
             "placements": ["game_local", "managed_external"], "activation": [1],
             "game_local_layouts": layouts,
-            "custody": [1], "retirement": [1], "pending_deployment": true,
+            "retirement": [1], "pending_deployment": true,
             "presentation": [1], "lookup": true,
             "collection": true, "conflicts": true, "external_dispatch": true,
-            "preflight": true, "missing": true, "settings": true, "attach": true, "migration": true,
-            "eviction": true, "external_owner": true,
+            "preflight": true, "missing": true, "settings": true, "attach": true,
+            "eviction": true,
             "network": false, "elevation": false, "export": true,
         }));
     }
@@ -311,28 +311,40 @@ fn the_cli_and_request_schema_cover_the_trusted_catalog() {
     assert_eq!(json!(games), schema["$defs"]["game"]["enum"]);
     assert_eq!(capabilities["game_local_layouts"].as_object().unwrap().len(), 2);
     assert!(capabilities["game_local_layouts"].get("example").is_none());
+    for game in ["wuwa", "zzz"] {
+        assert_eq!(capabilities["game_local_layouts"][game], schema["$defs"]["layout"]["enum"]);
+    }
+    let mut actions: Vec<_> = schema["$defs"]["intent"]["oneOf"].as_array().unwrap().iter()
+        .map(|v| v["properties"]["action"]["const"].as_str().unwrap()).collect();
+    actions.sort_unstable();
+    assert_eq!(actions, ["disable", "ensure", "install", "remove", "repair"]);
 }
 
 #[test]
 fn explicit_layout_requests_are_typed_and_defaults_stay_available() {
     let capabilities = execute(Operation::Capabilities).unwrap();
-    assert_eq!(capabilities["game_local_layouts"]["wuwa"], json!(["proxy", "standalone"]));
+    assert_eq!(capabilities["game_local_layouts"]["wuwa"], json!(["standalone"]));
     assert_eq!(capabilities["game_local_layouts"]["zzz"], json!(["standalone"]));
     let mut op = json!({"op":"missing", "game":"wuwa", "release":"1"});
     assert!(matches!(serde_json::from_value::<Operation>(op.clone()), Ok(Operation::Missing { layout: None, .. })));
     op["layout"] = json!("standalone");
     assert!(matches!(serde_json::from_value::<Operation>(op.clone()),
                      Ok(Operation::Missing { layout: Some(RuntimeLayout::Standalone), .. })));
-    for bad in [json!("other"), Value::Null] {
+    for bad in [json!("proxy"), json!("other"), Value::Null] {
         op["layout"] = bad;
         assert!(serde_json::from_value::<Operation>(op.clone()).is_err());
     }
+    let fresh = json!({"action":"install","layout":"standalone","release":"1"});
+    assert_eq!(json!(serde_json::from_value::<Intent>(fresh.clone()).unwrap()), fresh);
     for intent in [
+        json!({"action":"set_addon","proxy":"dxgi","enabled":false}),
         json!({"action":"install","layout":"proxy","release":"1"}),
         json!({"action":"migrate_layout","layout":"standalone"}),
         json!({"action":"rollback_layout"}),
+        json!({"action":"migrate","release":"1","addons":[]}),
+        json!({"action":"delegate","owner":"other"}),
+        json!({"action":"reclaim","owner":"other"}),
     ] {
-        let decoded: Intent = serde_json::from_value(intent.clone()).unwrap();
-        assert_eq!(json!(decoded), intent);
+        assert!(serde_json::from_value::<Intent>(intent).is_err());
     }
 }

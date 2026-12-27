@@ -6,6 +6,7 @@ use std::fs;
 use crate::{Deployment, Environment, Placement, Snapshot, Target};
 
 use super::*;
+use crate::catalog::Slot;
 
 fn target(root: &std::path::Path) -> Installation {
     let store = Deployment::open(root.join("state")).unwrap();
@@ -90,7 +91,7 @@ fn overlapping_operations_return_busy() {
 }
 
 #[test]
-fn both_real_layouts_reject_case_aliases() {
+fn both_games_reject_case_aliases() {
     let root = tempfile::tempdir().unwrap();
     let dir = files::directory(root.path()).unwrap();
     for name in ["DxGi.dll", "D3D12.DLL", "Overtone-Chain", "D3D11.dll", "Dxgi.ReShade.dll", "D3D12.ReShade.DLL"] {
@@ -121,7 +122,7 @@ fn multi_file_failure_restores_the_original_compiler() {
     files::cache(&objects, &b"new"[..], &planned, None).unwrap();
     let release = crate::Release {
         layout: None, sequence: 1, version: "fixture".into(),
-        artifacts: [Slot::Compiler, Slot::D3d12, Slot::Dxgi].map(|slot| crate::Artifact {
+        artifacts: [Slot::Compiler, Slot::Schema, Slot::D3d12].map(|slot| crate::Artifact {
             name: slot.name().into(), destination: slot.name().into(), slot, sha256: planned.clone(),
             url: String::new(), size: Some(3),
         }).to_vec(),
@@ -134,11 +135,11 @@ fn multi_file_failure_restores_the_original_compiler() {
     assert_eq!(fs::read(&compiler).unwrap(), b"original");
     assert!(record.pending.is_none());
     // Simulate a conflicting file appearing after approval, before its turn.
-    fs::write(game.join("dxgi.dll"), "other").unwrap();
+    fs::write(game.join("d3d12.dll"), "other").unwrap();
     assert!(matches!(install.execute(&mut record, Some(&dir), plan, |_| true), Err(Error::Stale)));
     assert_eq!(fs::read(compiler).unwrap(), b"original");
-    assert_eq!(fs::read(game.join("dxgi.dll")).unwrap(), b"other");
-    assert!(!game.join("d3d12.dll").exists());
+    assert_eq!(fs::read(game.join("d3d12.dll")).unwrap(), b"other");
+    assert!(!game.join(Slot::Schema.name()).exists());
     assert!(install.record().unwrap().pending.is_none());
 }
 
@@ -153,21 +154,4 @@ fn loose_chains_block_even_with_unoccupied_runtime_slots() {
         assert!(observe(&dir, Game::Wuwa, Scan::Passive).unwrap().conflicts.is_empty());
         fs::remove_file(root.path().join(name)).unwrap();
     }
-}
-
-#[test]
-fn independent_provider_must_restore_all_supported_slots() {
-    let scratch = tempfile::tempdir().unwrap();
-    let dir = files::directory(scratch.path()).unwrap();
-    let owner = String::from("provider");
-    let delegate = Intent::Delegate { owner: owner.clone() };
-    let game = Game::Wuwa;
-    let receipt = crate::plan::Receipt::default();
-    let seen = observe(&dir, game, Scan::Active).unwrap();
-    let external = plan::build(game, "id", delegate, &receipt, None, seen).unwrap().next;
-    let reclaim = Intent::Reclaim { owner };
-    fs::write(scratch.path().join("winmm.dll"), "other").unwrap();
-    let mut seen = observe(&dir, game, Scan::Active).unwrap();
-    crate::addons::inspect(&dir, &mut seen, &reclaim, &external).unwrap();
-    assert!(matches!(plan::build(game, "id", reclaim, &external, None, seen), Err(Error::Blocked)));
 }

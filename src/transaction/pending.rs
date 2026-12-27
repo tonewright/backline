@@ -3,15 +3,16 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::Journal;
-use crate::store::Record;
 use crate::{Error, Installation, Result, files};
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Approval {
     target: String,
     revision: String,
-    custody: Option<String>,
+    // Earlier standalone approvals wrote null. A transfer-bound approval is unsupported.
+    #[serde(default, rename = "custody", skip_serializing)]
+    _legacy: (),
 }
 
 /// Read-only identity of an interrupted file transaction. Older journals lack the approval.
@@ -26,21 +27,12 @@ pub struct PendingDeployment {
 }
 
 impl Approval {
-    pub(super) fn new(install: &Installation, record: &Record, revision: &str) -> Self {
+    pub(super) fn new(install: &Installation, revision: &str) -> Self {
         Self {
             target: install.id().into(),
             revision: revision.into(),
-            custody: record.custody_id().map(String::from),
+            _legacy: (),
         }
-    }
-}
-
-impl Journal {
-    pub(crate) fn check_custody(&self, current: Option<&str>) -> Result<()> {
-        if let Some(approval) = &self.approval && approval.custody.as_deref() != current {
-            return Err(Error::OwnershipUnknown);
-        }
-        Ok(())
     }
 }
 

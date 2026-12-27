@@ -57,7 +57,7 @@ fn apply(install: &Installation, intent: Intent) -> u64 {
 }
 
 #[test]
-fn a_game_without_a_trial_policy_cannot_request_implicit_graphics() {
+fn a_game_without_a_manual_play_policy_cannot_request_implicit_graphics() {
     let f = fixture();
     f.install.preflight(&[]).unwrap();
     assert!(matches!(f.install.preflight_external(&[]), Err(Error::Blocked)));
@@ -395,27 +395,6 @@ fn acquisition_and_commit_cancellation_are_resumable() {
     assert!(matches!(result, Err(Error::Cancelled)));
     assert!(!f.slot.exists());
     plan.apply(&f.install).unwrap();
-}
-
-#[test]
-fn external_ownership_survives_reopen_until_restored() {
-    let f = fixture();
-    let owner = String::from("launcher.test");
-    let plan = f.install.plan(Intent::Delegate { owner: owner.clone() }).unwrap();
-    plan.apply(&f.install).unwrap();
-    let target = Deployment::open(&f.state).unwrap().target(f.install.id()).unwrap();
-    let status = target.status(&Snapshot::capture()).unwrap();
-    assert_eq!(status.last_revision, Some(plan.revision));
-    assert_eq!(status.external_owner.as_ref(), Some(&owner));
-    assert!(matches!(target.plan(ensure("demo-1")), Err(Error::Blocked)));
-    assert!(matches!(target.unregister(), Err(Error::Blocked)));
-    fs::write(&f.slot, "foreign").unwrap();
-    let intent = Intent::Reclaim { owner };
-    assert!(matches!(target.plan(intent.clone()), Err(Error::Blocked)));
-    fs::remove_file(&f.slot).unwrap();
-    fs::remove_dir(&f.target.library).unwrap();
-    apply(&target, intent);
-    target.unregister().unwrap();
 }
 
 #[test]

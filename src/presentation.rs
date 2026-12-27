@@ -25,7 +25,7 @@ pub(crate) struct Request<'a> {
     pub profile: Option<&'a LaunchProfile>,
     pub presentation: Option<&'a PresentationIdentity>,
     pub launch: Option<&'a Launch>,
-    pub play: Option<crate::trial::ExternalPlay<'a>>,
+    pub play: Option<crate::external::ExternalPlay<'a>>,
 }
 
 impl<'a> Request<'a> {

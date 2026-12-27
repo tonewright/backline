@@ -118,16 +118,14 @@ impl Installation {
     }
 
     pub(crate) fn access(&self, mode: Mode) -> Result<(Locks, Record)> {
+        if !matches!(mode, Mode::Read | Mode::Observe) {
+            self.store.check_store(self.game)?;
+        }
         let key = &self.id[..64];
-        let turn = if !self.game.uses_overtone_custody() || matches!(mode, Mode::Read | Mode::Observe) {
-            None
-        } else {
-            Some(crate::custody::Turn::take(&self.store, key)?)
-        };
         let exclusive = !matches!(mode, Mode::Read | Mode::Review | Mode::InspectRetirement);
         let registry = self.store.lock_file("lock", matches!(mode, Mode::Registry | Mode::Retire))?;
         let destination = self.store.destination_lock(key, exclusive)?;
-        let mut record = self.record()?;
+        let record = self.record()?;
         if record.quarantine.is_some() && !matches!(mode, Mode::InspectRetirement | Mode::Retire) {
             return Err(Error::Quarantined);
         }
@@ -137,14 +135,6 @@ impl Installation {
         let prefix = record.view.prefix_identity
             .map(|[volume, index]| self.store.lock_file(&format!("prefix-{volume}-{index}.lock"), exclusive))
             .transpose()?;
-        if let Some(mut turn) = turn {
-            let empty = matches!(mode, Mode::InspectRetirement | Mode::Retire) && record.pending.is_none()
-                && record.current.version.is_none() && record.current.external.is_none()
-                && record.current.slots.is_empty() && record.current.addons.is_empty();
-            turn.validate(record.identity, empty)?;
-            record.check_custody(&turn)?;
-            record.custody = Some(turn);
-        }
         let locks = Locks {
             _registry: registry, _image: image, _destination: destination, _prefix: prefix,
         };
