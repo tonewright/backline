@@ -8,6 +8,9 @@ The [validation results](VALIDATION.md) cover disposable installations. Live gam
 - For WuWa, verify every writer understands [handoff v1](CUSTODY.md) and uses the same
   per-user store. Stop older writers. If a custom store already holds a deployment, preserve
   it and resolve ownership with its original installer before switching stores.
+- For [ZZZ](INTEGRATION.md#zzz-writer-exclusion), retire direct placement in
+  the supported build. Require a clean install or an existing Backline deployment.
+  Skip the legacy migration path below.
 - Compare `status` and `inspect` against the existing installation. Test older releases, patched
   compilers, nested chains, companion files and add-ons. Use the original installer to remove
   unsupported layouts. Follow [migration](PLACEMENT.md#migrate-an-existing-copy) for exact matches.
@@ -36,5 +39,5 @@ Test full disks, access denial, game patches, concurrent launches and restricted
 Switch install, update, repair, removal and Play preparation together on one writable target.
 Retire the old writer. To roll back, restore the files through the active owner first.
 
-For `permission_refused`, preserve the user's journal and keep the existing installer.
+For `permission_refused`, preserve the user's journal and stop. Never fall back to another writer.
 **Never elevate the RPC executable.** Overtone's current helper cannot create a Backline receipt.

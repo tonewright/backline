@@ -27,8 +27,8 @@ Verify those properties before mixing writers.
 Call `target.game.uses_overtone_custody()` to select the lock path. This
 reads the same trusted description used by registration and plan review.
 WuWa returns true. ZZZ and the example return false.
-For ZZZ, [exclude legacy writers](INTEGRATION.md#zzz-writer-exclusion)
-before cutover. The shared turn described below does not apply.
+ZZZ uses [one deployment writer](INTEGRATION.md#zzz-writer-exclusion).
+The shared turn described below does not apply.
 Use `target.supports_replacement_review()` to include the game-local
 placement requirement before requesting retirement.
 

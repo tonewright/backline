@@ -86,37 +86,29 @@ or changing anything. JSON callers receive snapshots only.
 
 ## ZZZ writer exclusion
 
-**Block ZZZ cutover while a legacy writer can still act independently.**
-Backline `2783c42` returns false for `Game::Zzz.uses_overtone_custody()`.
-In Overtone `153bf84d1` the ZZZ install table omits `changes_hands`, so
-`turn::writing_where` takes no custody lock. A receipt, Stagehand owner
-selection or successful inventory check cannot exclude that writer.
-Backline guards only coordinate cooperating operations in the same store.
-Do not use the [WuWa transfer](CUSTODY.md) or its recovery records for ZZZ.
+**Use Backline as the only ZZZ deployment writer.** Switch the supported
+Overtone build in one change. Route setup, updates, repair, Play preparation,
+removal and interrupted operations through Stagehand and one Backline
+`Deployment::open_user()` store. Remove direct placement from every caller,
+including startup, background tasks, tools, CLI and helpers. A refusal or
+lost reply must never invoke the old writer. Reconcile pending work through
+the same owner.
 
-The smallest contract with the current API is a single deployment writer.
+- For a fresh install, review explicit Standalone. If a runtime module already
+  occupies the destination without a Backline owner, stop and preserve it,
+  even if its hash matches. Require a clean destination before retrying.
+  Do not auto-adopt, delete or run a legacy cleanup helper.
+- For existing Backline deployments, preserve receipt interpretation,
+  borrowed files and originals. Recheck the approved bindings, directory,
+  inventory, idle state and recovery status. Ensure keeps the existing layout.
+  Last removal restores originals and leaves legacy deployment disabled.
 
-1. The host must prevent new legacy writes and drain outstanding work for
-   the physical client directory across aliases, prefixes and users. Cover
-   startup, repair, update, removal, recovery, helpers and older builds.
-   Keep the exclusion effective across restart and downgrade.
-2. Before registration, resolve any legacy deployment with its owner under
-   exclusive control. Verify idle state, completed recovery, restored originals
-   and the remaining inventory. Stop on unknown ownership or missing evidence.
-3. Route deployment changes through one shared `Deployment::open_user()` store.
-   Recheck exclusion, directory identity and all bindings after consent and
-   before each operation. Keep normal hold, journal and approval checks.
-   Removal never re-enables legacy writes. A return needs separate review
-   after the last user leaves and restoration is verified.
-
-If both writers must remain available, **shared exclusion is missing**.
-Both hosts and all Backline mutation and launch reservation paths would
-need to honor the same exclusive lock keyed by physical
-directory identity. Acquire it before internal locks, recheck identity and
-durable owner under it, and hold it through each operation including first
-registration and recovery. Refuse missing, conflicting or transitional owner
-state and unresolved starts. A host-only lock cannot cover old binaries that
-ignore it. This would require a separate agreement before enabling cutover.
+Running older Overtone writers against the same directory is unsupported.
+Pause deployment if another writer is active. The host need not discover
+every old copy or coordinate with it. `Game::Zzz.uses_overtone_custody()`
+remains false. Overtone `153bf84d1` skips the custody lock for ZZZ.
+A Backline receipt cannot exclude an independent writer. If files change,
+stop on drift and review again. Keep [WuWa transfer](CUSTODY.md) separate.
 
 ## Register an installation
 

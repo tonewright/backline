@@ -58,9 +58,9 @@ and transfer checks in the adapter that understands that protocol.
 Use `target.game.uses_overtone_custody()` for the [registration and plan
 lock order](CUSTODY.md#lock-order). WuWa returns true, ZZZ and the example
 return false. Drop the read guard before custody planning, then reacquire
-it and compare registration and status. For ZZZ, verify
-[legacy writer exclusion](INTEGRATION.md#zzz-writer-exclusion) separately.
-The preview and Stagehand reference lock cannot establish it.
+it and compare registration and status. For ZZZ, [remove the legacy writer
+from the supported build](INTEGRATION.md#zzz-writer-exclusion) and use only
+the shared deployment path. Never fall back on refusal or a lost reply.
 
 For WuWa and ZZZ, require `plan.ready()` and use `plan.local.as_ref()` for
 the reviewed `LayoutPreview`. Explicit ZZZ Standalone now supplies both

@@ -69,6 +69,27 @@ fn preview_tracks_install_ensure_repair_and_original_restoration() {
 }
 
 #[test]
+fn fresh_zzz_install_never_claims_an_unowned_runtime() {
+    let f = Fixture::new(Game::Zzz);
+    f.stage(Standalone, "1");
+    let reviewed = f.install.plan(install()).unwrap();
+    assert!(reviewed.ready());
+    let receipt = f.install.record().unwrap().current;
+
+    for (version, reason) in [("1", "external_activation"), ("2", "foreign_occupant")] {
+        fs::write(f.bin.join("d3d12.dll"), package(RUNTIME, version)).unwrap();
+        let before = f.inventory();
+        assert!(matches!(reviewed.apply(&f.install), Err(Error::Stale)));
+        let conflict = f.install.plan(install()).unwrap();
+        assert!(!conflict.ready() && conflict.local.is_none());
+        assert!(conflict.steps.iter().any(|s| s.name == "d3d12.dll" && s.reason == Some(reason)));
+        assert!(matches!(conflict.apply(&f.install), Err(Error::Blocked)));
+        assert_eq!(f.inventory(), before);
+        assert_eq!(f.install.record().unwrap().current, receipt);
+    }
+}
+
+#[test]
 fn borrowed_files_survive_the_last_removal_without_ownership() {
     let f = Fixture::new(Game::Zzz);
     fs::write(f.bin.join("dxcompiler.dll"), COMPILER).unwrap();

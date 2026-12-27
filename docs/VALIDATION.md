@@ -37,11 +37,17 @@ They do not qualify gameplay or a specific published Standalone runtime.
 
 ## Check the ZZZ writer boundary
 
-On Backline `2783c42`, `cargo test --locked --offline --lib one_way` passed
-45 tests on Windows and 43 on Linux. The custody fixture checks that a
-pending WuWa-style release blocks registration review and planning only for
-WuWa. `cargo test --locked --offline --test lifecycle discovery` passed five
-tests on Windows and six on Linux, including cooperative guard contention.
+`cargo test --locked --offline --lib one_way` passed 46 tests on Windows
+and 44 on Linux. The [ZZZ fixture](../tests/fixtures/standalone_preview.rs)
+puts an unowned runtime in place after approval. Both matching and different
+bytes invalidate the original install plan and block a new one. The inventory
+and receipt stay unchanged. These checks cover Backline only. Verify separately
+that the shipping host has removed every legacy placement path.
+
+The custody fixture checks that a pending WuWa-style release blocks
+registration review and planning only for WuWa. On Backline `2783c42`,
+`cargo test --locked --offline --test lifecycle discovery` passed five tests
+on Windows and six on Linux, including cooperative guard contention.
 
 A separate disposable Windows copy staged a signed ZZZ Standalone fixture,
 planned removal and held a read guard. Applying returned `busy`. A direct
