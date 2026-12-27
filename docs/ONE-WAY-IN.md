@@ -88,6 +88,8 @@ original compiler returns if displaced. Detach other bindings before last-user r
 
 ## Stagehand handoff
 
+Tested local Backline implementation `1cd93c066f677431ac8d7cab1bda3439fba19c28`.
+
 Follow [WuWa ownership](CUSTODY.md#stagehand-handoff) for release, claim, recovery and return.
 Keep ordinary preflight and `prepare_current` for direct starts. `prepare_start` accepts
 only an `Ensure` approval. A running process cannot identify the active renderer.
