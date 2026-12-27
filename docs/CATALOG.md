@@ -1,11 +1,22 @@
 # Stagehand catalog handoff
 
-Tested Backline revision `6575bd3e7497d050259163eaa6a160661f601c1a` on local branch
-`codex/wuwa-custody`. All nine catalog fixture tests passed on Windows and Linux.
+## Current local revision for Stagehand
 
-For Stagehand `e3e747c7169e6da0acf904a7b3c917168711ddc4`. Use a local path
-dependency in a disposable checkout. Keep the production dependency pin unchanged
-until the revision is available upstream.
+Use Backline `41bd7bcec7716b295b987e596d633df10548541c` on `codex/wuwa-custody`.
+It includes the catalog API from `6575bd3` and pins Prelude
+`d9ef14288bafd69f657bef7840d62d3bf32d5d23`. Consume it through
+`stagehand::backline::prelude`. Use a local path dependency in a disposable
+checkout. Keep the production dependency unchanged until the commits are available
+upstream. Offline builds require both revisions locally.
+
+On Linux, treat a matching thread label as busy. Keep the hold unresolved
+when only the label disappears. Use Backline observation for completion and
+supply only full basenames from complete surveys to `Snapshot::from_names`.
+
+[Consumer checks](VALIDATION.md#verify-the-prelude-pin) passed with Stagehand
+`2310484de955dd7b5dc864116d880d83e7f7aea5` on Windows and Linux. The nine
+catalog checks still use the verifier from Stagehand
+`e3e747c7169e6da0acf904a7b3c917168711ddc4` and passed on both hosts.
 
 ## Read the accepted catalog
 
