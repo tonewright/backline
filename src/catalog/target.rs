@@ -108,6 +108,12 @@ impl Target {
         self.external_policy().is_some()
     }
 
+    /// Whether this target supports routine manual Play review. The binding must still
+    /// pass [crate::Installation::review_external_current] without a saved rollback.
+    pub fn supports_external_current(&self) -> bool {
+        matches!(self.external_policy(), Some(ExternalPolicy::WindowsWuwa))
+    }
+
     pub(crate) fn external_policy(&self) -> Option<ExternalPolicy> {
         if self.placement != Placement::GameLocal {
             return None;

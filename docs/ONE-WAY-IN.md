@@ -160,7 +160,9 @@ bundles. The tokens describe the review and never go to Kuro.
    revalidate custody, identity, profile, tier and the exact rollback plan
    under lock. This checks current signed eligibility for both layouts,
    cached files, installed inventory and original compiler. A fresh Standalone
-   install without a saved Proxy cannot qualify.
+   install without a saved Proxy cannot qualify for this trial. For routine
+   manual Play on that binding, select the [current binding review](INTEGRATION.md#review-routine-manual-play)
+   from the outset. Never switch routes after a refusal.
 7. Save the session privately. Start observing, then let the user press Play
    **once** in Kuro. Neither call spawns anything. Never dispatch again or
    start a second client through Prelude.

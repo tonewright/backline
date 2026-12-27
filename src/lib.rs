@@ -66,7 +66,7 @@ pub use release::{Artifact, Release};
 pub use store::{Deployment, Installation, Status};
 pub use transaction::{Inspection, Occupant, PendingDeployment, Report};
 pub use route::GraphicsSelection;
-pub use trial::ExternalPreflight;
+pub use trial::{ExternalCurrentReview, ExternalPreflight};
 
 /// A failed check prevents authorization. Inspect state after interrupted writes.
 #[derive(Debug, thiserror::Error)]

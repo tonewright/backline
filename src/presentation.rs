@@ -25,7 +25,7 @@ pub(crate) struct Request<'a> {
     pub profile: Option<&'a LaunchProfile>,
     pub presentation: Option<&'a PresentationIdentity>,
     pub launch: Option<&'a Launch>,
-    pub trial: Option<crate::trial::Trial<'a>>,
+    pub play: Option<crate::trial::ExternalPlay<'a>>,
 }
 
 impl<'a> Request<'a> {
@@ -40,11 +40,11 @@ impl<'a> Request<'a> {
     pub fn authorization(
         &self, install: &Installation, record: &Record, opened: &Opened,
     ) -> Result<(String, Option<Activation>)> {
-        if let Some(trial) = self.trial {
+        if let Some(play) = self.play {
             if self.launch.is_some() || self.profile.is_some() || self.presentation.is_some() {
                 return Err(Error::Blocked);
             }
-            let revision = install.trial_authorization(record, opened, trial)?;
+            let revision = install.external_authorization(record, opened, play)?;
             return Ok((revision, None));
         }
         if self.presentation.is_some_and(|id| id.v != 1 || !files::valid(&id.sha256, 64)) {

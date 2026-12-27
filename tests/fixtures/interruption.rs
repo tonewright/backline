@@ -37,6 +37,7 @@ fn interrupt(f: &Fixture, intent: Intent) {
             let pending = reopened.pending_deployment().unwrap().unwrap();
             assert_eq!(pending.revision.as_ref(), Some(&plan.revision));
             assert!(matches!(reopened.preflight_external(&["-krqlv=sd".into()]), Err(Error::RecoveryRequired)));
+            assert!(matches!(reopened.review_external_current(&["-krqlv=sd".into()]), Err(Error::RecoveryRequired)));
             if boundary == "synced" {
                 STOP.set(Some((0, "synced")));
                 assert!(catch_unwind(|| reopened.recover()).is_err());

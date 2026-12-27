@@ -16,7 +16,7 @@ use crate::{Error, Installation, Requirements, Result, store::Record};
 pub enum GraphicsSelection {
     /// Exactly one recognized DirectX 12 request.
     ExplicitDx12,
-    /// No graphics option. The user must approve a trial with an unknown backend.
+    /// No graphics option. The user must approve Play with an unknown backend.
     ImplicitUnconfirmed,
 }
 

@@ -63,6 +63,10 @@
 
 ### Launchers
 
+- Review, reserve and observe manual Play for a current signed Windows WuWa
+  Standalone binding without a saved rollback. Migration trials still require
+  verified Proxy rollback. The two routes have separate single-use tokens.
+
 - Select discovery sources with `Game::discovery_hints()`. Match candidate
   folder names without allocating a lowercase string per entry. Check
   `Target::supports_replacement_review()` and `Target::supports_external_trial()`

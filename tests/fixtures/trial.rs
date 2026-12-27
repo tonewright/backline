@@ -52,6 +52,7 @@ fn zzz_enforces_direct_graphics_and_has_no_external_trial() {
     install.configure(edit.edit, &edit.revision).unwrap();
     f.stage(Standalone, "1");
     f.commit(Intent::Install { layout: Standalone, release: "1".into() });
+    assert!(matches!(install.review_external_current(&["-krqlv=sd".into()]), Err(Error::Blocked)));
     let args = ["-force-d3d12".into()];
     install.preflight(&args).unwrap();
     for options in [&[][..], &args[..], &["-krqlv=sd".into()]] {
@@ -95,6 +96,7 @@ fn trial_requires_game_local_placement_and_a_saved_rollback() {
     f.install.unregister().unwrap();
     let managed = f.install.store.register(Target { placement: Placement::ManagedExternal, ..target }).unwrap();
     assert!(matches!(managed.preflight_external(&args), Err(Error::Blocked)));
+    assert!(matches!(managed.review_external_current(&args), Err(Error::Blocked)));
 }
 
 #[cfg(windows)]
@@ -161,6 +163,7 @@ fn external_trial() {
     assert!(install.prepare_external_trial("1", &route, "no rollback").is_err());
     f.commit(MIGRATE);
     assert_eq!(route, review(implicit).unwrap());
+    assert!(matches!(install.review_external_current(&route.options), Err(Error::Blocked)));
     let undo = install.plan(Intent::RollbackLayout).unwrap();
     let rollback = &undo.revision;
     let reserve = || install.prepare_external_trial("1", &route, rollback);
@@ -175,6 +178,7 @@ fn external_trial() {
     let launch = || Launch::windows(f.game.description().unwrap().at(&root).unwrap()).arg(implicit);
     let spelled = install.prepare_external_trial("1", &explicit, rollback).unwrap();
     let alternate = options("-d3d12 -krqlv=uhd");
+    assert!(install.begin_external_current(&spelled.token, &explicit.options).is_err());
     assert!(install.begin_external_trial(&spelled.token, &alternate).is_err());
     let sent = install.begin_external_trial(&spelled.token, &explicit.options).unwrap();
     assert_eq!(install.observe(&sent.session).unwrap(), Activity::Unknown);
@@ -286,4 +290,11 @@ fn proton_keeps_explicit_graphics_and_cannot_use_the_windows_trial() {
     assert!(matches!(install.begin_launch(&hold.token, route.clone()), Err(Error::Setup(_))));
     drop(install.begin_launch(&hold.token, route.arg("-dx12")).unwrap());
     install.reconcile_cancelled(&f.status().hold_revision.unwrap()).unwrap();
+    f.commit(Intent::Remove);
+    f.fresh(Standalone);
+    assert!(matches!(install.review_external_current(&["-krqlv=sd".into()]), Err(Error::Blocked)));
 }
+
+#[cfg(windows)]
+#[path = "current_play.rs"]
+mod current_play;

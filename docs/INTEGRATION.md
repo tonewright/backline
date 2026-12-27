@@ -237,6 +237,40 @@ GameLocal Windows or UMU command. Raw Windows tails cannot pass this check.
 Steam and independent launchers can have hidden options and remain the host's
 responsibility.
 
+### Review routine manual Play
+
+Choose the route from the approved deployment history **before** asking for
+consent. For an explicit Windows WuWa Standalone install without a saved
+Proxy rollback, use `target.supports_external_current()` to offer review.
+A migrated binding with saved rollback uses the [migration trial](#review-an-external-trial)
+even when the rollback cache needs repair. Stop on any refusal. Never retry
+via another route or generic `prepare_current` and `begin_dispatch`.
+
+1. Establish one product owner and binding. Refresh writer eligibility,
+   launcher path, identity and hash, user, selected installation, graphics,
+   tier, tools and pending updates. Release read guards. Call
+   `install.review_external_current(&options)?` with the complete graphics
+   and tier choices under the same [option rules](#review-an-external-trial).
+2. Bind the entire `ExternalCurrentReview` and host evidence to fresh,
+   one-use consent. Compare its `preflight` with the reviewed route and
+   `deployment_revision` with a ready, unchanged Backline repair plan.
+   Show `ImplicitUnconfirmed` explicitly when no graphics flag was supplied.
+   No option proves the active renderer.
+3. Recheck approval and call `install.prepare_external_current(&review)?`.
+   Refresh the host evidence again while reserved. Avoid nested Backline
+   reads during the hold. Call
+   `install.begin_external_current(&hold.token, &fresh_options)?` once.
+4. Save the session privately and **start observation before inviting Play**.
+   Use [the same observation and failure rules](ONE-WAY-IN.md#observation-and-failure)
+   as the migration trial. Cancel only a known unused token. Never retry a
+   lost dispatch reply. A wrapper exit, failed scan or timeout cannot clear
+   the hold. Reconcile only the exact hold after stopping delayed starts.
+
+Review, reservation and dispatch validate the active signed catalog, installed
+hashes, restoration backup, binding, custody, profile, options and tier.
+A missing file or pending journal stops Play. The API performs no deployment,
+repair, launch or rollback. The caller owns consent and launcher evidence.
+
 ### Review an external trial
 
 The host selects and verifies the launcher. Backline selects policy from the
@@ -267,7 +301,7 @@ A previous run or the set of downloaded tiers cannot select it for the user.
 | Input | Result |
 | --- | --- |
 | One tier plus exactly one `-dx12` or `-d3d12` | `GraphicsSelection::ExplicitDx12` verifies the supplied request only |
-| One tier with no graphics option | `GraphicsSelection::ImplicitUnconfirmed` requires separate trial consent |
+| One tier with no graphics option | `GraphicsSelection::ImplicitUnconfirmed` requires separate informed Play consent |
 | DX11, contradictory, repeated, unknown or missing tier options | Refuse |
 
 SD is built in. For HD or UHD this review requires the selected directory and

@@ -37,7 +37,7 @@ They do not qualify gameplay or a specific published Standalone runtime.
 
 ## Verify catalog policy and recovery
 
-The full offline suites passed 115 tests on Windows and 122 on Linux including
+The earlier discovery revision passed 115 tests on Windows and 122 on Linux including
 eight doctests each. Source checks, Clippy, rustdoc, both Rust and Python
 examples and the nine catalog checks passed. Disposable copies of Stagehand
 `0ff1dd7e1b6bf9891f76ea5a227cc54f4efdf3fc` used a path dependency on Backline.
@@ -121,6 +121,27 @@ signature changes, wrong sequence and digest, missing objects, expiry, refusal,
 withdrawal, equal-sequence conflict, stale staging and verification of the same
 artifacts by both readers. The consumer verifier uses its fixture entry point.
 The product updater, platform trust and live installation remain untested here.
+
+## Verify routine manual Play
+
+Run `cargo test --locked --offline --lib one_way::trial` for the
+[route tests](../tests/fixtures/trial.rs). The Windows
+[current binding fixtures](../tests/fixtures/current_play.rs) use a private
+profile, test-signed inert bytes and simulated process observations. They cover
+implicit SD and UHD, explicit DX12, edited options, changed profile and tier
+data, custody drift, damaged files and backups, catalog advancement and
+withdrawal. They check separate tokens, cancellation, delayed observation
+and refusal of migrated bindings even when the saved rollback is damaged.
+The [interruption tests](../tests/fixtures/interruption.rs) check pending journals.
+
+The offline suites passed 118 tests on Windows and 122 on Linux under WSL,
+including eight doctests on each. Clippy and rustdoc passed on both hosts.
+A disposable Stagehand `664555935dc29b527ab2334df37155bc46d3d963` build
+used a local Backline dependency and the unchanged Prelude pin. Both hosts
+compiled the new API through Stagehand's re-export. Thirteen selected Windows
+and ten Linux deployment, owner and discovery tests passed. This checks API
+compatibility only. The hosts still need to integrate the new hold. There
+was no launcher, game, live renderer or production release test for this route.
 
 ## Rehearse manual Kuro Play
 

@@ -35,7 +35,10 @@ The catalog selects the launch validators. [WuWa](../src/route/wuwa.rs) owns
 its launcher metadata format, texture directories and Windows trial rules.
 The common parser rejects malformed and misplaced tier switches even for a
 title that accepts no tier. A trial requires its own explicit policy. Direct
-starts retain their tokenized graphics checks.
+starts retain their tokenized graphics checks. Routine manual Play binds
+an unchanged deployment without saved rollback. Migration trials bind
+a ready rollback instead. Their distinct authorization revisions share the
+same reservation, dispatch and observation machinery.
 
 The first supported local layout supplies the legacy receipt interpretation
 and the acquisition default. Preserve this order. A fresh Stagehand install
