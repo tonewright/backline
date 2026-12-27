@@ -109,7 +109,7 @@ pub struct Step {
 pub struct Plan {
     /// Game-local runtime after a successful commit, if any.
     pub layout: Option<crate::RuntimeLayout>,
-    /// Exact before and after inventories for ready explicit WuWa operations.
+    /// Fixed-slot inventories for ready game-local plans with an explicit current or next layout.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub local: Option<crate::LayoutPreview>,
     /// Every local binding affected by this plan, included in the approval.
@@ -212,7 +212,9 @@ pub(crate) fn build(
         generation: old.generation,
         ..Receipt::default()
     };
-    let strict = game.strict_layout(next.layout.or(old.layout));
+    // Removal has only the old layout. Inferred legacy defaults are never explicit.
+    let explicit = old.layout.or(next.layout);
+    let strict = game.strict_layout(explicit);
     let mut changes = Vec::new();
     let mut steps = Vec::new();
     // Retire old activation in reverse dependency order before installing replacements.
@@ -291,8 +293,8 @@ pub(crate) fn build(
         && old.rollback.as_ref().is_none_or(|saved| next.slots != saved.slots) {
         return Err(crate::Error::Blocked);
     }
-    let local = (strict && ready).then(|| crate::LayoutPreview::new(game, old, &next, &seen, &changes));
-    let revision = if next.layout.is_some() || old.layout.is_some() {
+    let local = (explicit.is_some() && ready).then(|| crate::LayoutPreview::new(game, old, &next, &seen, &changes));
+    let revision = if explicit.is_some() {
         files::fingerprint(&(2, id, &intent, old, &next, release, &seen, &steps))?
     } else {
         files::fingerprint(&(1, id, &intent, old, release, &seen, &steps))?

@@ -1,0 +1,153 @@
+// SPDX-FileCopyrightText: 2026 stringwright
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Explicit Standalone inventories are independent of reversible layout validation.
+
+use super::*;
+use crate::catalog::Slot;
+
+fn install() -> Intent {
+    Intent::Install { layout: Standalone, release: "1".into() }
+}
+
+#[test]
+fn preview_tracks_install_ensure_repair_and_original_restoration() {
+    let f = Fixture::new(Game::Zzz);
+    let initial = f.inventory();
+    let original = files::hash(b"original");
+    f.stage(Standalone, "1");
+    let plan = f.install.plan(install()).unwrap();
+    let local = plan.local.as_ref().unwrap();
+    assert_eq!(local.before.layout, None);
+    assert_eq!(local.before.files, BTreeMap::from([("dxcompiler.dll", original.clone())]));
+    assert_eq!(local.after.original_compiler.as_ref(), Some(&original));
+    assert_eq!(local.after.files.len(), 3);
+    assert_eq!(local.after.files["dxcompiler.dll"], files::hash(COMPILER));
+    assert_eq!(local.after.files[SCHEMA], files::hash(package(SCHEMA, "1").as_bytes()));
+    assert_eq!(local.after.files["d3d12.dll"], files::hash(package(RUNTIME, "1").as_bytes()));
+    let json = serde_json::to_value(&plan).unwrap();
+    assert_eq!(json["local"]["after"]["layout"], "standalone");
+    plan.apply(&f.install).unwrap();
+
+    let same = f.install.plan(Intent::Ensure { release: "1".into() }).unwrap();
+    assert!(same.ready() && !same.changed());
+    let unchanged = same.local.unwrap();
+    assert_eq!(unchanged.before.files, local.after.files);
+    assert_eq!(unchanged.after.files, local.after.files);
+
+    f.stage(Standalone, "2");
+    let upgrade = f.install.plan(Intent::Ensure { release: "2".into() }).unwrap();
+    let update = upgrade.local.as_ref().unwrap();
+    assert_eq!(update.before.files, local.after.files);
+    assert_eq!(update.before.release.as_deref(), Some("1"));
+    assert_eq!(update.after.release.as_deref(), Some("2"));
+    assert_eq!(update.after.layout, Some(Standalone));
+    upgrade.apply(&f.install).unwrap();
+    f.check(Standalone, "2");
+    f.blocked(MIGRATE);
+    f.blocked(Intent::RollbackLayout);
+
+    fs::remove_file(f.bin.join("d3d12.dll")).unwrap();
+    let repair = f.install.plan(Intent::Repair).unwrap();
+    let repaired = repair.local.as_ref().unwrap();
+    assert!(!repaired.before.files.contains_key("d3d12.dll"));
+    assert_eq!(repaired.after.files, update.after.files);
+    repair.apply(&f.install).unwrap();
+    f.check(Standalone, "2");
+
+    let remove = f.install.plan(Intent::Remove).unwrap();
+    let last = remove.local.as_ref().unwrap();
+    assert_eq!(last.before.layout, Some(Standalone));
+    assert_eq!(last.before.files, repaired.after.files);
+    assert_eq!(last.before.original_compiler, Some(original));
+    assert_eq!(last.after.files, local.before.files);
+    assert_eq!(last.after.original_compiler, None);
+    assert_eq!((last.after.layout, last.after.release.as_ref()), (None, None));
+    remove.apply(&f.install).unwrap();
+    assert_eq!(initial, f.inventory());
+    assert!(f.install.plan(Intent::Remove).unwrap().local.is_none());
+}
+
+#[test]
+fn borrowed_files_survive_the_last_removal_without_ownership() {
+    let f = Fixture::new(Game::Zzz);
+    fs::write(f.bin.join("dxcompiler.dll"), COMPILER).unwrap();
+    fs::write(f.bin.join(SCHEMA), package(SCHEMA, "1")).unwrap();
+    let before = f.inventory();
+    f.stage(Standalone, "1");
+    let plan = f.install.plan(install()).unwrap();
+    let local = plan.local.as_ref().unwrap();
+    assert_eq!(local.after.borrowed, ["dxcompiler.dll", SCHEMA]);
+    assert!(local.after.original_compiler.is_none());
+    plan.apply(&f.install).unwrap();
+    let remove = f.install.plan(Intent::Remove).unwrap();
+    let last = remove.local.as_ref().unwrap();
+    assert_eq!(last.before.borrowed, local.after.borrowed);
+    assert!(last.after.borrowed.is_empty());
+    assert_eq!(last.after.files, local.before.files);
+    remove.apply(&f.install).unwrap();
+    assert_eq!(f.inventory(), before);
+}
+
+#[test]
+fn missing_schema_follows_the_existing_game_policy() {
+    let catalog = catalog(1).replace(SCHEMA, "unrelated.json");
+    let f = Fixture::new(Game::Zzz);
+    f.publish(&catalog);
+    f.stage(Standalone, "1");
+    let plan = f.install.plan(install()).unwrap();
+    let after = &plan.local.as_ref().unwrap().after;
+    assert!(!after.files.contains_key(SCHEMA));
+    plan.apply(&f.install).unwrap();
+    assert!(!f.bin.join(SCHEMA).exists());
+    f.commit(Intent::Remove);
+    drop(f);
+
+    let strict = Fixture::new(Game::Wuwa);
+    strict.publish(&catalog);
+    let source = strict.install.store.source(strict.game, Some(Standalone)).unwrap();
+    assert!(matches!(source.resolve("1", strict.temp.path()), Err(Error::Release(_))));
+}
+
+#[test]
+fn standalone_only_keeps_the_existing_v2_approval_and_scan_policy() {
+    let f = Fixture::new(Game::Zzz);
+    // Outside the fixed inventory. Only the reversible policy checks this at final readback.
+    fs::write(f.bin.join("winhttp.dll"), b"unrelated").unwrap();
+    f.stage(Standalone, "1");
+    let plan = f.install.plan(install()).unwrap();
+    let old = f.install.record().unwrap().current;
+    let release = f.install.store.source(f.game, Some(Standalone)).unwrap().release("1", false).unwrap();
+    let mut seen = crate::plan::Observation::default();
+    seen.files.insert(Slot::Compiler, files::hash(b"original"));
+    seen.sizes.insert(Slot::Compiler, 8);
+    let v2 = files::fingerprint(&(2, f.install.id(), &plan.intent, &old, &plan.next, Some(&release),
+                                  &seen, &plan.steps)).unwrap();
+    let prior = files::fingerprint(&(&v2, &plan.bindings)).unwrap();
+    assert_eq!(plan.revision, prior);
+    f.install.apply(install(), &prior).unwrap();
+
+    fs::write(f.bin.join("dxgi.dll"), b"foreign").unwrap();
+    let blocked = f.install.plan(Intent::Repair).unwrap();
+    assert!(!blocked.ready() && blocked.local.is_none());
+    let remove = f.install.plan(Intent::Remove).unwrap();
+    assert_eq!(remove.local.as_ref().unwrap().after.files["dxgi.dll"], files::hash(b"foreign"));
+    remove.apply(&f.install).unwrap();
+    assert_eq!(fs::read(f.bin.join("dxgi.dll")).unwrap(), b"foreign");
+}
+
+#[cfg(unix)]
+#[test]
+fn only_the_last_binding_gets_a_removal_inventory() {
+    let f = Fixture::new(Game::Zzz);
+    f.fresh(Standalone);
+    let mut target = f.install.record().unwrap().target;
+    target.environment = prefix(f.temp.path(), "other");
+    let other = f.install.attach(target).unwrap();
+    let blocked = f.install.plan(Intent::Remove).unwrap();
+    assert!(!blocked.ready() && blocked.local.is_none());
+    other.unregister().unwrap();
+    let last = f.install.plan(Intent::Remove).unwrap();
+    assert!(last.ready() && last.local.is_some());
+    last.apply(&f.install).unwrap();
+}

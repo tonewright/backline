@@ -10,6 +10,7 @@ Tests ran on Windows x64 and Ubuntu x64 under WSL on 2026-12-27. They used no li
 | [Custody](../tests/fixtures/ownership.rs) | Release validation, approval drift, interruption, recovery, retained originals and replacement quarantine |
 | [Registration](../tests/fixtures/registration.rs) | Independent processes holding the v1 lock in both directions, concurrent registration and alias rejection |
 | [WuWa layouts](../tests/fixtures/one_way.rs) | Test-signed Proxy and Standalone, exact rollback, upgrades, borrowed files, cache protection, tool conflicts and stale approvals |
+| [ZZZ Standalone](../tests/fixtures/standalone_preview.rs) | Ready inventories, original restoration, borrowed support, optional schema, prior v2 approval, foreign occupants and last binding |
 | [Interrupted transactions](../tests/fixtures/interruption.rs) | Reopen after each journal mark, temporary file sync or completed file change. Interrupt undo and check retained files before commit. |
 | [Deployment](../tests/lifecycle.rs) | Install, update, repair, remove, export, stale approvals, changed files, aliases and hard links |
 | [Guarded discovery](../tests/lifecycle/discovery.rs) | Shared Steam roots, registration exclusion, stale identity and nested links |
@@ -36,13 +37,20 @@ They do not qualify gameplay or a specific published Standalone runtime.
 
 ## Verify catalog policy and recovery
 
-The full offline suites passed 105 tests on Windows and 111 on Linux including
+The full offline suites passed 110 tests on Windows and 117 on Linux including
 seven doctests each. Source checks, Clippy, rustdoc, both Rust and Python
 examples and the nine catalog checks passed. Disposable copies of Stagehand
 `83e8a2caf652f66f0392d0f946aff011a7acc0fb` used a path dependency on Backline.
 Each host passed the eleven `products::tests` cases and a separate consumer
-test of the empty catalog and Prelude handoff. No product setup executable
-or game was run.
+test of the empty catalog and Prelude handoff. The consumer compiled access
+to both layout images through Stagehand's Backline re-export. No product setup
+executable or game was run.
+
+Run `cargo test --locked --offline --lib one_way` for the inert deployment
+fixtures. The ZZZ tests reproduce the earlier v2 install approval, apply it
+and check removal with an unowned DXGI file. The interruption tests reopen
+the journal and recover by the approved revision. Linux also checks that
+a shared removal has no preview until the second binding detaches.
 
 The moved target traversal, serialized slot names, destination basenames
 and runtime layout variants match `27291a6`. The manifest, lockfile and CLI schema are unchanged.

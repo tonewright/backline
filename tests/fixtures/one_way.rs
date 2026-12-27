@@ -294,6 +294,11 @@ fn default_proxy_receipts_and_zzz_keep_their_legacy_layouts() {
         let mut record = f.install.record().unwrap();
         assert_eq!(record.format, 1);
         assert!(record.current.layout.is_none());
+        for intent in [Intent::Ensure { release: "1".into() }, Intent::Repair, Intent::Remove] {
+            let plan = f.install.plan(intent).unwrap();
+            assert!(plan.ready() && plan.local.is_none());
+            assert!(serde_json::to_value(plan).unwrap().get("local").is_none());
+        }
         record.format = 99;
         f.install.save(&record).unwrap();
         assert!(matches!(f.install.record(), Err(Error::Record)));
@@ -464,6 +469,9 @@ mod accepted_catalog;
 
 #[path = "ownership.rs"]
 mod ownership;
+
+#[path = "standalone_preview.rs"]
+mod standalone_preview;
 
 #[path = "trial.rs"]
 mod trial;

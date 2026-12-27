@@ -34,13 +34,15 @@ fn interrupt(f: &Fixture, intent: Intent) {
             let reopened = store.target(f.install.id()).unwrap();
             assert!(matches!(plan.apply(&reopened), Err(Error::RecoveryRequired)));
             assert!(f.status().recovery_required);
+            let pending = reopened.pending_deployment().unwrap().unwrap();
+            assert_eq!(pending.revision.as_ref(), Some(&plan.revision));
             assert!(matches!(reopened.preflight_external(&["-krqlv=sd".into()]), Err(Error::RecoveryRequired)));
             if boundary == "synced" {
                 STOP.set(Some((0, "synced")));
                 assert!(catch_unwind(|| reopened.recover()).is_err());
                 assert_eq!(STOP.get(), None);
             }
-            reopened.recover().unwrap();
+            reopened.recover_revision(&plan.revision).unwrap();
             reopened.recover().unwrap();
             assert_eq!(before, f.inventory());
             assert_eq!(receipt, reopened.record().unwrap().current);
@@ -64,6 +66,16 @@ fn reopening_after_every_durable_boundary_restores_the_prior_receipt_and_bytes()
     assert_eq!(initial, f.inventory());
     interrupt(&f, Intent::Install { layout: Standalone, release: "1".into() });
     interrupt(&f, Intent::Ensure { release: "2".into() });
+    interrupt(&f, Intent::Remove);
+    assert_eq!(initial, f.inventory());
+}
+
+#[test]
+fn standalone_only_journals_recover_the_approved_install_and_last_removal() {
+    let f = Fixture::new(Game::Zzz);
+    let initial = f.inventory();
+    f.stage(Standalone, "1");
+    interrupt(&f, Intent::Install { layout: Standalone, release: "1".into() });
     interrupt(&f, Intent::Remove);
     assert_eq!(initial, f.inventory());
 }

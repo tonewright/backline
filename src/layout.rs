@@ -41,6 +41,11 @@ impl Receipt {
 }
 
 impl Record {
+    // Approval binding and final readback follow the same policy as the initial scan.
+    pub(crate) fn strict_layout(&self, next: Option<RuntimeLayout>) -> bool {
+        self.target.game.strict_layout(self.current.layout.or(next))
+    }
+
     pub(crate) fn validate_layout(&self) -> Result<()> {
         let old = &self.current;
         let game = self.target.game;
@@ -170,7 +175,7 @@ impl Intent {
     }
 }
 
-/// Before and after a ready explicit WuWa operation, including unchanged support files.
+/// Before and after a ready explicit game-local operation, including unchanged support files.
 #[derive(Clone, Debug, Serialize)]
 pub struct LayoutPreview {
     /// Observed bytes and current receipt.

@@ -4,6 +4,10 @@
 
 ### Deployment
 
+- Use `plan.local` for ready explicit ZZZ Standalone installs, updates,
+  repairs and removals. Legacy receipts, approval revisions, journal formats
+  and the additional checks on explicit WuWa layouts stay unchanged.
+
 - Use the trusted game catalog for CLI capabilities, launch policy, layout
   selection and deployment destinations. Rust callers can enumerate
   `Game::ALL`, including the inert example. The CLI v1 response is unchanged.

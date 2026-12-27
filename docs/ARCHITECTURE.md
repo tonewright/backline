@@ -36,6 +36,11 @@ and the acquisition default. Preserve this order. A fresh Stagehand install
 explicitly selects Standalone. `Ensure` keeps an existing selection. Migration
 and rollback each require their own [review](ONE-WAY-IN.md).
 
+A ready explicit game-local [plan](PROTOCOL.md#review-changes) projects file
+changes onto the observed slots for both games. The reversible layout policy
+controls the extra approval binding and final inventory scan independently
+of preview availability. Adding a preview leaves existing revisions valid.
+
 ## Separate observations from permission
 
 A scan includes names that may conflict with a deployment. A receipt can claim

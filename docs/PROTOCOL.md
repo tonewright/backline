@@ -121,9 +121,16 @@ generation without changing files.
 | `{"action":"delegate","owner":"my.launcher"}` | Transfer a clean game-local registration to another provider |
 | `{"action":"reclaim","owner":"my.launcher"}` | Reclaim it after that provider restores the original files |
 
-For a ready [explicit WuWa plan](ONE-WAY-IN.md), compare `preview.local.before` and
-`preview.local.after`. Each gives `release`, `layout`, `files` (basename to SHA-256),
-`borrowed` and `original_compiler`. Check `preview.layout` for the resulting selection.
+Ready game-local plans include `preview.local` when the current or next receipt
+has an explicit layout. This covers [WuWa](ONE-WAY-IN.md) and ZZZ Standalone,
+including an unchanged `ensure` and the last removal. Blocked plans and plans
+using only inferred legacy defaults omit it.
+
+Compare `preview.local.before` and `preview.local.after`. Each gives `release`,
+`layout`, `files` (fixed basename to SHA-256), `borrowed` and `original_compiler`.
+The inventory includes unowned occupants. After removal, `layout` and `release`
+are null, `borrowed` is empty and `files` still includes retained support files
+and any restored compiler. Check `preview.layout` for the resulting selection.
 
 For a new WuWa [handoff](CUSTODY.md), send `addons: []`. Only existing tool receipts
 support `set_addon`.

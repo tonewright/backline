@@ -155,8 +155,8 @@ impl Installation {
         if intent == Intent::Disable {
             return Err(Error::Blocked);
         }
-        let layout = record.current.layout.or_else(|| release.as_ref().and_then(crate::Release::layout));
-        let scan = if game.strict_layout(layout) || record.claiming() {
+        let layout = release.as_ref().and_then(crate::Release::layout);
+        let scan = if record.strict_layout(layout) || record.claiming() {
             Scan::Layout
         } else if release.is_some() || transfer {
             Scan::Active
@@ -198,7 +198,7 @@ impl Installation {
         plan.bindings = record.bindings(self.id());
         plan.revision = record.bind_custody(plan.revision)?;
         plan.revision = files::fingerprint(&(&plan.revision, &plan.bindings))?;
-        if plan.local.is_some() {
+        if record.strict_layout(plan.next.layout) && plan.ready() {
             plan.revision = files::fingerprint(&(&plan.revision, &record.target, &record.view, &record.others))?;
         }
         if plan.intent == Intent::Remove && !record.others.is_empty() {
@@ -319,7 +319,8 @@ impl Installation {
             self.save(record)
         }).and_then(|()| {
             record.recheck_custody()?;
-            if let Some(local) = &plan.local {
+            if record.strict_layout(plan.next.layout) {
+                let local = plan.local.as_ref().ok_or(Error::Record)?;
                 let opened = self.opened(record, plan.intent == Intent::Remove)?;
                 let found = observe(&opened.dir, game, Scan::Layout)?;
                 if !found.conflicts.is_empty() || found.inventory() != local.after.files
