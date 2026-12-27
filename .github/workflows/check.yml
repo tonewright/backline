@@ -28,6 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python tools/checks.py
+      - run: cargo test --locked --manifest-path tools/checks/Cargo.toml
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo run --locked --example launcher
