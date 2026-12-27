@@ -2,14 +2,14 @@
 
 ## Verify Standalone deployment
 
-Backline passed 106 tests on Windows and 110 on Linux under WSL, including
+Backline passed 108 tests on Windows and 112 on Linux under WSL, including
 eight doctests per platform. Both runs passed Clippy, rustdoc, both Rust
 examples and nine catalog checks. The tests use temporary
 directories, a test signer and inert files. Live games and production
 release files require separate verification.
 
 Run the full suite with `cargo test --locked` or the signed fixture
-tests (42 on Windows and 41 on Linux) with `cargo test --locked --lib one_way`. Add `--offline` when
+tests (44 on Windows and 43 on Linux) with `cargo test --locked --lib one_way`. Add `--offline` when
 dependencies are cached. See [contributing](../CONTRIBUTING.md) for
 the remaining checks.
 

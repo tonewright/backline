@@ -10,6 +10,7 @@
 | Bind an external runtime to a runner or Prelude launch | [External activation](docs/ACTIVATION.md) |
 | Compare files before and after deployment | [Joint review](docs/CATALOG.md#shared-native-deployment-preview) and [game-local previews](docs/INTEGRATION.md#review-changes) |
 | Respond to deployment errors | [Error codes](docs/INTEGRATION.md#handle-failures) |
+| Recover a registration after a lost reply | [Reserved ID](docs/PLACEMENT.md#recover-a-registration) |
 | Restore originals or recover a failed launch | [Placement and recovery](docs/PLACEMENT.md) |
 | Deploy Standalone for WuWa and ZZZ | [ONE-WAY-IN](docs/ONE-WAY-IN.md) |
 | Check local build support and resume ZZZ Play | [Host builds](docs/HOST-BUILDS.md) |

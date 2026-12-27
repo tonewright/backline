@@ -5,7 +5,7 @@
 
 use std::fs::File;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::catalog::Opened;
 use crate::plan::Receipt;
@@ -23,7 +23,44 @@ pub struct RegistrationPlan {
     pub revision: String,
 }
 
+// Keep a fence after unregister so an empty directory never revives a consumed approval.
+#[derive(Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Fence {
+    cycle: Option<String>,
+    pending: Option<String>,
+}
+
+impl Fence {
+    fn load(store: &Deployment, key: &str) -> Result<Self> {
+        let saved: Option<Self> = files::record(&store.base, &format!("{key}.registration"))?;
+        let Some(fence) = saved else { return Ok(Self::default()) };
+        if fence.cycle.is_none() && fence.pending.is_none()
+            || fence.cycle.as_ref().is_some_and(|s| !files::valid(s, 48))
+            || fence.pending.as_ref().is_some_and(|s| !files::valid(s, 64)) {
+            return Err(Error::Record);
+        }
+        Ok(fence)
+    }
+
+    fn save(&self, store: &Deployment, key: &str) -> Result<()> {
+        files::save(&store.base, &format!("{key}.registration"), self)
+    }
+
+    fn consume(store: &Deployment, key: &str) -> Result<()> {
+        Self { cycle: Some(files::token()?), pending: None }.save(store, key)
+    }
+
+    fn check(&self, id: &str, revision: &str) -> Result<()> {
+        if self.pending.as_ref() != Some(&files::fingerprint(&(id, revision))?) {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+}
+
 struct Selection {
+    fence: Fence,
     _registry: File,
     key: String,
     opened: Opened,
@@ -34,7 +71,7 @@ struct Selection {
 impl Deployment {
     /// Bind one physical destination. Re-registering an identical selection is idempotent.
     pub fn register(&self, target: Target) -> Result<Installation> {
-        self.bind(target, None)
+        self.bind(target, None, None)
     }
 
     /// Preview the new identity and earlier quarantined registrations. Writes no receipt.
@@ -44,7 +81,36 @@ impl Deployment {
 
     /// Register the reviewed replacement only if it is still the selected physical folder.
     pub fn register_reviewed(&self, target: Target, revision: &str) -> Result<Installation> {
-        self.bind(target, Some(revision))
+        self.bind(target, Some(revision), None)
+    }
+
+    /// Reserve a fresh ID for a reviewed vacant destination. Save it before register_reserved.
+    /// A later reservation supersedes this one. This does not register or lock the destination.
+    pub fn reserve_registration(&self, target: &Target, revision: &str) -> Result<String> {
+        let mut selected = self.selection(target)?;
+        if selected.prior.is_some() || selected.review.revision != revision {
+            return Err(Error::Stale);
+        }
+        let id = format!("{}{}", selected.key, files::token()?);
+        selected.fence.pending = Some(files::fingerprint(&(&id, revision))?);
+        selected.fence.save(self, &selected.key)?;
+        Ok(id)
+    }
+
+    /// Create only the reserved binding. After a lost reply look up the saved ID with [Self::target].
+    pub fn register_reserved(&self, target: Target, revision: &str, id: &str) -> Result<Installation> {
+        self.bind(target, Some(revision), Some(id))
+    }
+
+    /// Invalidate a still unused reservation and its review. Never detaches an existing binding.
+    pub fn cancel_registration(&self, id: &str, revision: &str) -> Result<()> {
+        if !files::valid(id, 112) {
+            return Err(Error::Stale);
+        }
+        let _registry = self.lock()?;
+        let key = &id[..64];
+        Fence::load(self, key)?.check(id, revision)?;
+        Fence::consume(self, key)
     }
 
     fn selection(&self, target: &Target) -> Result<Selection> {
@@ -83,11 +149,16 @@ impl Deployment {
             approvals.sort();
         }
         let revision = files::fingerprint(&(target, identity, &opened.view, &prior, &prior_bindings, approvals))?;
+        let fence = Fence::load(self, &key)?;
+        let revision = match (&prior, &fence.cycle) {
+            (None, Some(cycle)) => files::fingerprint(&(&revision, cycle))?,
+            _ => revision,
+        };
         let review = RegistrationPlan { directory_identity: identity, prior_bindings, revision };
-        Ok(Selection { _registry: registry, key, opened, prior, review })
+        Ok(Selection { fence, _registry: registry, key, opened, prior, review })
     }
 
-    fn bind(&self, target: Target, revision: Option<&str>) -> Result<Installation> {
+    fn bind(&self, target: Target, revision: Option<&str>, reserved: Option<&str>) -> Result<Installation> {
         let selection = self.selection(&target)?;
         if let Some(approved) = revision {
             if approved != selection.review.revision {
@@ -96,13 +167,21 @@ impl Deployment {
         } else if !selection.review.prior_bindings.is_empty() {
             return Err(Error::Replacement);
         }
-        let epoch = match &selection.prior {
-            Some(r) => r.epoch.clone(),
-            None => files::token()?,
+        let epoch = match (&selection.prior, reserved) {
+            (None, Some(id)) if files::valid(id, 112) && id.starts_with(&selection.key) => {
+                selection.fence.check(id, &selection.review.revision)?;
+                id[64..].to_owned()
+            }
+            (_, Some(_)) => return Err(Error::Stale),
+            (Some(r), None) => r.epoch.clone(),
+            (None, None) => files::token()?,
         };
         let id = format!("{}{epoch}", selection.key);
         let binding = Installation { store: self.clone(), game: target.game, id };
         if selection.prior.is_none() {
+            // Burn the ID before publication. A crash here leaves no binding and requires fresh review.
+            Fence::consume(self, &selection.key)?;
+            self.idle(target.game)?;
             let opened = selection.opened;
             if target.destination()?.1 != opened.identity {
                 return Err(Error::Stale);

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reserve an exact reviewed registration ID before committing, then
+  [recover a lost reply](docs/PLACEMENT.md#recover-a-registration) by ID.
 - Document [local build restrictions and Windows ZZZ Play](docs/HOST-BUILDS.md).
   Add fixtures for unsigned runtime rejection and resumed dispatch observation.
 

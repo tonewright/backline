@@ -35,6 +35,34 @@ activation but can remain in place when removing the runtime.
 | Obsolete managed file | Removes it in reverse installation order if unchanged. |
 | Conflicting module, active chain or unsafe destination | Refuses the affected operation. Resolve conflicts separately. |
 
+## Recover a registration
+
+Use this sequence for a new binding when the host must survive a lost reply.
+Keep the shared host reference lock and verify provider evidence throughout.
+Drop Backline discovery and read guards before reserving or committing.
+
+1. Review `store.review_registration(&target)?` and obtain approval.
+2. Call `store.reserve_registration(&target, &review.revision)?`. Save the
+   returned ID, exact target, directory identity, revision and host evidence
+   in a private durable checkpoint **before** committing.
+3. Recheck host evidence. Call `store.register_reserved(target, &revision, &id)?`
+   once. Only that ID can be created by this request.
+4. After a lost reply use `store.target(&id)?` and `read_guard()?.registration()?`.
+   Check the entire target, directory identity, view, binding set and expected
+   empty status under the guard. Recheck idle and host evidence before accepting.
+   A matching path or a different registration at that path proves nothing.
+
+A reservation grants no ownership or exclusion. Reserving again supersedes
+the pending ID. `store.cancel_registration(&id, &revision)?` invalidates an
+unused reservation. Creation consumes the ID before publishing the receipt.
+A crash in between can leave a vacant target with a stale approval. Stop on
+uncertain state. Confirm vacancy and identity under `lookup_guarded` before
+a fresh review. Never retry by adopting a discovered binding.
+
+`register` and `register_reviewed` still work independently. New registrations
+invalidate earlier vacancy approvals even after detachment. Use updated writers
+throughout the shared store. Older binaries do not honor reservation state.
+
 ## What survives a restart
 
 Keep state private, writable and outside every game, library and prefix. All cooperating

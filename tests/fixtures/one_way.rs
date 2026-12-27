@@ -336,3 +336,66 @@ mod standalone_preview;
 
 #[path = "external.rs"]
 mod external;
+
+#[test]
+fn registration_reply_loss_recovers_only_the_precommitted_id() {
+    for game in [Game::Wuwa, Game::Zzz] {
+        let f = Fixture::new(game);
+        let target = f.install.read_guard().unwrap().registration().unwrap().target;
+        let store = &f.install.store;
+        let registered = store.review_registration(&target).unwrap();
+        assert!(store.reserve_registration(&target, &registered.revision).is_err());
+        f.install.unregister().unwrap();
+        let review = store.review_registration(&target).unwrap();
+        let id = store.reserve_registration(&target, &review.revision).unwrap();
+        assert!(store.target(&id).is_err());
+        assert!(store.register_reserved(target.clone(), "other", &id).is_err());
+        let mut changed = target.clone();
+        changed.library = f.temp.path().join("different");
+        fs::create_dir(&changed.library).unwrap();
+        let other = store.review_registration(&changed).unwrap();
+        assert!(store.register_reserved(changed, &other.revision, &id).is_err());
+        let reopen = || Deployment::isolated(f.temp.path()).unwrap();
+        drop(reopen().register_reserved(target.clone(), &review.revision, &id).unwrap());
+        let binding = reopen().target(&id).unwrap();
+        let actual = binding.read_guard().unwrap().registration().unwrap();
+        assert_eq!(actual.id, id);
+        assert_eq!(actual.target, target);
+        assert_eq!(actual.directory_identity, review.directory_identity);
+        assert_eq!(actual.bindings, std::slice::from_ref(&id));
+        assert!(store.cancel_registration(&id, &review.revision).is_err());
+        assert!(store.register_reserved(target.clone(), &review.revision, &id).is_err());
+        binding.unregister().unwrap();
+        assert!(store.target(&id).is_err());
+        assert!(store.register_reserved(target.clone(), &review.revision, &id).is_err());
+        assert!(store.reserve_registration(&target, &review.revision).is_err());
+    }
+}
+
+#[test]
+fn registration_reservation_never_adopts_an_unrelated_binding() {
+    let f = Fixture::new(Game::Zzz);
+    let target = f.install.read_guard().unwrap().registration().unwrap().target;
+    let store = &f.install.store;
+    f.install.unregister().unwrap();
+    let review = || store.review_registration(&target).unwrap().revision;
+    let mut revision = review();
+    let lost = store.reserve_registration(&target, &revision).unwrap();
+    let id = store.reserve_registration(&target, &revision).unwrap();
+    assert_ne!(lost, id);
+    assert!(store.register_reserved(target.clone(), &revision, &lost).is_err());
+    assert!(store.cancel_registration(&lost, &revision).is_err());
+    store.cancel_registration(&id, &revision).unwrap();
+    assert!(store.register_reserved(target.clone(), &revision, &id).is_err());
+    assert_ne!(revision, review());
+    revision = review();
+    let id = store.reserve_registration(&target, &revision).unwrap();
+    let other = store.register_reviewed(target.clone(), &revision).unwrap();
+    assert_ne!(other.id(), id);
+    assert!(store.target(&id).is_err());
+    assert!(store.register_reserved(target.clone(), &revision, &id).is_err());
+    assert_eq!(store.register(target.clone()).unwrap().id(), other.id());
+    other.unregister().unwrap();
+    assert!(store.register_reviewed(target.clone(), &revision).is_err());
+    assert!(store.register_reserved(target.clone(), &review(), &id).is_err());
+}
