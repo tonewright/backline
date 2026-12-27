@@ -2,7 +2,7 @@
 
 ## Verify Standalone deployment
 
-Backline passed 115 tests on Windows and 119 on Linux under WSL, including
+Backline passed 116 tests on Windows and 120 on Linux under WSL, including
 eight doctests per platform. Both runs passed Clippy, rustdoc, both Rust
 examples and nine catalog checks. The tests use temporary
 directories, a test signer and inert files. Live games and production
@@ -33,11 +33,27 @@ ZZZ test drops the bound request before start, reopens the store without the
 client file and simulates client sightings and scan failure. The [host guide](HOST-BUILDS.md)
 covers the corresponding launch and restart calls.
 
+## Verify the producer exchange
+
+Run `cargo test --locked --offline --features development-fixtures --test development_exchange`.
+The [standalone consumer](../tests/development_exchange.rs) needs no sibling
+checkout. It verifies two generations for each game, the shared inert outputs,
+the exact ID, current selection, invalidated enrollment, changed payload and
+the consumer staging refusal. The feature adds test data only.
+
+The [vectors](../tests/fixtures/development-v1.json) use Overtone's inert
+`runtime-producer.test.ts` fixture parameterized for each game. A disposable
+copy of its `inspectRuntime` reader also verified all four builds and refused
+stale IDs, checkout changes and altered bytes. The local `runtime-producer.ts`
+source used for that check had SHA-256
+`972f447d59a585a57b3f5282415aae503ab87aa2ffff2373e91c77034d8261c0`.
+No production builder, enrollment storage or game installation participated.
+
 ## Verify development runtimes
 
 Run `cargo test --locked --offline --lib one_way::external::development`.
 The [development fixtures](../tests/fixtures/development.rs) use a separate
-disposable producer. They cover independent enrollment, signatures, contract
+disposable producer. They cover independent enrollment, revocation, signatures, contract
 and output checks, the compiler pin, cache damage, both games, identity-only
 switches after a lost reply, explicit return, catalog conflicts, interrupted
 changes and restoration on both games. The [interruption tests](../tests/fixtures/interruption.rs)

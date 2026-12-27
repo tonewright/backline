@@ -44,7 +44,33 @@ impl RuntimeOrigin {
     }
 }
 
+/// Role from the signed development manifest. The compiler always has an independent pin.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DevelopmentRole {
+    /// Full D3D12 runtime.
+    Runtime,
+    /// Runtime settings schema.
+    Schema,
+}
+
+/// Current selection returned from protected producer state under the host's reference lock.
+pub struct DevelopmentEnrollment {
+    /// Independent pins, including the still-enrolled checkout.
+    pub trust: DevelopmentTrust,
+    /// Exact lowercase ID read from the protected current selection.
+    pub current: String,
+}
+
+/// Host reader for the authoritative enrollment and current selection.
+/// Refuse missing, retired, ambiguous or inaccessible state. Never consult a package for pins.
+pub trait DevelopmentAuthority: Send + Sync + std::panic::RefUnwindSafe {
+    /// Read afresh under the host inventory lock. Do not call Backline or wait for a lock here.
+    fn lookup(&self, checkout: &str, game: Game, profile: &str) -> Result<DevelopmentEnrollment>;
+}
+
 /// Trusted host inputs from independent enrollment. Never take these from a package or request.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DevelopmentTrust {
     /// Raw Ed25519 public key of the enrolled runtime producer.
     pub public_key: [u8; 32],
@@ -54,14 +80,14 @@ pub struct DevelopmentTrust {
     pub builder: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Output {
     size: u64,
     sha256: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Evidence {
     format: u32,
@@ -72,29 +98,38 @@ struct Evidence {
     source: String,
     generation: String,
     profile: String,
-    #[serde(deserialize_with = "contracts")]
-    contracts: BTreeMap<String, u32>,
+    #[serde(deserialize_with = "contracts", serialize_with = "write_contracts")]
+    contracts: Vec<(String, u32)>,
     runtime: Output,
     schema: Output,
 }
 
+// The producer writes contracts in their original order. Preserve that order for the encoding check.
+fn write_contracts<S: serde::Serializer>(values: &[(String, u32)], out: S) -> std::result::Result<S::Ok, S::Error> {
+    out.collect_map(values.iter().map(|(k, v)| (k, v)))
+}
+
 // A repeated contract must never overwrite an incompatible value in another consumer.
-fn contracts<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Result<BTreeMap<String, u32>, D::Error> {
+fn contracts<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Result<Vec<(String, u32)>, D::Error> {
     struct Contracts;
 
     impl<'de> serde::de::Visitor<'de> for Contracts {
-        type Value = BTreeMap<String, u32>;
+        type Value = Vec<(String, u32)>;
 
         fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             out.write_str("a contract map")
         }
 
         fn visit_map<M: serde::de::MapAccess<'de>>(self, mut map: M) -> std::result::Result<Self::Value, M::Error> {
-            let mut pins = BTreeMap::new();
-            while let Some((name, version)) = map.next_entry()? {
-                if pins.insert(name, version).is_some() {
-                    return Err(serde::de::Error::custom("duplicate contract"));
+            let mut pins = Vec::new();
+            let mut names = std::collections::BTreeSet::new();
+            while let Some((name, version)) = map.next_entry::<String, u32>()? {
+                if !name.starts_with(|c: char| c.is_ascii_lowercase())
+                    || !name.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-'))
+                    || !names.insert(name.clone()) {
+                    return Err(serde::de::Error::custom("invalid or duplicate contract"));
                 }
+                pins.push((name, version));
             }
             Ok(pins)
         }
@@ -107,6 +142,10 @@ fn contracts<'de, D: serde::Deserializer<'de>>(input: D) -> std::result::Result<
 #[derive(Clone, Debug, Serialize)]
 pub struct DevelopmentBuild {
     pub(crate) id: DevelopmentId,
+    #[serde(skip)]
+    trust: DevelopmentTrust,
+    #[serde(skip)]
+    authority: Option<Reader>,
     game: Game,
     artifacts: Vec<Artifact>,
     contracts: BTreeMap<String, u32>,
@@ -124,17 +163,16 @@ impl DevelopmentBuild {
         let message = [DOMAIN, manifest].concat();
         signature::UnparsedPublicKey::new(&signature::ED25519, trust.public_key)
             .verify(&message, signature).map_err(|_| Error::Release("untrusted development evidence"))?;
-        let shape: serde_json::Value = serde_json::from_slice(manifest)
-            .map_err(|_| Error::Release("invalid development evidence"))?;
-        if !shape["runtime"].is_object() || !shape["schema"].is_object() {
-            return Err(Error::Release("expected development output objects"));
-        }
         let e: Evidence = serde_json::from_slice(manifest).map_err(|_| Error::Release("invalid development evidence"))?;
+        if serde_json::to_vec(&e).map_err(|_| Error::Record)? != manifest {
+            return Err(Error::Release("unexpected development encoding"));
+        }
+        let contracts = e.contracts.into_iter().collect::<BTreeMap<_, _>>();
         if e.format != 1 || !e.game.supports_standalone(Placement::GameLocal)
             || e.machine != "windows-x86_64" || e.checkout != trust.checkout || e.builder != trust.builder
             || [&e.checkout, &e.builder, &e.source, &e.generation].iter().any(|v| !files::valid(v, 64))
-            || !matches!(e.profile.as_str(), "dev" | "fast" | "measure" | "release")
-            || !e.contracts.contains_key("settings") || !release::compatible(&e.contracts) {
+            || !matches!(e.profile.as_str(), "fast" | "measure" | "release")
+            || !contracts.contains_key("settings") || !release::compatible(&contracts) {
             return Err(Error::Release("incompatible development evidence"));
         }
         let artifacts = release::artifacts(e.game, &[
@@ -143,7 +181,7 @@ impl DevelopmentBuild {
         ])?;
         let id = DevelopmentId(files::hash(&[&trust.public_key[..], &message].concat()));
         Ok(Self {
-            id, game: e.game, artifacts, contracts: e.contracts,
+            id, game: e.game, artifacts, contracts, trust: trust.clone(), authority: None,
             source: e.source, generation: e.generation, profile: e.profile,
         })
     }
@@ -178,15 +216,73 @@ impl DevelopmentBuild {
         &self.contracts
     }
 
-    /// Complete import requirements, including the independent compiler pin.
-    pub fn artifacts(&self) -> &[Artifact] {
+    /// Compare fresh independent pins and the exact current generation with this verified build.
+    pub fn recheck(&self, authority: &dyn DevelopmentAuthority) -> Result<()> {
+        let fresh = authority.lookup(&self.trust.checkout, self.game, self.profile())?;
+        if fresh.trust != self.trust || fresh.current != self.id.as_str() {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
+    /// Attach the live host reader for this operation. Discard the result when leaving the host lock.
+    /// This does not enable deployment or Play in a consumer build.
+    pub fn authorize(&self, authority: Arc<dyn DevelopmentAuthority>) -> Result<Self> {
+        self.recheck(authority.as_ref())?;
+        let mut verified = self.clone();
+        verified.authority = Some(Reader(authority));
+        Ok(verified)
+    }
+
+    fn require_authority(&self) -> Result<()> {
+        // The exchange feature exposes inert data only. It must never enable deployment or Play.
+        if !cfg!(test) {
+            return Err(Error::Blocked);
+        }
+        let reader = self.authority.as_ref().ok_or(Error::Blocked)?;
+        self.recheck(reader.0.as_ref())
+    }
+
+    /// Check the exact producer provenance document. The host reviews its build inputs separately.
+    pub fn verify_provenance(&self, bytes: &[u8]) -> Result<()> {
+        if files::hash(bytes) != self.source {
+            return Err(Error::Release("development provenance changed"));
+        }
+        Ok(())
+    }
+
+    /// Check a producer output by role, independently of any filesystem or installation.
+    pub fn verify_output(&self, role: DevelopmentRole, bytes: &[u8]) -> Result<()> {
+        let slot = match role {
+            DevelopmentRole::Runtime => Slot::D3d12,
+            DevelopmentRole::Schema => Slot::Schema,
+        };
+        let artifact = self.artifacts.iter().find(|a| a.slot == slot).ok_or(Error::Record)?;
+        artifact.check_size(bytes.len() as u64)?;
+        if files::hash(bytes) != artifact.sha256 {
+            return Err(Error::Release("development output changed"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn artifacts(&self) -> &[Artifact] {
         &self.artifacts
+    }
+}
+
+#[derive(Clone)]
+struct Reader(Arc<dyn DevelopmentAuthority>);
+
+impl std::fmt::Debug for Reader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DevelopmentAuthority")
     }
 }
 
 impl Deployment {
     /// Scope a clone of this store to one verified build. No trust is persisted.
     /// Hold the host's authority lock and discard this handle and its targets when the lock ends.
+    /// Development placement and Play remain disabled outside internal disposable tests.
     pub fn with_development(&self, build: &DevelopmentBuild) -> Self {
         let mut scoped = self.clone();
         scoped.development = Some(Arc::new(build.clone()));
@@ -194,7 +290,9 @@ impl Deployment {
     }
 
     pub(crate) fn build_for(&self, game: Game, id: &DevelopmentId) -> Result<&DevelopmentBuild> {
-        self.development.as_deref().filter(|b| b.game == game && b.id == *id).ok_or(Error::Blocked)
+        let build = self.development.as_deref().filter(|b| b.game == game && b.id == *id).ok_or(Error::Blocked)?;
+        build.require_authority()?;
+        Ok(build)
     }
 }
 
@@ -202,6 +300,7 @@ impl Source<'_> {
     /// Import authenticated producer outputs into the shared cache. Never changes the signed floor.
     /// Both build outputs must be present even on cache hits. The compiler may already be cached.
     pub fn stage_development(&self, build: &DevelopmentBuild, directory: &Path) -> Result<DevelopmentId> {
+        build.require_authority()?;
         self.store.check_store(self.game)?;
         if self.game != build.game {
             return Err(Error::Blocked);

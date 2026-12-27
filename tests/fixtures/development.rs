@@ -4,7 +4,8 @@
 //! Separate development producer and release signer. No executable payloads.
 
 use super::*;
-use crate::{DevelopmentBuild, DevelopmentTrust, RuntimeOrigin};
+use crate::{DevelopmentAuthority, DevelopmentBuild, DevelopmentEnrollment, DevelopmentTrust, RuntimeOrigin};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use ring::signature::KeyPair;
 use serde_json::{Value, json};
 
@@ -30,8 +31,48 @@ fn evidence(game: Game, checkout: &str, generation: &str, runtime: &[u8]) -> Val
     })
 }
 
+// Match the producer's compact JSON field order, independently of serde_json's sorted Value map.
+fn encoded(manifest: &Value) -> Vec<u8> {
+    let mut fields = manifest.as_object().unwrap().clone();
+    let mut pairs = Vec::new();
+    for key in ["format", "game", "machine", "checkout", "builder", "source", "generation",
+                "profile", "contracts", "runtime", "schema"] {
+        let value = fields.remove(key).unwrap();
+        let data = if matches!(key, "runtime" | "schema") && value.as_object().unwrap().len() == 2 {
+            format!(r#"{{"size":{},"sha256":{}}}"#, value["size"], value["sha256"])
+        } else {
+            value.to_string()
+        };
+        pairs.push(format!(r#""{key}":{data}"#));
+    }
+    pairs.extend(fields.iter().map(|(key, value)| format!(r#""{key}":{value}"#)));
+    format!("{{{}}}", pairs.join(",")).into_bytes()
+}
+
+struct Authority {
+    game: Game,
+    current: String,
+    revoked: AtomicBool,
+}
+
+impl DevelopmentAuthority for Authority {
+    fn lookup(&self, checkout: &str, game: Game, profile: &str) -> crate::Result<DevelopmentEnrollment> {
+        if self.revoked.load(Ordering::SeqCst) || self.game != game || profile != "fast" {
+            return Err(Error::Blocked);
+        }
+        let trust = ["A", "B"].map(trust).into_iter().find(|t| t.checkout == checkout).ok_or(Error::Blocked)?;
+        Ok(DevelopmentEnrollment { trust, current: self.current.clone() })
+    }
+}
+
+fn authority(build: &DevelopmentBuild) -> Arc<Authority> {
+    Arc::new(Authority {
+        game: build.game(), current: build.id().as_str().into(), revoked: AtomicBool::new(false),
+    })
+}
+
 fn verify(pin: &DevelopmentTrust, manifest: &Value) -> crate::Result<DevelopmentBuild> {
-    let bytes = serde_json::to_vec(manifest).unwrap();
+    let bytes = encoded(manifest);
     let message = [&b"overtone.runtime.development.v1\0"[..], &bytes].concat();
     DevelopmentBuild::verify(pin, &bytes, producer().sign(&message).as_ref())
 }
@@ -43,6 +84,7 @@ fn stage(f: &Fixture, checkout: &str, generation: &str, runtime: &[u8]) -> Devel
     fs::write(dir.join(RUNTIME), runtime).unwrap();
     fs::write(dir.join("dxcompiler.dll"), COMPILER).unwrap();
     let source = f.install.store.source(f.game);
+    let build = build.authorize(authority(&build)).unwrap();
     assert_eq!(source.stage_development(&build, dir).unwrap(), *build.id());
     build
 }
@@ -51,8 +93,11 @@ fn select(build: &DevelopmentBuild) -> Intent {
     Intent::SelectDevelopment { build: build.id().clone() }
 }
 
-fn bind(f: &mut Fixture, build: &DevelopmentBuild) {
-    f.install = f.install.store.with_development(build).target(f.install.id()).unwrap();
+fn bind(f: &mut Fixture, build: &DevelopmentBuild) -> Arc<Authority> {
+    let reader = authority(build);
+    let authorized = build.authorize(reader.clone()).unwrap();
+    f.install = f.install.store.with_development(&authorized).target(f.install.id()).unwrap();
+    reader
 }
 
 #[test]
@@ -60,8 +105,15 @@ fn development_requires_separate_enrollment_exact_evidence_and_fixed_outputs() {
     let f = Fixture::new(Game::Wuwa);
     let pin = trust("A");
     let manifest = evidence(f.game, "A", "1", b"runtime");
-    let bytes = serde_json::to_vec(&manifest).unwrap();
+    let bytes = encoded(&manifest);
     assert!(DevelopmentBuild::verify(&pin, &bytes, producer().sign(&bytes).as_ref()).is_err());
+    let reordered = serde_json::to_vec(&manifest).unwrap();
+    let message = [&b"overtone.runtime.development.v1\0"[..], &reordered].concat();
+    assert!(DevelopmentBuild::verify(&pin, &reordered, producer().sign(&message).as_ref()).is_err());
+    let ordered = String::from_utf8(bytes.clone()).unwrap().replace("\"settings\":3", "\"settings\":3,\"profile\":2");
+    let message = [&b"overtone.runtime.development.v1\0"[..], ordered.as_bytes()].concat();
+    let build = DevelopmentBuild::verify(&pin, ordered.as_bytes(), producer().sign(&message).as_ref()).unwrap();
+    assert_eq!(build.contracts()["profile"], 2);
     assert!(verify(&trust("B"), &manifest).is_err());
     let wrong = DevelopmentTrust { public_key: signer().public_key().as_ref().try_into().unwrap(), ..trust("A") };
     assert!(verify(&wrong, &manifest).is_err());
@@ -69,6 +121,7 @@ fn development_requires_separate_enrollment_exact_evidence_and_fixed_outputs() {
         ("extra", json!("path")), ("builder", json!(files::hash(b"other"))),
         ("contracts", json!({"settings": 4})), ("contracts", json!({})), ("game", json!("example")),
         ("machine", json!("linux")), ("generation", json!("version")), ("profile", json!("other")),
+        ("profile", json!("dev")), ("contracts", json!({"settings": 3, "bad key": 1})),
         ("schema", json!({"size":1,"sha256":files::hash(b"s"),"name":"d3d12.dll"})),
         ("runtime", json!({"size":0,"sha256":files::hash(b"")})),
     ] {
@@ -83,6 +136,8 @@ fn development_requires_separate_enrollment_exact_evidence_and_fixed_outputs() {
     let dir = f.temp.path();
     let store = &f.install.store;
     let source = store.source(f.game);
+    assert!(matches!(source.stage_development(&build, dir), Err(Error::Blocked)));
+    let build = build.authorize(authority(&build)).unwrap();
     fs::write(dir.join("dxcompiler.dll"), b"foreign").unwrap();
     fs::write(dir.join(RUNTIME), b"runtime").unwrap();
     fs::write(dir.join(SCHEMA), b"schema").unwrap();
@@ -236,7 +291,15 @@ fn development_play_binds_exact_build_route_and_live_files() {
         plain.configure(paths.edit, &paths.revision).unwrap();
         let a = stage(&f, "A", "1", b"dev");
         let b = stage(&f, "B", "1", b"dev");
-        bind(&mut f, &a);
+        let enrollment = bind(&mut f, &a);
+        let plan = f.install.plan(select(&a)).unwrap();
+        let revoked = a.authorize(enrollment.clone()).unwrap();
+        enrollment.revoked.store(true, Ordering::SeqCst);
+        assert!(f.install.store.source(game).stage_development(&revoked, f.temp.path()).is_err());
+        assert!(f.install.review(select(&a)).is_err());
+        assert!(plan.apply(&f.install).is_err());
+        assert!(f.status().origin().is_none());
+        let enrollment = bind(&mut f, &a);
         f.commit(select(&a));
         let install = &f.install;
         let base = f.temp.path();
@@ -257,13 +320,22 @@ fn development_play_binds_exact_build_route_and_live_files() {
         assert!(install.prepare_development(b.id()).is_err());
         assert!(plain.prepare_development(a.id()).is_err());
         let hold = install.prepare_development(a.id()).unwrap();
+        enrollment.revoked.store(true, Ordering::SeqCst);
+        assert!(install.begin_launch(&hold.token, valid.clone()).is_err());
+        plain.cancel(&hold.token).unwrap();
+        assert!(install.prepare_development(a.id()).is_err());
+        assert!(install.review(Intent::Repair).is_err());
+        assert!(plain.review(Intent::Remove).unwrap().plan.ready());
+        let enrollment = bind(&mut f, &a);
+        let install = &f.install;
+        let hold = install.prepare_development(a.id()).unwrap();
         let other = plain.store.with_development(&b).target(plain.id()).unwrap();
         assert!(other.begin_launch(&hold.token, valid.clone()).is_err());
         assert!(install.begin_dispatch(&hold.token).is_err());
         assert!(install.begin_launch(&hold.token, launch).is_err());
         assert!(plain.begin_launch(&hold.token, valid.clone()).is_err());
         assert!(install.plan(Intent::Remove).is_err());
-        assert!(plain.store.source(game).stage_development(&a, base).is_err());
+        assert!(install.store.source(game).stage_development(&a, f.temp.path()).is_err());
         let dll = f.bin.join("d3d12.dll");
         fs::write(&dll, b"changed").unwrap();
         assert!(install.begin_launch(&hold.token, valid.clone()).is_err());
@@ -276,6 +348,14 @@ fn development_play_binds_exact_build_route_and_live_files() {
         if cfg!(windows) && game == Game::Wuwa {
             let approved = install.review_development_play(&implicit).unwrap();
             assert_eq!(approved.build, *a.id());
+            let hold = install.prepare_development_play(&approved).unwrap();
+            enrollment.revoked.store(true, Ordering::SeqCst);
+            assert!(install.begin_external_play(&hold.token, &implicit).is_err());
+            plain.cancel(&hold.token).unwrap();
+            assert!(install.prepare_development_play(&approved).is_err());
+            bind(&mut f, &a);
+            let install = &f.install;
+            let approved = install.review_development_play(&implicit).unwrap();
             let hold = install.prepare_development_play(&approved).unwrap();
             assert!(install.begin_dispatch(&hold.token).is_err());
             assert!(install.begin_external_play(&hold.token, &["-dx12".into(), implicit[0].clone()]).is_err());

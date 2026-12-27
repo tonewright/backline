@@ -10,6 +10,9 @@ readme = "README.md"
 publish = false
 autobins = false
 
+[features]
+development-fixtures = []
+
 [dependencies]
 prelude-launch = { git = "https://github.com/tonewright/prelude", rev = "418ceeac7d545e23ff9c85df0093d6e5827342af" }
 memchr = "2"

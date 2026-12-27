@@ -52,7 +52,11 @@ pub use activation::Activation;
 pub use bundle::{Collection, Runtime};
 pub use graphics::{Conflict, GraphicsApi, GraphicsTool, LaunchProfile, Resource};
 pub use access::{ReadGuard, Registration};
-pub use development::{DevelopmentBuild, DevelopmentId, DevelopmentTrust, RuntimeOrigin};
+pub use development::{DevelopmentAuthority, DevelopmentBuild, DevelopmentEnrollment, DevelopmentId,
+                      DevelopmentRole, DevelopmentTrust, RuntimeOrigin};
+/// Inert producer exchange vectors. Contains public test keys only. Grants no runtime authority.
+#[cfg(feature = "development-fixtures")]
+pub const DEVELOPMENT_VECTORS: &str = include_str!("../tests/fixtures/development-v1.json");
 pub use discovery::{DiscoveryGuard, LookupGuard};
 pub use cache::Eviction;
 pub use catalog::{DiscoveryHints, Environment, Game, Placement, Requirements, RuntimeLayout, Target, View};

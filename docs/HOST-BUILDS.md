@@ -8,10 +8,12 @@ Backline verifies the signed selection, lengths, digests and compiler pin.
 [Review and stage](CATALOG.md) that release through the shared store. Use
 Install for a clean target or an approved Ensure to change a managed release.
 
-Development runtimes require the local API below. Backline v0.1.0 and
-`28035ef` only support signed releases. Stagehand's `Installed::Development`
-alone carries no placement authority. Upgrade all participating hosts before
-using this feature. Older readers must stop on a development receipt.
+**Development staging, placement and Play are disabled in consumer builds.**
+The local exchange API verifies evidence and reads current authority. The
+`development-fixtures` feature only adds inert vectors. Only Backline's internal
+tests exercise development deployment. Keep host actions unavailable pending
+producer, consumer and enrollment agreement. Stagehand's `Installed::Development`
+alone carries no placement authority. Older readers must stop on a development receipt.
 
 ## Start a current signed ZZZ binding on Windows
 
@@ -64,32 +66,72 @@ Keep approval, key material and output snapshots private. Retire the enrollment
 when a pooled path is reused. Trusting a host executable alone says nothing
 about the DLL. Never accept trust anchors from a request, worktree or manifest.
 
-1. Under the product reference lock, load fresh `DevelopmentTrust` from that
-   enrollment. It contains the raw 32-byte Ed25519 `public_key` and the independent
-   `checkout` and `builder` SHA-256 pins. Reject revoked or ambiguous evidence.
-2. Call `DevelopmentBuild::verify(&trust, manifest, signature)?`. Check
-   `game()`, `source_digest()`, `generation()`, `profile()`, `contracts()`,
-   `artifacts()` and `id()` against the exact approved output and host state.
-   Enforce all product contracts and cross-host references in Stagehand.
-3. Stage with `store.source(game).stage_development(&build, &directory)?`.
-   Use `at_catalog(&accepted)` when reconciling an observed signed floor.
-   Backline verifies the fixed outputs, including on cache hits. Supply
-   `dxcompiler.dll` if the independently pinned compiler is missing from cache.
-   A development import cannot create, advance or lower the signed floor.
-4. For each trusted operation use `store.with_development(&build)` and reopen
-   the same installation ID on that temporary handle. This grants access to
-   exactly one verified build in the existing store. Keep all derived handles
-   inside the host trust lock. Discard them before waiting for consent.
-   Recheck enrollment, exact build ID, product state and consent on return,
-   before applying and again before reserving or consuming a launch.
-   Backline cannot observe revocation in a separate host registry.
+1. Under the host product reference lock, use the independently selected
+   checkout instance, game and profile to open the protected enrollment.
+   Require one active record with the approved private home, current physical
+   checkout instance, builder and Ed25519 public key. Decode the enrolled
+   `public_key` hex to 32 bytes. Construct `DevelopmentTrust` with that key
+   and the enrolled `checkout` and `builder` digests. Never use a bundle
+   to select its own authority.
+2. Hold the producer's `inventory.lock` through the operation. Read
+   `current/<game>/<profile>` as exactly 64 lowercase hex characters.
+   Read only that immutable `objects/<id>` beneath the enrolled home.
+   Refuse links, aliases, missing evidence and uncertain publication. Never
+   search for an alternative build, fall back to another generation or take
+   the most recent file. Backline never discovers producer homes.
+3. Call `DevelopmentBuild::verify(&trust, manifest, signature)?` on the exact
+   `manifest.json` and raw `manifest.sig`. Compare `id().as_str()`, `game()`,
+   `profile()`, `generation()`, `source_digest()` and `contracts()` with the
+   current selection, host approval and product requirements. Call
+   `verify_provenance(bytes)` on the exact `provenance.json` bytes. The host
+   reviews its contents and build policy. Call `verify_output(role, bytes)`
+   for both `DevelopmentRole::Runtime` and `DevelopmentRole::Schema`.
+4. Implement `DevelopmentAuthority::lookup(checkout, game, profile)` in the
+   trusted host. Read the protected enrollment and current pointer afresh
+   under the existing locks. Return `DevelopmentEnrollment { trust, current }`
+   or an error. Never use the expected ID as the lookup result. The callback
+   must not acquire locks or call Backline. `build.recheck(&reader)?` compares
+   all three pins and the exact current ID. `build.authorize(Arc::new(reader))?`
+   also attaches the reader to a temporary verified handle. Only the host can
+   detect enrollment revocation. A signature remains verifiable after revocation.
+5. Reject missing, revoked or ambiguous authority, a replaced builder or key,
+   an invalidated checkout, a moved current pointer and an unavailable lock.
+   Revoke before returning a pooled worktree. Require new enrollment and a
+   fresh generation on reuse. Discard handles before releasing either lock,
+   waiting for consent or crossing a restart. Repeat the checks at review,
+   staging, apply, Play reservation and consumption. A failed check blocks
+   development use. Preserve matching rollback, safe removal, observation
+   and explicit signed return.
+
+### Use the portable exchange
+
+Enable `development-fixtures` on the **test dependency**. Read
+`backline_deploy::DEVELOPMENT_VECTORS` or `stagehand::backline::DEVELOPMENT_VECTORS`.
+The feature embeds the [exchange file](../tests/fixtures/development-v1.json).
+It adds no producer code or private keys. The [consumer test](../tests/development_exchange.rs)
+uses only the public verifier. No sibling repository is required.
+
+The outer JSON envelope is test transport. For each game, use `enrollment`
+only to seed a separate simulated registry. Decode `builds[i].signature` from
+lowercase hex. Pass the UTF-8 bytes of the decoded `manifest` string directly
+to the verifier. Never reserialize it. The shared `inputs` strings are the
+exact UTF-8 provenance, runtime and schema bytes. Both generations must
+verify against them. Move `current` from the first ID to the second, then
+retire the checkout. The first approval must become stale on the move.
+The second must fail after retirement. `modified_runtime` changes a single
+byte without changing the length. Reject it for either generation.
 
 ### Producer format
 
 Sign the ASCII bytes `overtone.runtime.development.v1` followed by one NUL
-byte and the exact UTF-8 manifest bytes. Use a separate development key.
-Pass the raw detached 64-byte Ed25519 signature. The manifest is a JSON object
-of at most 16 KiB. All digests and generation IDs use 64 lowercase hex digits.
+byte and the exact UTF-8 manifest bytes. Pass the raw detached 64-byte
+Ed25519 signature. Use compact `JSON.stringify` encoding, no BOM, whitespace
+or trailing newline, and the field order below. Use `size` then `sha256` in
+both role objects. Preserve contract insertion order. Contract names match
+`[a-z][a-z0-9_-]*` and must be unique. The manifest limit is 16 KiB.
+Digests and generation IDs are 64 lowercase hex digits. The ID is SHA-256
+of the raw 32-byte public key followed by the complete signed message,
+including its domain and NUL byte.
 
 | Field | Required value |
 | --- | --- |
@@ -98,9 +140,9 @@ of at most 16 KiB. All digests and generation IDs use 64 lowercase hex digits.
 | `machine` | `windows-x86_64` |
 | `checkout` | Enrolled checkout instance digest, independent of path |
 | `builder` | Approved builder digest |
-| `source` | Digest of the reviewed source and build inputs, including local edits, dependencies and toolchain |
+| `source` | SHA-256 of exact `provenance.json` bytes covering the reviewed source and build inputs |
 | `generation` | Unique ID of this build invocation, even for identical outputs |
-| `profile` | `dev`, `fast`, `measure` or `release`. All four are development builds here. |
+| `profile` | `fast`, `measure` or `release`. All three are development builds here. |
 | `contracts` | Object mapping contract names to unsigned 32-bit numbers. Include `settings` and match all known pins. |
 | `runtime` | Object with `size` in bytes and `sha256` of `overtone-d3d12-runtime.dll` |
 | `schema` | Object with `size` and `sha256` of `overtone.settings.json` |
@@ -112,6 +154,14 @@ The compiler, alternate modules, paths and trust settings cannot be added
 to this manifest. See the [fixture producer](../tests/fixtures/development.rs).
 
 ## Review and checkpoint a switch
+
+The following operations describe the internal disposable tests. They do
+not enable a consumer deployment. The verified build with its attached
+authority goes to `store.source(game).stage_development(&build, &directory)`
+and `store.with_development(&build)`. Reopen the same installation ID.
+Both producer outputs must be present even on cache hits. The independently
+pinned compiler may come from cache. Development never updates the signed
+catalog. A supplied `at_catalog` observation must still match.
 
 Use `install.review(intent)` under the ordinary read guard. Compare
 `guard.origin()`, `status.origin()` and `local.before.origin()`. Save both
@@ -146,7 +196,7 @@ interpretation. Cache objects stay protected while referenced by receipts.
 
 ## Play a development build
 
-On a fresh authorized handle, call `prepare_development(build.id())` for a
+In internal fixtures, on a fresh authorized handle, call `prepare_development(build.id())` for a
 direct tokenized Windows or UMU launch. Consume with `begin_launch`. Apply the
 same graphics, tier and observation rules as for signed Play. For Windows
 WuWa manual Play, use `review_development_play(&options)`, bind the full

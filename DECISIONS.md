@@ -13,6 +13,7 @@
 | Recover a registration after a lost reply | [Reserved ID](docs/PLACEMENT.md#recover-a-registration) |
 | Restore originals or recover a failed launch | [Placement and recovery](docs/PLACEMENT.md) |
 | Deploy Standalone for WuWa and ZZZ | [ONE-WAY-IN](docs/ONE-WAY-IN.md) |
+| Verify inert producer evidence without a sibling checkout | [Portable exchange](docs/HOST-BUILDS.md#use-the-portable-exchange) |
 | Check local build support and resume ZZZ Play | [Host builds](docs/HOST-BUILDS.md) |
 | Review manual Play on a current Standalone binding | [Current binding API](docs/INTEGRATION.md#review-routine-manual-play) |
 | Review a replaced directory or interrupted deployment | [Registration and recovery](docs/PLACEMENT.md#review-a-replaced-directory) |
