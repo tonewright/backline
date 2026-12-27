@@ -1,5 +1,8 @@
 # Stagehand catalog handoff
 
+Tested Backline revision `6575bd3e7497d050259163eaa6a160661f601c1a` on local branch
+`codex/wuwa-custody`. All nine catalog fixture tests passed on Windows and Linux.
+
 For Stagehand `e3e747c7169e6da0acf904a7b3c917168711ddc4`. Use a local path
 dependency in a disposable checkout. Keep the production dependency pin unchanged
 until the revision is available upstream.
@@ -15,6 +18,9 @@ after return. No game selection, registration or idle check is needed.
 | `Ok(None)` | No acceptance record. Other trusted stores can still impose a floor. |
 | `Ok(Some(c))` | Backline verified the original bytes with its trusted keys, checked the signed sequence and recomputed the digest under the shared store lock. |
 | `Err(e)` | Stop. Retry contention later. Preserve damaged state for recovery. Never convert an error to an empty floor. |
+
+An absent record cannot distinguish a new store from deletion of its history.
+Keep each store private and retain independent observations across retries.
 
 Use `c.sequence() -> u64`, `c.digest() -> &str` (lowercase SHA-256 of exact
 index bytes) and `c.signed() -> (&[u8], &str)` (index and original detached
