@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Read [verified registration status during Play](docs/INTEGRATION.md#read-registration-status-during-play)
+  without changing the hold or reading deployed files.
 - Reserve an exact reviewed registration ID before committing, then
   [recover a lost reply](docs/PLACEMENT.md#recover-a-registration) by ID.
 - Read the active runtime origin on a game-local read guard and compare

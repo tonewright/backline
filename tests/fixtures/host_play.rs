@@ -48,6 +48,7 @@ fn zzz_direct_start_resumes_only_the_saved_dispatch() {
     let idle = || Snapshot::from_names(["idle"]);
     let image = f.bin.join(f.game.images()[1]);
     fs::remove_file(&image).unwrap();
+    assert!(reopen().registration_status(&idle()).is_err());
     assert!(reopen().observe(&hold.token).is_err());
     assert_eq!(reopen().observe_with_snapshot(&session).unwrap().0, Activity::Unknown);
     assert_eq!(reopen().observe_fixture(&session, idle()).unwrap(), Activity::Unknown);
@@ -103,5 +104,80 @@ fn loose_builds_cannot_relabel_signed_standalone_or_change_the_floor() {
         f.check("2");
         f.commit(Intent::Remove);
         assert_eq!(fs::read(f.bin.join("dxcompiler.dll")).unwrap(), b"original");
+    }
+}
+
+#[test]
+fn registration_status_observes_holds_without_advancing_or_authorizing_them() {
+    #[cfg(windows)]
+    if spawned() {
+        return;
+    }
+    for game in [Game::Wuwa, Game::Zzz] {
+        let f = Fixture::new(game);
+        let install = &f.install;
+        let idle = Snapshot::from_names(["idle"]);
+        let running = Snapshot::from_names([game.images()[1]]);
+        let failed = Snapshot::failed(std::io::Error::other("scan failed"));
+        let names = || fs::read_dir(&install.store.base).unwrap()
+            .map(|entry| entry.unwrap().file_name()).collect::<std::collections::BTreeSet<_>>();
+        let before = names();
+        let (empty, status) = install.registration_status(&idle).unwrap();
+        assert_eq!(names(), before);
+        assert!(status.origin().is_none());
+        let busy = || assert!(matches!(install.registration_status(&idle), Err(Error::Busy)));
+        let registry = install.store.lock().unwrap();
+        busy();
+        drop(registry);
+        let destination = install.store.destination_lock(&install.id()[..64], true).unwrap();
+        busy();
+        drop(destination);
+        let image = install.store.image_lock(game, true).unwrap();
+        busy();
+        drop(image);
+        let paths = install.settings(Edit::Paths).unwrap();
+        install.configure(paths.edit, &paths.revision).unwrap();
+        f.fresh();
+        let guard = install.read_guard().unwrap();
+        let registration = guard.registration().unwrap();
+        assert_eq!(empty.directory_identity, registration.directory_identity);
+        let sample = |snapshot: &Snapshot, expected| {
+            let (selected, status) = install.registration_status(snapshot).unwrap();
+            assert_eq!(selected.id, install.id());
+            assert_eq!(selected.id, status.id);
+            assert_eq!(selected.target, registration.target);
+            assert_eq!(selected.directory_identity, registration.directory_identity);
+            assert_eq!(selected.view, registration.view);
+            assert_eq!(selected.view, status.view);
+            assert_eq!(selected.bindings, status.bindings);
+            assert_eq!(status.activity, expected);
+            assert_eq!(status.origin(), Some(crate::RuntimeOrigin::Signed("1".into())));
+            assert_eq!(serde_json::to_value(&status).unwrap(), serde_json::to_value(install.status(snapshot).unwrap()).unwrap());
+            status.hold_revision
+        };
+        assert_eq!(sample(&running, Activity::Running), None);
+        drop(guard);
+        let hold = install.prepare_current("1").unwrap();
+        let prepared = sample(&idle, Activity::Prepared).unwrap();
+        assert_eq!(sample(&failed, Activity::Unknown).unwrap(), prepared);
+        assert!(matches!(install.read_guard(), Err(Error::Held(Activity::Prepared))));
+        assert!(matches!(install.store.lookup_guarded(game, &empty.target.root), Err(Error::Held(_))));
+        let dispatch = install.begin_dispatch(&hold.token).unwrap();
+        let sent = sample(&idle, Activity::Unknown).unwrap();
+        assert_ne!(prepared, sent);
+        assert_eq!(sample(&running, Activity::Running).unwrap(), sent);
+        assert_eq!(sample(&idle, Activity::Unknown).unwrap(), sent);
+        assert!(matches!(install.read_guard(), Err(Error::Held(Activity::Unknown))));
+        // The dashboard sample cannot record a client sighting, clear the hold or inspect backups.
+        assert_eq!(install.observe(&dispatch.session).unwrap(), Activity::Unknown);
+        let dll = f.bin.join("d3d12.dll");
+        fs::remove_file(&dll).unwrap();
+        fs::create_dir(&dll).unwrap();
+        fs::remove_file(f.cached(b"original")).unwrap();
+        assert_eq!(sample(&idle, Activity::Unknown).unwrap(), sent);
+        fs::rename(&f.library, f.temp.path().join("old-library")).unwrap();
+        fs::create_dir(&f.library).unwrap();
+        assert!(matches!(install.registration_status(&idle), Err(Error::Stale)));
+        install.reconcile_cancelled(&sent).unwrap();
     }
 }

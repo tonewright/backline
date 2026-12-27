@@ -2,14 +2,14 @@
 
 ## Verify Standalone deployment
 
-Backline passed 117 tests on Windows and 121 on Linux under WSL, including
+Backline passed 118 tests on Windows and 122 on Linux under WSL, including
 eight doctests per platform. Both runs passed Clippy, rustdoc, both Rust
 examples and nine catalog checks. The tests use temporary
 directories, a test signer and inert files. Live games and production
 release files require separate verification.
 
 Run the full suite with `cargo test --locked` or the signed fixture
-tests (52 on Windows and 51 on Linux) with `cargo test --locked --lib one_way`. Add `--offline` when
+tests (53 on Windows and 52 on Linux) with `cargo test --locked --lib one_way`. Add `--offline` when
 dependencies are cached. See [contributing](../CONTRIBUTING.md) for
 the remaining checks.
 
@@ -32,6 +32,12 @@ receipt generation, then update and remove a signed release. On Windows the
 ZZZ test drops the bound request before start, reopens the store without the
 client file and simulates client sightings and scan failure. The [host guide](HOST-BUILDS.md)
 covers the corresponding launch and restart calls.
+
+Run `cargo test --locked --offline --lib registration_status` to exercise
+read-only samples before and during holds on both games. Simulated running
+and failed scans leave the dispatch untouched. The interruption, replacement
+and attached prefix fixtures also check refusal during recovery, quarantine
+and mapping changes.
 
 ## Verify the producer exchange
 

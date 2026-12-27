@@ -269,6 +269,7 @@ fn origin_evidence_must_match_the_receipt_and_legacy_approvals_remain_recoverabl
     let before = f.inventory();
     let plan = f.install.plan(Intent::Remove).unwrap();
     interrupt_first_write(&f, &plan);
+    assert!(matches!(f.install.registration_status(&Snapshot::capture()), Err(Error::RecoveryRequired)));
     let partial = f.inventory();
     assert_ne!(before, partial);
     let path = f.install.store.base.join(format!("{}.json", &f.install.id()[..64]));

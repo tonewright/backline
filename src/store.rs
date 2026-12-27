@@ -255,12 +255,18 @@ impl Installation {
 
     pub(crate) fn opened(&self, record: &Record, restoring: bool) -> Result<Opened> {
         self.store.idle(record.target.game)?;
-        let opened = if restoring {
-            let (dir, identity) = record.target.destination()?;
-            Opened { dir, identity, view: record.view.clone() }
-        } else {
-            record.target.open(&self.store.base)?
-        };
+        if !restoring {
+            return self.verified_target(record);
+        }
+        let (dir, identity) = record.target.destination()?;
+        if identity != record.identity {
+            return Err(Error::Stale);
+        }
+        Ok(Opened { dir, identity, view: record.view.clone() })
+    }
+
+    pub(crate) fn verified_target(&self, record: &Record) -> Result<Opened> {
+        let opened = record.target.open(&self.store.base)?;
         if opened.identity != record.identity || opened.view != record.view {
             return Err(Error::Stale);
         }
@@ -269,7 +275,10 @@ impl Installation {
 
     /// Read cached metadata with a shared process snapshot. Never grants permission to mutate.
     pub fn status(&self, snapshot: &Snapshot) -> Result<Status> {
-        let record = self.record()?;
+        self.status_from(self.record()?, snapshot)
+    }
+
+    pub(crate) fn status_from(&self, record: Record, snapshot: &Snapshot) -> Result<Status> {
         let (activity, hold_revision) = self.store.activity(record.target.game, snapshot)?;
         Ok(Status {
             id: self.id.clone(),
