@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         game: Game::Example, root, library,
         placement: Placement::GameLocal, environment: Environment::Windows,
     })?;
-    store.stage(Game::Example, "demo-1", scratch.path())?;
+    store.source(Game::Example).stage("demo-1", scratch.path())?;
     let intent = Intent::Ensure { release: "demo-1".into() };
     let preview = install.plan(intent)?;
     println!("{}", serde_json::to_string_pretty(&preview)?);

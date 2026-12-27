@@ -41,7 +41,7 @@ fn with_placement(placement: Placement) -> Fixture {
     };
     let install = store.register(target.clone()).unwrap();
     for release in ["demo-1", "demo-2"] {
-        store.stage(Game::Example, release, scratch.path()).unwrap();
+        store.source(Game::Example).stage(release, scratch.path()).unwrap();
     }
     Fixture { _scratch: scratch, state, target, store, install, slot }
 }
@@ -381,11 +381,11 @@ fn shared(placement: Placement) {
 fn acquisition_and_commit_cancellation_are_resumable() {
     let f = fixture();
     let store = Deployment::open(f._scratch.path().join("fresh")).unwrap();
-    let missing = || store.missing(Game::Example, "demo-1").unwrap();
+    let missing = || store.source(Game::Example).missing("demo-1").unwrap();
     assert_eq!(missing().len(), 1);
-    let result = store.stage_with_progress(Game::Example, "demo-1", &f.state, |_| false);
+    let result = store.source(Game::Example).stage_with_progress("demo-1", &f.state, |_| false);
     assert!(matches!(result, Err(Error::Cancelled)));
-    store.stage(Game::Example, "demo-1", &f.state).unwrap();
+    store.source(Game::Example).stage("demo-1", &f.state).unwrap();
     assert!(missing().is_empty());
     let plan = f.install.plan(ensure("demo-1")).unwrap();
     let result = f.install.apply_with_progress(plan.intent.clone(), &plan.revision, |file| {
@@ -400,15 +400,15 @@ fn acquisition_and_commit_cancellation_are_resumable() {
 #[test]
 fn eviction_observes_new_receipts_and_never_touches_exported_files() {
     let f = fixture();
-    let preview = || f.store.eviction(Game::Example, "demo-1").unwrap();
+    let preview = || f.store.source(Game::Example).eviction("demo-1").unwrap();
     let before = preview();
     assert_eq!(before.bytes, 6);
     let export = f.store.export(Game::Example, "demo-1").unwrap();
     apply(&f.install, ensure("demo-1"));
-    assert!(matches!(f.store.evict(Game::Example, "demo-1", &before.revision), Err(Error::Stale)));
+    assert!(matches!(f.store.source(Game::Example).evict("demo-1", &before.revision), Err(Error::Stale)));
     assert!(preview().objects.is_empty());
     apply(&f.install, Intent::Remove);
-    f.store.evict(Game::Example, "demo-1", &preview().revision).unwrap();
+    f.store.source(Game::Example).evict("demo-1", &preview().revision).unwrap();
     assert_eq!(fs::read(export.join("backline-example.txt")).unwrap(), b"demo-1");
-    assert_eq!(f.store.missing(Game::Example, "demo-1").unwrap().len(), 1);
+    assert_eq!(f.store.source(Game::Example).missing("demo-1").unwrap().len(), 1);
 }

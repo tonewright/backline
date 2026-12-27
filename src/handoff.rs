@@ -139,16 +139,16 @@ impl Installation {
     }
 
     /// Reserve only the reviewed current binding.
-    /// Only [Self::begin_external_current] can consume this token.
-    pub fn prepare_external_current(&self, review: &crate::ExternalCurrentReview) -> Result<Reservation> {
-        let request = Request { play: Some(ExternalPlay::ReserveCurrent(review)), ..Request::default() };
+    /// Only [Self::begin_external_play] can consume this token.
+    pub fn prepare_external_play(&self, review: &crate::ExternalPlayReview) -> Result<Reservation> {
+        let request = Request { play: Some(ExternalPlay::Reserve(review)), ..Request::default() };
         self.current(&review.release, request)
     }
 
     /// Recheck current deployment and fresh route options before one manual Play.
     /// Save the session and start observing before inviting the operator to press Play.
-    pub fn begin_external_current(&self, token: &str, current_options: &[String]) -> Result<Dispatch> {
-        let request = Request { play: Some(ExternalPlay::DispatchCurrent(current_options)), ..Request::default() };
+    pub fn begin_external_play(&self, token: &str, current_options: &[String]) -> Result<Dispatch> {
+        let request = Request { play: Some(ExternalPlay::Dispatch(current_options)), ..Request::default() };
         self.authorize(token, request, None)
     }
 

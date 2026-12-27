@@ -9,21 +9,20 @@ No DXGI or startup module is installed. See [placement](PLACEMENT.md).
 
 ## Acquire and preview
 
-Explicit and default acquisition use the same release. The following example
+Backline selects the runtime from the game description. This example
 assumes a trusted local import containing all artifacts. For two catalog stores
 use [bound acquisition](INTEGRATION.md#bind-acquisition-to-a-reviewed-catalog).
 
 ```rust
 use std::path::Path;
-use backline_deploy::{Deployment, Game, Installation, Intent, Plan, Result, RuntimeLayout};
+use backline_deploy::{Deployment, DeploymentReview, Game, Installation, Intent, Result};
 
 fn preview(store: &Deployment, game: Game, install: &Installation,
-           version: &str, import: &Path) -> Result<Plan> {
-    let layout = RuntimeLayout::Standalone;
-    let source = store.source(game, Some(layout))?;
+           version: &str, import: &Path) -> Result<DeploymentReview> {
+    let source = store.source(game);
     source.resolve(version, import)?;
     source.stage(version, import)?;
-    install.plan(Intent::Install { release: version.to_owned(), layout })
+    install.review(Intent::Install { release: version.to_owned() })
 }
 ```
 

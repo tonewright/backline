@@ -8,7 +8,7 @@
 | Find and guard installations, register and deploy | [Launcher integration](docs/INTEGRATION.md) |
 | Reconcile signed catalogs and stage a reviewed release | [Stagehand catalog handoff](docs/CATALOG.md) |
 | Bind an external runtime to a runner or Prelude launch | [External activation](docs/ACTIVATION.md) |
-| Review explicit WuWa and ZZZ file inventories | [Game-local previews](docs/PROTOCOL.md#review-changes) |
+| Review WuWa and ZZZ file inventories | [Joint review](docs/CATALOG.md#shared-native-deployment-preview) and [game-local previews](docs/PROTOCOL.md#review-changes) |
 | Look up a JSON request or error | [CLI reference](docs/PROTOCOL.md) |
 | Restore originals or recover a failed launch | [Placement and recovery](docs/PLACEMENT.md) |
 | Deploy Standalone for WuWa and ZZZ | [ONE-WAY-IN](docs/ONE-WAY-IN.md) |

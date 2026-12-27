@@ -20,7 +20,7 @@ external session to the host. It never downloads, elevates or starts the game.
 ## Keep policy in the catalog
 
 The public `Game` selects a compiled description. The CLI serializes `Game::ALL`
-and asks each entry for its local layouts. A schema test compares the list
+and checks `supports_standalone`. A schema test compares the game list
 with the JSON contract. The example is a disposable fixture. Exclude it from
 a product picker. Settings coordination checks all descriptions sharing the
 runtime profile.

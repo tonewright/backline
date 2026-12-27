@@ -19,7 +19,7 @@ fn stagehand_reverifies_backline_after_selection_and_refusal() {
     let f = Fixture::new(Game::Wuwa);
     let dir = f.temp.path();
     let store = &f.install.store;
-    let source = store.source(Game::Wuwa, Some(Standalone)).unwrap();
+    let source = store.source(Game::Wuwa);
     let key = signer();
     let public = key.public_key().as_ref();
     f.publish(&document(41));

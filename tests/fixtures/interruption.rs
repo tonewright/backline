@@ -37,7 +37,7 @@ fn interrupt(f: &Fixture, intent: Intent) {
             let pending = reopened.pending_deployment().unwrap().unwrap();
             assert_eq!(pending.revision.as_ref(), Some(&plan.revision));
             assert!(matches!(reopened.preflight_external(&["-krqlv=sd".into()]), Err(Error::RecoveryRequired)));
-            assert!(matches!(reopened.review_external_current(&["-krqlv=sd".into()]), Err(Error::RecoveryRequired)));
+            assert!(matches!(reopened.review_external_play(&["-krqlv=sd".into()]), Err(Error::RecoveryRequired)));
             if boundary == "synced" {
                 STOP.set(Some((0, "synced")));
                 assert!(catch_unwind(|| reopened.recover()).is_err());
@@ -57,9 +57,9 @@ fn interrupt(f: &Fixture, intent: Intent) {
 fn reopening_after_every_durable_boundary_restores_the_prior_receipt_and_bytes() {
     let f = Fixture::new(Game::Wuwa);
     let initial = f.inventory();
-    f.stage(Standalone, "1");
-    f.stage(Standalone, "2");
-    interrupt(&f, Intent::Install { layout: Standalone, release: "1".into() });
+    f.stage("1");
+    f.stage("2");
+    interrupt(&f, Intent::Install { release: "1".into() });
     interrupt(&f, Intent::Ensure { release: "2".into() });
     interrupt(&f, Intent::Remove);
     assert_eq!(initial, f.inventory());
@@ -69,8 +69,8 @@ fn reopening_after_every_durable_boundary_restores_the_prior_receipt_and_bytes()
 fn standalone_only_journals_recover_the_approved_install_and_last_removal() {
     let f = Fixture::new(Game::Zzz);
     let initial = f.inventory();
-    f.stage(Standalone, "1");
-    interrupt(&f, Intent::Install { layout: Standalone, release: "1".into() });
+    f.stage("1");
+    interrupt(&f, Intent::Install { release: "1".into() });
     interrupt(&f, Intent::Remove);
     assert_eq!(initial, f.inventory());
 }
@@ -82,8 +82,8 @@ fn final_readback_checks_support_and_forbidden_modules_before_committing() {
         (Game::Zzz, "dxcompiler.dll"), (Game::Zzz, "dxgi.dll"),
     ] {
         let f = Fixture::new(game);
-        f.fresh(Standalone);
-        f.stage(Standalone, "2");
+        f.fresh();
+        f.stage("2");
         let before = f.inventory();
         let update = Intent::Ensure { release: "2".into() };
         let plan = f.install.plan(update.clone()).unwrap();
@@ -147,9 +147,9 @@ fn observed_proxy_names_do_not_grant_standalone_only_receipts_ownership() {
 
     for explicit in [false, true] {
         let f = Fixture::new(Game::Zzz);
-        f.stage(Standalone, "1");
+        f.stage("1");
         if explicit {
-            f.commit(Intent::Install { layout: Standalone, release: "1".into() });
+            f.commit(Intent::Install { release: "1".into() });
         } else {
             f.commit(Intent::Ensure { release: "1".into() });
         }
@@ -204,7 +204,7 @@ fn older_transfers_and_proxy_receipts_never_authorize_changes_or_recovery() {
         assert!(matches!(f.install.plan(Intent::Remove), Err(Error::Record)), "{scenario}");
         assert!(matches!(f.install.recover(), Err(Error::Record)));
         assert!(f.install.prepare_current("1").is_err());
-        assert!(store.eviction(f.game, "1").is_err());
+        assert!(store.source(f.game).eviction("1").is_err());
         assert_eq!(fs::read(&path).unwrap(), bytes);
         assert_eq!(fs::read(&original).unwrap(), b"original");
         assert_eq!(f.inventory(), before);
@@ -218,7 +218,7 @@ fn older_transfers_and_proxy_receipts_never_authorize_changes_or_recovery() {
 fn existing_standalone_receipts_survive_the_switch_without_adoption() {
     for game in [Game::Wuwa, Game::Zzz] {
         let f = Fixture::new(game);
-        f.fresh(Standalone);
+        f.fresh();
         let path = f.install.store.base.join(format!("{}.json", &f.install.id()[..64]));
         let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         record["current"]["external"] = serde_json::Value::Null;
@@ -228,7 +228,7 @@ fn existing_standalone_receipts_survive_the_switch_without_adoption() {
             record["current"].as_object_mut().unwrap().remove("layout");
         }
         fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
-        f.check(Standalone, "1");
+        f.check("1");
         let plan = f.install.plan(Intent::Ensure { release: "1".into() }).unwrap();
         assert!(plan.ready() && !plan.changed());
         let inventory = plan.local.unwrap();

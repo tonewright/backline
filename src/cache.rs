@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use cap_std::fs::Dir;
 use serde::Serialize;
 
-use crate::{Artifact, Deployment, Error, Game, Result, files};
+use crate::{Artifact, Error, Result, files};
 
 // Missing and damaged objects can be fetched again. A signed length mismatch is inconsistent
 // metadata even when the bytes have the expected digest.
@@ -47,18 +47,6 @@ pub struct Eviction {
     pub bytes: u64,
     /// Approval required to remove this exact set.
     pub revision: String,
-}
-
-impl Deployment {
-    /// Preview eviction of verified artifacts belonging to one accepted release.
-    pub fn eviction(&self, game: Game, version: &str) -> Result<Eviction> {
-        self.source(game, None)?.eviction(version)
-    }
-
-    /// Remove only reviewed, reproducible objects from the default release.
-    pub fn evict(&self, game: Game, version: &str, revision: &str) -> Result<()> {
-        self.source(game, None)?.evict(version, revision)
-    }
 }
 
 impl crate::Source<'_> {

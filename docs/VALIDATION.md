@@ -2,7 +2,7 @@
 
 ## Verify Standalone deployment
 
-The local Standalone revision passed 101 tests on Windows and 106 on
+The local Standalone revision passed 106 tests on Windows and 111 on
 Linux under WSL, including seven doctests on each platform. Clippy, rustdoc,
 the Rust and Python examples and nine catalog checks passed on both hosts.
 These are disposable fixture results. The full Stagehand and Overtone
@@ -11,12 +11,12 @@ callers still need to switch to the [new API](CATALOG.md).
 Use `cargo test --locked --offline` and the [Clippy command](../CONTRIBUTING.md).
 Run
 `cargo test --locked --offline --lib one_way` for just the signed fixture
-suite. It uses disposable roots, a test-only signer and inert artifacts.
+suite. All 40 tests passed on each platform. It uses disposable roots, a test-only signer and inert artifacts.
 
 | Coverage | Fixtures |
 | --- | --- |
-| Both games, default and explicit installs, updates, tools and stale approvals | [Standalone](../tests/fixtures/one_way.rs) |
-| Inventories, borrowed dependencies, original restoration and last removal | [Previews](../tests/fixtures/standalone_preview.rs) |
+| Both games, Install and Ensure, updates, tools and stale approvals | [Standalone](../tests/fixtures/one_way.rs) |
+| Joint review, parked tools, borrowed dependencies, original restoration and last removal | [Previews](../tests/fixtures/standalone_preview.rs) |
 | Durable journal boundaries, invalid records, unsupported transfers and plain receipts | [Interruption](../tests/fixtures/interruption.rs) |
 | Quarantine, replacement and reactivation | [Replacement](../tests/fixtures/replacement.rs) |
 | Registry exclusion across processes, aliases and shared store enforcement | [Registration](../tests/fixtures/registration.rs) |
@@ -39,8 +39,9 @@ Run `cargo test --locked --offline --lib accepted_catalog` in Backline for the
 `python tools/check_catalog.py ../stagehand` for the same tests and an
 [exchange with Stagehand](../tests/fixtures/catalog_exchange.rs). Use `python3`
 on Linux. The script reads two files from the local Stagehand commit
-`d634d90d70cc40d1f73e794d3b22dde3c797ac2c` and builds a disposable Backline
-test copy offline. It needs cached dependencies. No helper, downloads, game
+`26a6eece32bb6e26faee344fe3fc90d8854b786b` and builds a disposable Backline
+test copy offline. The index crate is unchanged at Stagehand `ca36b08`.
+The check needs cached dependencies. No helper, downloads, game
 files, external signing keys or Stagehand worktree changes are needed.
 
 The nine tests cover absent and malformed state, contention, signed byte and
@@ -64,10 +65,25 @@ On Windows use `python` and append `.exe` to the executable.
 This separate script requires external release material. Inert test results
 do not establish production runtime compatibility or host cutover.
 
-The benchmark results below are historical measurements from before the
-Standalone-only change.
-
 ## Measure local costs
+
+Use `cargo bench --locked --offline --bench plan`. In the same optimized
+build, each path reviewed a changed 64 MiB file in a temporary game-local
+example. Each ran once to warm up, then 30 times. Both paths reported drift
+and a blocked repair. Joint review shares a file scan between inspection
+and planning. Apply still revalidates the approved revision independently.
+
+| Host | `plan` then `inspect` p50 / p95 | `review` p50 / p95 |
+| --- | ---: | ---: |
+| Windows x64 | 102.1 / 109.4 ms | 52.0 / 65.6 ms |
+| Ubuntu x64 under WSL | 67.1 / 92.8 ms | 33.6 / 35.1 ms |
+
+These timings include filesystem reads and process surveys. They exclude
+downloading, signed catalog parsing, game startup and rendering.
+
+### Historical measurements
+
+The following measurements predate the Standalone-only change.
 
 The [plan benchmark](../benches/plan.rs) compares Stagehand's original
 lowercase substring search with `DiscoveryHints::matches_folder_name`.

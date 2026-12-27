@@ -16,7 +16,9 @@ The [validation results](VALIDATION.md) cover disposable installations. Live gam
   and active tools. Do not infer ownership from a matching hash.
 - If an older registration lacks library or starter identity, preserve its state directory.
   Remove the deployment with the owning version, then register again.
-- Use one store in every process. Protect file reads, including background jobs, with
+- Use `Deployment::open_user()` in every process. Preserve existing private stores
+  on refusal. Rebuild callers for the [Standalone API](CATALOG.md#standalone-api-change)
+  and refresh approvals. Protect file reads, including background jobs, with
   [read guards](INTEGRATION.md#start-a-game). Stop readers before Play. Coordinate profile
   writes with the overlay and legacy tools.
 - Keep download policy, distribution terms, player consent and version selection in the product.

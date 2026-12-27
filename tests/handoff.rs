@@ -96,7 +96,7 @@ fn bound_session_needs_the_right_selection_and_fresh_dispatch() {
     let store = Deployment::open(base.join("state")).unwrap();
     let target = Target { game, root: root.clone(), library, environment, placement: Placement::GameLocal };
     let install = store.register(target.clone()).unwrap();
-    store.stage(game, "demo-1", base).unwrap();
+    store.source(game).stage("demo-1", base).unwrap();
     let plan = install.plan(Intent::Ensure { release: "demo-1".into() }).unwrap();
     let hold = install.prepare_start("demo-1", &plan.revision).unwrap();
 

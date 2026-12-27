@@ -31,7 +31,7 @@ fn shared_copies_survive_disable_rollback_and_uninstall() {
     assert!(!second.plan(Intent::Repair).unwrap().changed());
     apply(&f.install, ensure("demo-2"));
     assert!(f.store.collection(Game::Example).unwrap().removable.is_empty());
-    assert!(f.store.eviction(Game::Example, "demo-1").unwrap().objects.is_empty());
+    assert!(f.store.source(Game::Example).eviction("demo-1").unwrap().objects.is_empty());
     apply(&second, Intent::Remove);
     let gc = f.store.collection(Game::Example).unwrap();
     assert!(gc.removable.contains_key(&first));

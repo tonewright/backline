@@ -2,13 +2,13 @@
 
 ## Standalone API change
 
-Update both hosts together. This local revision breaks callers compiled
-against Backline `2783c42`. Keep Prelude `d9ef14288bafd69f657bef7840d62d3bf32d5d23`
-through the Backline re-export. Rebuild consumers and refresh approvals.
-Exercise only disposable installations until the host work is verified.
+This local API supersedes `936ccff` and the intermediate `9027df0`.
+Keep Prelude `d9ef14288bafd69f657bef7840d62d3bf32d5d23` through the Backline
+re-export. Rebuild both hosts and refresh approvals. Use disposable fixtures.
 
-At Stagehand `d634d90` review `src/game.rs`, `src/native.rs`, `src/main.rs`,
-`src/wuwa.rs`, `src/wuwa/handoff.rs` and `src/wuwa/execution/trial.rs`.
+Stagehand `ca36b08` already uses `install.review(intent)?` in `src/game.rs`.
+Keep that combined read and the independent post-apply check in `src/native.rs`.
+Update acquisition, deployment and manual Play callers together.
 The [catalog check](VALIDATION.md#reconcile-a-catalog-with-stagehand) builds
 the index reader in isolation. It does not build the product host.
 
@@ -16,9 +16,15 @@ the index reader in isolation. It does not build the product host.
 | --- | --- |
 | Product host | Route every deployment operation through Stagehand and Backline. Delete direct placement, old updater and recovery fallbacks. Preserve product reference checks. |
 | Registration | Use `Deployment::open_user()` and normal Backline locks. Remove `uses_overtone_custody` and transfer orchestration. Keep `supports_replacement_review` and reviewed replacement registration. |
-| Selection | Use only `RuntimeLayout::Standalone`. Drop Proxy, adoption, add-on relocation, delegation, migration and rollback intents, errors and UI. Remove reads of `external_owner`, `addons` and `rollback_release`. |
-| Execution | Keep `Install`, `Ensure`, `Repair`, `Remove` and reviewed checkpoints. Refuse [unsupported state](ONE-WAY-IN.md#unsupported-state). Retain `Disable` only for managed external activation. |
-| Manual Play | Drop migration trials. Check `supports_external_current()` and use the [current review, reservation and dispatch](INTEGRATION.md#review-routine-manual-play). Revalidate options. Keep observing delayed starts. No fallback on refusal. |
+| Selection | Use `game.supports_standalone(placement)`. Treat `RuntimeLayout::Standalone` as evidence. Drop Proxy, adoption, add-on relocation, delegation, migration and rollback intents, errors and UI. Remove reads of `external_owner`, `addons` and `rollback_release`. |
+| Execution | Use `Intent::Install { release }`, `Ensure`, `Repair`, `Remove` and reviewed checkpoints. Refuse [unsupported state](ONE-WAY-IN.md#unsupported-state). Retain `Disable` only for managed external activation. |
+| Manual Play | Drop migration trials. Check `supports_external_play()` and use the [current review, reservation and dispatch](INTEGRATION.md#review-routine-manual-play). Revalidate options. Keep observing delayed starts. No fallback on refusal. |
+
+Use `store.source(game)` directly. Call `resolve`, `missing`, `stage`,
+`stage_with_progress`, `eviction` and `evict` on that source. Continue
+to read `accepted_catalog` and `export` on the store. Remove `layout`
+from acquisition and install requests, including JSON. Verify the returned
+layout. Leave private receipts in place if a shared-store check fails.
 
 ## Picker and review capabilities
 
@@ -35,10 +41,10 @@ Call `install.review(intent)?` for game-local operations. Its `inspection` and
 `plan` share a single observation. Keep `inspect()` for inventory alone and
 `plan(intent)` for a plan alone. Managed external bundles use separate reads.
 Refresh outstanding approvals. Both games bind directory and guest mappings,
-and a release with a changed manifest at the same installed version is refused.
+and reject changed runtime files or digests at the same installed version.
 
 For WuWa and ZZZ, require `plan.ready()` and use `plan.local.as_ref()` for
-the reviewed `LayoutPreview`. Both games supply inventories on
+the reviewed `DeploymentPreview`. Both `before` and `after` are `FileInventory` values on
 install, ensure (including no change), repair and last removal. Supported
 v1 ZZZ receipts keep their format. Parked WuWa tools remain unowned and
 appear in both file maps while present. Backline checks the expected
@@ -88,7 +94,7 @@ expired metadata. Known withdrawals still block launch.
    and detached signature against all floors in each consumer. Check freshness
    before acquisition. A disagreement between parsers or policies blocks work.
 2. Select the compatible product set. Supply the same signed files through a
-   private import directory to `store.source(game, Some(layout))?.resolve(...)`.
+   private import directory to `store.source(game).resolve(...)`.
    Read `accepted_catalog()` again **even on error**. A valid newer catalog
    advances the floor before a missing, incompatible or withdrawn runtime
    is refused. Reconcile that evidence before returning the refusal. Never

@@ -22,7 +22,7 @@ pub struct ExternalPreflight {
 /// Bind this entire value and the host's route evidence to separate one-use Play consent.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ExternalCurrentReview {
+pub struct ExternalPlayReview {
     /// Installed, signed release.
     pub release: String,
     /// Receipt generation reviewed.
@@ -37,8 +37,8 @@ pub struct ExternalCurrentReview {
 
 #[derive(Clone, Copy)]
 pub(crate) enum ExternalPlay<'a> {
-    ReserveCurrent(&'a ExternalCurrentReview),
-    DispatchCurrent(&'a [String]),
+    Reserve(&'a ExternalPlayReview),
+    Dispatch(&'a [String]),
 }
 
 impl Installation {
@@ -63,18 +63,18 @@ impl Installation {
 
     /// Review routine external Play on a current, explicit Standalone binding.
     /// Implicit graphics require informed consent and leave the renderer unconfirmed.
-    pub fn review_external_current(&self, options: &[String]) -> Result<ExternalCurrentReview> {
+    pub fn review_external_play(&self, options: &[String]) -> Result<ExternalPlayReview> {
         let (_locks, record) = self.access(Mode::Review)?;
         record.require_settled()?;
         let opened = self.opened(&record, false)?;
-        let review = self.current_review(&record, &opened, options)?;
+        let review = self.play_review(&record, &opened, options)?;
         self.store.idle(record.target.game)?;
         Ok(review)
     }
 
-    fn current_review(&self, record: &Record, opened: &Opened, options: &[String]) -> Result<ExternalCurrentReview> {
+    fn play_review(&self, record: &Record, opened: &Opened, options: &[String]) -> Result<ExternalPlayReview> {
         let receipt = &record.current;
-        if !record.target.supports_external_current()
+        if !record.target.supports_external_play()
             || receipt.layout != Some(RuntimeLayout::Standalone) {
             return Err(Error::Blocked);
         }
@@ -90,7 +90,7 @@ impl Installation {
             crate::cache::verify(&files::directory(&self.store.objects())?, original, None)?;
         }
         let revision = files::fingerprint(&("external-current-v1", &preflight, &plan.revision, last))?;
-        Ok(ExternalCurrentReview {
+        Ok(ExternalPlayReview {
             release: release.clone(), generation: receipt.generation, preflight,
             deployment_revision: plan.revision, revision,
         })
@@ -101,14 +101,14 @@ impl Installation {
     ) -> Result<String> {
         use ExternalPlay::*;
         match play {
-            ReserveCurrent(approved) => {
-                let current = self.current_review(record, opened, &approved.preflight.options)?;
+            Reserve(approved) => {
+                let current = self.play_review(record, opened, &approved.preflight.options)?;
                 if current != *approved {
                     return Err(Error::Stale);
                 }
                 Ok(current.revision)
             }
-            DispatchCurrent(options) => Ok(self.current_review(record, opened, options)?.revision),
+            Dispatch(options) => Ok(self.play_review(record, opened, options)?.revision),
         }
     }
 }

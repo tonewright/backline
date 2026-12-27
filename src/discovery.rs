@@ -38,6 +38,7 @@ impl Deployment {
     /// Check activity once before surveying folders or manifests. Call [DiscoveryGuard::lookup]
     /// for each candidate before reading its files.
     pub fn discovery_guard(&self, game: Game) -> Result<DiscoveryGuard> {
+        self.check_store(game)?;
         let registry = self.lock_file("lock", false)?;
         let image = self.image_lock(game, false)?;
         self.idle(game)?;

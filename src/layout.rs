@@ -19,7 +19,7 @@ impl Receipt {
             return None;
         }
         // Only ZZZ had a Standalone default in v1. Validation rejects ambiguous records.
-        self.layout.or_else(|| game.runtime_layouts(Placement::GameLocal).first().copied())
+        game.supports_standalone(Placement::GameLocal).then_some(RuntimeLayout::Standalone)
     }
 }
 
@@ -35,8 +35,8 @@ impl Record {
             (1, None) if old.version.is_none() || game.is_example() => return Ok(()),
             // Never reinterpret a layout-less WuWa deployment as Standalone.
             (1, None) if old.runtime.is_some() || game.spec().accepts_layoutless_local => {}
-            (2, Some(layout)) if old.version.is_some()
-                && game.runtime_layouts(self.target.placement).contains(&layout) => {}
+            (2, Some(RuntimeLayout::Standalone)) if old.version.is_some()
+                && game.supports_standalone(self.target.placement) => {}
             _ => return Err(Error::Record),
         }
         check_slots(game, &old.slots)
@@ -46,19 +46,18 @@ impl Record {
         let game = self.target.game;
         let old = &self.current;
         let current = || old.version.as_deref().ok_or(Error::Setup("nothing to repair"));
-        let (version, layout) = match intent {
-            Intent::Install { release, layout } => {
-                if old.version.is_some() || !old.slots.is_empty()
-                    || !game.runtime_layouts(self.target.placement).contains(layout) {
+        let version = match intent {
+            Intent::Install { release } => {
+                if old.version.is_some() || !game.supports_standalone(self.target.placement) {
                     return Err(Error::Blocked);
                 }
-                (release.as_str(), Some(*layout))
+                release.as_str()
             }
-            Intent::Ensure { release } => (release.as_str(), old.layout),
-            Intent::Repair => (current()?, old.layout),
+            Intent::Ensure { release } => release.as_str(),
+            Intent::Repair => current()?,
             Intent::Disable | Intent::Remove => return Ok(None),
         };
-        let release = store.source(game, layout)?.release(version, installed)?;
+        let release = store.source(game).release(version, installed)?;
         if old.selected(game).is_some() && old.version.as_deref() == Some(version) {
             exact(&release, &old.slots)?;
         }
@@ -92,16 +91,16 @@ fn exact(release: &Release, slots: &BTreeMap<Slot, Ownership>) -> Result<()> {
 
 /// Before and after a ready game-local operation, including unchanged support files.
 #[derive(Clone, Debug, Serialize)]
-pub struct LayoutPreview {
+pub struct DeploymentPreview {
     /// Observed bytes and current receipt.
-    pub before: LayoutImage,
+    pub before: FileInventory,
     /// Expected bytes and receipt after success.
-    pub after: LayoutImage,
+    pub after: FileInventory,
 }
 
 /// Occupied local slots and restoration obligations. Absent keys mean absent files.
 #[derive(Clone, Debug, Serialize)]
-pub struct LayoutImage {
+pub struct FileInventory {
     /// Selected layout, absent before installation or after removal.
     pub layout: Option<RuntimeLayout>,
     /// Exact runtime version.
@@ -114,7 +113,7 @@ pub struct LayoutImage {
     pub original_compiler: Option<String>,
 }
 
-impl LayoutImage {
+impl FileInventory {
     fn new(game: Game, receipt: &Receipt, files: BTreeMap<&'static str, String>) -> Self {
         Self {
             layout: receipt.selected(game),
@@ -126,9 +125,9 @@ impl LayoutImage {
     }
 }
 
-impl LayoutPreview {
+impl DeploymentPreview {
     pub(crate) fn new(game: Game, old: &Receipt, next: &Receipt, seen: &Observation, changes: &[Change]) -> Self {
-        let before = LayoutImage::new(game, old, seen.inventory());
+        let before = FileInventory::new(game, old, seen.inventory());
         let mut files = before.files.clone();
         for change in changes {
             match &change.after {
@@ -136,6 +135,6 @@ impl LayoutPreview {
                 None => { files.remove(change.slot.name()); }
             }
         }
-        Self { before, after: LayoutImage::new(game, next, files) }
+        Self { before, after: FileInventory::new(game, next, files) }
     }
 }

@@ -50,9 +50,9 @@ fn zzz_enforces_direct_graphics_and_has_no_manual_play() {
     let install = &f.install;
     let edit = install.settings(Edit::Paths).unwrap();
     install.configure(edit.edit, &edit.revision).unwrap();
-    f.stage(Standalone, "1");
-    f.commit(Intent::Install { layout: Standalone, release: "1".into() });
-    assert!(matches!(install.review_external_current(&["-krqlv=sd".into()]), Err(Error::Blocked)));
+    f.stage("1");
+    f.commit(Intent::Install { release: "1".into() });
+    assert!(matches!(install.review_external_play(&["-krqlv=sd".into()]), Err(Error::Blocked)));
     let args = ["-force-d3d12".into()];
     install.preflight(&args).unwrap();
     for options in [&[][..], &args[..], &["-krqlv=sd".into()]] {
@@ -87,15 +87,15 @@ fn manual_play_requires_game_local_placement() {
     let f = Fixture::new(Game::Wuwa);
     let edit = f.install.settings(Edit::Paths).unwrap();
     f.install.configure(edit.edit, &edit.revision).unwrap();
-    f.fresh(Standalone);
+    f.fresh();
     let args = options("-krqlv=sd");
-    f.install.review_external_current(&args).unwrap();
+    f.install.review_external_play(&args).unwrap();
     f.commit(Intent::Remove);
     let target = f.install.record().unwrap().target;
     f.install.unregister().unwrap();
     let managed = f.install.store.register(Target { placement: Placement::ManagedExternal, ..target }).unwrap();
     assert!(matches!(managed.preflight_external(&args), Err(Error::Blocked)));
-    assert!(matches!(managed.review_external_current(&args), Err(Error::Blocked)));
+    assert!(matches!(managed.review_external_play(&args), Err(Error::Blocked)));
 }
 
 #[cfg(windows)]
@@ -154,12 +154,12 @@ fn manual_play() {
     assert_eq!(route.options, [implicit]);
     let explicit = review("-krqlv=UHD -DX12").unwrap();
     assert_eq!(explicit.graphics, GraphicsSelection::ExplicitDx12);
-    f.fresh(Standalone);
-    let current = install.review_external_current(&route.options).unwrap();
+    f.fresh();
+    let current = install.review_external_play(&route.options).unwrap();
     assert_eq!(current.preflight, route);
-    let hold = install.prepare_external_current(&current).unwrap();
+    let hold = install.prepare_external_play(&current).unwrap();
     bundles("4.0.0", "3.9.9");
-    assert!(install.begin_external_current(&hold.token, &route.options).is_err());
+    assert!(install.begin_external_play(&hold.token, &route.options).is_err());
     install.cancel(&hold.token).unwrap();
     f.commit(Intent::Remove);
     assert_eq!(initial, f.inventory());
@@ -185,8 +185,8 @@ fn proton_keeps_explicit_graphics_and_cannot_use_the_windows_route() {
     drop(install.begin_launch(&hold.token, route.arg("-dx12")).unwrap());
     install.reconcile_cancelled(&f.status().hold_revision.unwrap()).unwrap();
     f.commit(Intent::Remove);
-    f.fresh(Standalone);
-    assert!(matches!(install.review_external_current(&["-krqlv=sd".into()]), Err(Error::Blocked)));
+    f.fresh();
+    assert!(matches!(install.review_external_play(&["-krqlv=sd".into()]), Err(Error::Blocked)));
 }
 
 #[cfg(windows)]

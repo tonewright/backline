@@ -16,7 +16,7 @@ struct Integration;
 
 #[cfg(doctest)]
 #[doc = include_str!("../docs/ONE-WAY-IN.md")]
-struct LocalLayouts;
+struct Standalone;
 
 mod access;
 mod acquisition;
@@ -42,7 +42,7 @@ mod transaction;
 mod external;
 
 pub use acquisition::{AcceptedCatalog, Source};
-pub use layout::{LayoutImage, LayoutPreview};
+pub use layout::{DeploymentPreview, FileInventory};
 pub use activation::Activation;
 pub use bundle::{Collection, Runtime};
 pub use graphics::{Conflict, GraphicsApi, GraphicsTool, LaunchProfile, Resource};
@@ -63,7 +63,7 @@ pub use release::{Artifact, Release};
 pub use store::{Deployment, Installation, Status};
 pub use transaction::{DeploymentReview, Inspection, Occupant, PendingDeployment, Report};
 pub use route::GraphicsSelection;
-pub use external::{ExternalCurrentReview, ExternalPreflight};
+pub use external::{ExternalPlayReview, ExternalPreflight};
 
 /// A failed check prevents authorization. Inspect state after interrupted writes.
 #[derive(Debug, thiserror::Error)]

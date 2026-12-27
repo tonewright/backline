@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, fs, path::PathBuf};
 use ring::signature::Ed25519KeyPair;
 
 use crate::RuntimeLayout::Standalone;
-use crate::{Activity, Deployment, Environment, Error, Game, Installation, Intent, Placement, RuntimeLayout,
+use crate::{Activity, Deployment, Environment, Error, Game, Installation, Intent, Placement,
             Snapshot, Target, files};
 
 pub(crate) const COMPILER: &[u8] = b"inert compiler";
@@ -108,11 +108,11 @@ impl Fixture {
         fs::write(dir.join("index.toml.sig"), hex::encode(signature.as_ref())).unwrap();
     }
 
-    fn stage(&self, layout: RuntimeLayout, version: &str) {
+    fn stage(&self, version: &str) {
         let dir = self.temp.path();
-        let source = self.install.store.source(self.game, Some(layout)).unwrap();
+        let source = self.install.store.source(self.game);
         let release = source.resolve(version, dir).unwrap();
-        assert_eq!(release.layout(), Some(layout));
+        assert_eq!(release.layout(), Some(Standalone));
         for artifact in source.missing(version).unwrap() {
             let bytes = package(&artifact.name, version);
             let input = if artifact.name == "dxcompiler.dll" { COMPILER } else { bytes.as_bytes() };
@@ -128,19 +128,19 @@ impl Fixture {
         plan.apply(&self.install).unwrap()
     }
 
-    fn fresh(&self, layout: RuntimeLayout) {
-        self.stage(layout, "1");
-        self.commit(Intent::Install { layout, release: "1".into() });
-        self.check(layout, "1");
+    fn fresh(&self) {
+        self.stage("1");
+        self.commit(Intent::Install { release: "1".into() });
+        self.check("1");
     }
 
-    fn check(&self, layout: RuntimeLayout, version: &str) {
+    fn check(&self, version: &str) {
         let status = self.status();
-        assert_eq!(status.layout, Some(layout));
+        assert_eq!(status.layout, Some(Standalone));
         assert_eq!(status.release.as_deref(), Some(version));
         assert_eq!(status.requirements, self.game.requirements());
         let inventory = self.install.inspect().unwrap();
-        assert_eq!(inventory.layout, Some(layout));
+        assert_eq!(inventory.layout, Some(Standalone));
         assert!(inventory.slots.iter().all(|slot| !slot.drifted));
         for (dest, name) in [("dxgi.dll", DXGI), ("version.dll", START),
                              ("d3d12.dll", RUNTIME), (SCHEMA, SCHEMA)] {
@@ -153,7 +153,7 @@ impl Fixture {
         assert_eq!(fs::read(self.bin.join("dxcompiler.dll")).unwrap(), COMPILER);
         let plan = self.install.plan(Intent::Repair).unwrap();
         assert!(plan.ready() && !plan.changed());
-        assert_eq!(plan.layout, Some(layout));
+        assert_eq!(plan.layout, Some(Standalone));
     }
 
     fn status(&self) -> crate::Status {
@@ -182,23 +182,23 @@ impl Fixture {
 
 fn installed() -> Fixture {
     let f = Fixture::new(Game::Wuwa);
-    f.fresh(Standalone);
+    f.fresh();
     f
 }
 
 #[test]
-fn default_acquisition_and_ensure_install_only_standalone() {
+fn acquisition_and_ensure_install_only_standalone() {
     for game in [Game::Wuwa, Game::Zzz] {
         let f = Fixture::new(game);
         let before = f.inventory();
         let store = &f.install.store;
-        let release = store.resolve(game, "1", f.temp.path()).unwrap();
+        let release = store.source(game).resolve("1", f.temp.path()).unwrap();
         assert_eq!(release.layout(), Some(Standalone));
         let names: Vec<_> = release.artifacts().iter().map(|a| a.name.as_str()).collect();
         assert_eq!(names, ["dxcompiler.dll", SCHEMA, RUNTIME]);
-        f.stage(Standalone, "1");
+        f.stage("1");
         f.commit(Intent::Ensure { release: "1".into() });
-        f.check(Standalone, "1");
+        f.check("1");
         let remove = f.install.plan(Intent::Remove).unwrap();
         remove.apply(&f.install).unwrap();
         let reopened = Deployment::isolated(f.temp.path()).unwrap().target(f.install.id()).unwrap();
@@ -208,15 +208,15 @@ fn default_acquisition_and_ensure_install_only_standalone() {
 }
 
 #[test]
-fn explicit_install_and_ensure_preserve_the_registered_policy() {
-    for (game, layout) in [(Game::Wuwa, Standalone), (Game::Zzz, Standalone)] {
+fn install_and_ensure_preserve_the_registered_policy() {
+    for game in [Game::Wuwa, Game::Zzz] {
         let f = Fixture::new(game);
         let before = f.inventory();
-        f.fresh(layout);
-        f.stage(layout, "2");
+        f.fresh();
+        f.stage("2");
         f.commit(Intent::Ensure { release: "2".into() });
-        f.check(layout, "2");
-        assert_eq!(f.install.record().unwrap().current.layout, Some(layout));
+        f.check("2");
+        assert_eq!(f.install.record().unwrap().current.layout, Some(Standalone));
         f.commit(Intent::Remove);
         assert_eq!(f.inventory(), before);
     }
@@ -225,19 +225,19 @@ fn explicit_install_and_ensure_preserve_the_registered_policy() {
 #[test]
 fn foreign_modules_and_graphics_tools_are_never_moved_or_adopted() {
     let f = Fixture::new(Game::Wuwa);
-    f.stage(Standalone, "1");
+    f.stage("1");
     for name in ["dxgi.dll", "version.dll", "d3d12.dll", "dxgi.reshade.dll", "d3d12.reshade.dll",
                  "winmm.dll", "winhttp.dll", "DBGHELP.DLL", "wininet.dll", "d3d11.dll"] {
         fs::write(f.bin.join(name), "foreign").unwrap();
         let before = f.inventory();
-        f.blocked(Intent::Install { layout: Standalone, release: "1".into() });
+        f.blocked(Intent::Install { release: "1".into() });
         assert_eq!(before, f.inventory());
         fs::remove_file(f.bin.join(name)).unwrap();
     }
     fs::write(f.bin.join("d3d12.dll"), package(RUNTIME, "1")).unwrap();
-    f.blocked(Intent::Install { layout: Standalone, release: "1".into() });
+    f.blocked(Intent::Install { release: "1".into() });
     fs::remove_file(f.bin.join("d3d12.dll")).unwrap();
-    f.fresh(Standalone);
+    f.fresh();
     let chain = f.bin.join("overtone-chain");
     fs::create_dir(&chain).unwrap();
     fs::write(chain.join("ReShade.dll"), "tool").unwrap();
@@ -312,11 +312,10 @@ mod interruption;
 pub(crate) use interruption::checkpoint;
 
 #[test]
-fn explicit_eviction_respects_current_runtime() {
+fn eviction_respects_current_runtime() {
     let f = installed();
-    let source = f.install.store.source(f.game, Some(Standalone)).unwrap();
+    let source = f.install.store.source(f.game);
     assert!(source.eviction("1").unwrap().objects.is_empty());
-    assert!(f.install.store.eviction(f.game, "1").unwrap().objects.is_empty());
     f.commit(Intent::Remove);
     let eviction = source.eviction("1").unwrap();
     let runtime = f.cached(package(RUNTIME, "1").as_bytes());

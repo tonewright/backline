@@ -99,12 +99,12 @@ impl Target {
     /// Whether this placement supports review of a replaced physical registration.
     /// Use [crate::Installation::retirement] to check its actual state.
     pub fn supports_replacement_review(&self) -> bool {
-        self.placement == Placement::GameLocal && !self.game.is_example()
+        self.game.supports_standalone(self.placement)
     }
 
     /// Whether this target supports routine manual Play review. The binding must still
-    /// pass [crate::Installation::review_external_current].
-    pub fn supports_external_current(&self) -> bool {
+    /// pass [crate::Installation::review_external_play].
+    pub fn supports_external_play(&self) -> bool {
         self.external_policy().is_some()
     }
 

@@ -24,7 +24,7 @@ fn refusal_retains_exact_signed_bytes_across_reopen_and_rejects_replay() {
     let f = Fixture::new(Game::Wuwa);
     let store = &f.install.store;
     let dir = f.temp.path();
-    let source = store.source(Game::Wuwa, Some(Standalone)).unwrap();
+    let source = store.source(Game::Wuwa);
     fs::write(dir.join("index.toml.sig"), "00").unwrap();
     assert!(source.resolve("1", dir).is_err());
     assert!(store.accepted_catalog().unwrap().is_none());
@@ -62,7 +62,7 @@ fn damaged_state_cannot_reset_the_floor_or_authorize_acquisition() {
     let f = Fixture::new(Game::Wuwa);
     let store = &f.install.store;
     let dir = f.temp.path();
-    let source = store.source(Game::Wuwa, Some(Standalone)).unwrap();
+    let source = store.source(Game::Wuwa);
     source.resolve("1", dir).unwrap();
     let path = store.base.join("accepted.json");
     let bytes = fs::read(&path).unwrap();
@@ -103,7 +103,7 @@ fn a_new_floor_blocks_reviewed_missing_and_stage_before_any_import() {
     let f = Fixture::new(Game::Wuwa);
     let store = &f.install.store;
     let dir = f.temp.path();
-    let source = store.source(Game::Wuwa, Some(Standalone)).unwrap();
+    let source = store.source(Game::Wuwa);
     let selected = source.resolve("1", dir).unwrap();
     let floor = store.accepted_catalog().unwrap().unwrap();
     let bound = source.at_catalog(&floor);
@@ -115,7 +115,7 @@ fn a_new_floor_blocks_reviewed_missing_and_stage_before_any_import() {
     fs::write(dir.join(RUNTIME), package(RUNTIME, "1")).unwrap();
     f.publish(&catalog(2));
     // A different game advanced the same store. Identical artifacts still need a new review.
-    store.resolve(Game::Zzz, "1", dir).unwrap();
+    store.source(Game::Zzz).resolve("1", dir).unwrap();
     assert!(matches!(bound.missing("1"), Err(Error::Stale)));
     let stage = bound.stage_with_progress("1", dir, |_| panic!("started a stale import"));
     assert!(matches!(stage, Err(Error::Stale)));
@@ -134,12 +134,12 @@ fn a_new_floor_blocks_reviewed_missing_and_stage_before_any_import() {
 #[test]
 fn the_same_sequence_in_another_store_must_also_match_the_digest() {
     let f = Fixture::new(Game::Zzz);
-    let source = f.install.store.source(Game::Zzz, Some(Standalone)).unwrap();
+    let source = f.install.store.source(Game::Zzz);
     let dir = f.temp.path();
     source.resolve("1", dir).unwrap();
     let other = Deployment::isolated(&dir.join("other")).unwrap();
     f.publish(&(catalog(1) + "# same rows, different signed bytes\n"));
-    other.resolve(Game::Zzz, "1", dir).unwrap();
+    other.source(Game::Zzz).resolve("1", dir).unwrap();
     let different = other.accepted_catalog().unwrap().unwrap();
     let bound = source.at_catalog(&different);
     assert!(matches!(bound.missing("1"), Err(Error::Stale)));
@@ -162,10 +162,10 @@ fn expired_evidence_remains_visible_but_cannot_stage_or_be_replayed() {
     let evidence = store.accepted_catalog().unwrap().unwrap();
     assert_eq!(evidence.signed().0, old.as_bytes());
     assert_eq!(evidence.sequence(), 7);
-    assert!(store.stage(Game::Zzz, "1", dir).is_err());
-    assert!(store.resolve(Game::Zzz, "1", dir).is_err());
+    assert!(store.source(Game::Zzz).stage("1", dir).is_err());
+    assert!(store.source(Game::Zzz).resolve("1", dir).is_err());
     f.publish(&catalog(8));
-    store.resolve(Game::Zzz, "1", dir).unwrap();
+    store.source(Game::Zzz).resolve("1", dir).unwrap();
 }
 
 #[test]
@@ -173,7 +173,7 @@ fn signed_catalog_changes_revoke_approval_and_never_redirect_the_runtime() {
     let f = installed();
     let before = f.inventory();
     let plan = f.install.plan(Intent::Repair).unwrap();
-    let source = f.install.store.source(Game::Wuwa, Some(Standalone)).unwrap();
+    let source = f.install.store.source(Game::Wuwa);
     let dir = f.temp.path();
     f.publish(&catalog(2));
     source.resolve("1", dir).unwrap();
@@ -198,7 +198,7 @@ fn signed_catalog_changes_revoke_approval_and_never_redirect_the_runtime() {
 #[test]
 fn invalid_downloads_and_untrusted_catalogs_never_stage() {
     let f = Fixture::new(Game::Wuwa);
-    let source = f.install.store.source(Game::Wuwa, Some(Standalone)).unwrap();
+    let source = f.install.store.source(Game::Wuwa);
     let dir = f.temp.path();
     fs::write(dir.join("index.toml.sig"), "00").unwrap();
     assert!(source.resolve("1", dir).is_err());
@@ -214,5 +214,5 @@ fn invalid_downloads_and_untrusted_catalogs_never_stage() {
     let missing = source.missing("1").unwrap();
     assert_eq!(missing.len(), 1);
     assert_eq!(missing[0].name, RUNTIME);
-    f.blocked(Intent::Install { layout: Standalone, release: "1".into() });
+    f.blocked(Intent::Install { release: "1".into() });
 }

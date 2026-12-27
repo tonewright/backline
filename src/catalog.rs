@@ -189,13 +189,9 @@ impl Game {
         }
     }
 
-    /// Supported game-local layouts. Empty for other placements.
-    pub fn runtime_layouts(self, placement: Placement) -> &'static [RuntimeLayout] {
-        if placement == Placement::GameLocal && !self.is_example() {
-            &[RuntimeLayout::Standalone]
-        } else {
-            &[]
-        }
+    /// Whether this placement supports the signed game-local Standalone runtime.
+    pub fn supports_standalone(self, placement: Placement) -> bool {
+        placement == Placement::GameLocal && !self.is_example()
     }
 
     pub(crate) fn is_example(self) -> bool {

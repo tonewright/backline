@@ -16,10 +16,8 @@ pub enum Intent {
     Install {
         /// Runtime version in the accepted index.
         release: String,
-        /// Explicit selection retained across upgrades and repair.
-        layout: crate::RuntimeLayout,
     },
-    /// Install the default or reconcile the selected layout at one exact staged version.
+    /// Install or reconcile the runtime at one exact staged version.
     Ensure {
         /// Runtime version in the accepted index.
         release: String,
@@ -74,7 +72,7 @@ pub struct Plan {
     pub layout: Option<crate::RuntimeLayout>,
     /// Fixed-slot inventories for ready game-local plans with a current or next runtime.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub local: Option<crate::LayoutPreview>,
+    pub local: Option<crate::DeploymentPreview>,
     /// Every local binding affected by this plan, included in the approval.
     pub bindings: Vec<String>,
     /// SHA-256 of the compiler this deployment would restore on removal, when applicable.
@@ -223,7 +221,7 @@ pub(crate) fn build(
         next.generation = old.generation.checked_add(1).ok_or(crate::Error::Record)?;
     }
     let ready = !steps.iter().any(|s| s.action == Action::Block);
-    let local = (ready && local_runtime).then(|| crate::LayoutPreview::new(game, old, &next, &seen, &changes));
+    let local = (ready && local_runtime).then(|| crate::DeploymentPreview::new(game, old, &next, &seen, &changes));
     let revision = files::fingerprint(&(2, id, &intent, old, &next, release, &seen, &steps))?;
     let original_compiler = next.slots.get(&Slot::Compiler).and_then(|item| item.original.clone());
     Ok(Plan {

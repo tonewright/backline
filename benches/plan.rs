@@ -54,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         game: Game::Example, root: root.clone(), library: library.clone(),
         placement: Placement::GameLocal, environment: Environment::Windows,
     })?;
-    store.stage(Game::Example, "demo-1", scratch.path())?;
+    store.source(Game::Example).stage("demo-1", scratch.path())?;
     let intent = Intent::Ensure { release: "demo-1".into() };
     let plan = install.plan(intent.clone())?;
     install.apply(intent, &plan.revision)?;
@@ -99,6 +99,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::write(&small, bytes)?;
     measure("detect 64 MiB changed occupant", 30, || {
         assert!(!install.plan(Intent::Repair).unwrap().ready());
+    });
+    measure("64 MiB plan then inspect", 30, || {
+        assert!(!install.plan(Intent::Repair).unwrap().ready());
+        assert!(install.inspect().unwrap().slots[0].drifted);
+    });
+    measure("64 MiB joint review", 30, || {
+        let review = install.review(Intent::Repair).unwrap();
+        assert!(!review.plan.ready() && review.inspection.slots[0].drifted);
     });
     let root = scratch.path().join("managed");
     fs::create_dir(&root)?;

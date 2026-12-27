@@ -71,8 +71,9 @@ fn survey(store: &Deployment, game: Game, steam: &Steam) -> Result<Vec<(Candidat
 }
 ```
 
-Keep each Steam candidate even when several share a directory. A guard refusal never
-authorizes an unguarded retry.
+Use `Deployment::open_user()` for guarded discovery of both games. Keep each Steam
+candidate even when several share a directory. A guard refusal never authorizes
+an unguarded retry.
 Use the same callback for `Game::locate_guarded`. The pass protects registration and excludes
 cooperating starts. The lookup guard protects the destination during each read. A missing nested
 directory has no identity. An unregistered directory has no binding IDs. Neither grants write access.
@@ -158,18 +159,18 @@ document atomically. After an interruption, read it again before asking for appr
 
 ## Stage a release
 
-For coordinated product updates use the [catalog handoff](CATALOG.md). The calls below
-select Standalone and follow the current store catalog on each call.
-Stagehand chooses Standalone explicitly for a fresh local install.
+For coordinated product updates use the [catalog handoff](CATALOG.md).
+Use `let source = store.source(game)` for acquisition. By default each
+operation follows the current store catalog.
 
 1. Confirm the user's choice and distribution terms. Fetch `index.toml` and its detached hex
    signature `index.toml.sig` into a trusted folder outside the game.
-2. Call `store.resolve(game, version, directory)`. A verified newer index advances the stored
+2. Call `source.resolve(version, directory)`. A verified newer index advances the stored
    sequence even if the requested release was withdrawn.
-3. Use `store.missing(game, version)` to find missing or damaged files. Obtain each artifact
+3. Use `source.missing(version)` to find missing or damaged files. Obtain each artifact
    from a trusted source under its import `name`. The compiler URL fragment identifies an archive
    member. Extract that file yourself.
-4. Call `store.stage(game, version, directory)`. Backline verifies the files and reuses intact
+4. Call `source.stage(version, directory)`. Backline verifies the files and reuses intact
    copies. [Preview and apply](../README.md#use-rust) an `Intent::Ensure` for the exact version.
 
 Installation, repair and export require a current signed index. An unchanged installation can
@@ -187,11 +188,11 @@ must reconcile the snapshot with every other trusted floor before continuing.
 
 ```rust
 use std::path::Path;
-use backline_deploy::{AcceptedCatalog, Deployment, Error, Game, Release, Result, RuntimeLayout};
+use backline_deploy::{AcceptedCatalog, Deployment, Error, Game, Release, Result};
 
-fn select(store: &Deployment, game: Game, layout: RuntimeLayout, version: &str,
+fn select(store: &Deployment, game: Game, version: &str,
           input: &Path) -> Result<(Option<AcceptedCatalog>, Result<Release>)> {
-    let source = store.source(game, Some(layout))?;
+    let source = store.source(game);
     let result = source.resolve(version, input);
     let accepted = store.accepted_catalog()?;
     Ok((accepted, result))
@@ -202,7 +203,7 @@ fn stage(store: &Deployment, game: Game, approved: &AcceptedCatalog,
     if selected.sequence() != approved.sequence() {
         return Err(Error::Stale);
     }
-    let source = store.source(game, selected.layout())?.at_catalog(approved);
+    let source = store.source(game).at_catalog(approved);
     let missing = source.missing(selected.version())?;
     if !missing.iter().all(|file| selected.artifacts().contains(file)) {
         return Err(Error::Stale);
@@ -241,23 +242,23 @@ responsibility.
 
 ### Review routine manual Play
 
-Use `target.supports_external_current()` to offer review for a Windows WuWa
+Use `target.supports_external_play()` to offer review for a Windows WuWa
 game-local binding. Stop on refusal. Never retry through generic dispatch.
 
 1. Establish one product owner and binding. Refresh writer eligibility,
    launcher path, identity and hash, user, selected installation, graphics,
    tier, tools and pending updates. Release read guards. Call
-   `install.review_external_current(&options)?` with the complete graphics
+   `install.review_external_play(&options)?` with the complete graphics
    and tier choices under the same [option rules](#manual-play-options).
-2. Bind the entire `ExternalCurrentReview` and host evidence to fresh,
+2. Bind the entire `ExternalPlayReview` and host evidence to fresh,
    one-use consent. Compare its `preflight` with the reviewed route and
    `deployment_revision` with a ready, unchanged Backline repair plan.
    Show `ImplicitUnconfirmed` explicitly when no graphics flag was supplied.
    No option proves the active renderer.
-3. Recheck approval and call `install.prepare_external_current(&review)?`.
+3. Recheck approval and call `install.prepare_external_play(&review)?`.
    Refresh the host evidence again while reserved. Avoid nested Backline
    reads during the hold. Call
-   `install.begin_external_current(&hold.token, &fresh_options)?` once.
+   `install.begin_external_play(&hold.token, &fresh_options)?` once.
 4. Save the binding ID and `dispatch.session` privately. Start polling
    `install.observe_with_snapshot(&dispatch.session)?` before inviting one
    manual Play. After restart reopen the same binding and resume that session.
@@ -306,7 +307,7 @@ For `game_local`, choose **one** reservation method.
 
 | Installation | Method |
 | --- | --- |
-| [Manual Play](#review-routine-manual-play) | `prepare_external_current` then only `begin_external_current` |
+| [Manual Play](#review-routine-manual-play) | `prepare_external_play` then only `begin_external_play` |
 | Already current on other routes | `prepare_current(release)` |
 | Approved change still pending | `prepare_start(release, revision)` applies the approved `ensure` plan and reserves the start. Skip `apply`. |
 

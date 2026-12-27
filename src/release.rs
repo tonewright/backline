@@ -69,7 +69,7 @@ impl Artifact {
     }
 }
 
-/// A selected compatible runtime. Obtained through [crate::Deployment::resolve].
+/// A selected compatible runtime. Obtained through [crate::Source::resolve].
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Release {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -197,7 +197,7 @@ fn parse(bytes: &[u8], signature: &str, keys: &[Vec<u8>], allow_expired: bool) -
     Ok(index)
 }
 
-pub(crate) fn select(index: &Index, game: Game, version: &str, layout: Option<RuntimeLayout>) -> Result<Release> {
+pub(crate) fn select(index: &Index, game: Game, version: &str) -> Result<Release> {
     let mut rows = index.release.iter().filter(|r| r.product == "runtime" && r.version == version);
     let row = rows.next().ok_or(Error::Release("no such runtime"))?;
     let contracts: BTreeMap<String, u32> = toml::from_str(include_str!("contracts.toml")).expect("contract pins");
@@ -205,8 +205,9 @@ pub(crate) fn select(index: &Index, game: Game, version: &str, layout: Option<Ru
         return Err(Error::Release("ambiguous, withdrawn or incompatible runtime"));
     }
 
-    let selected = layout.or_else(|| game.runtime_layouts(crate::Placement::GameLocal).first().copied())
-        .ok_or(Error::Release("no signed runtime layout"))?;
+    if game.is_example() {
+        return Err(Error::Release("no signed runtime for the example"));
+    }
     let mut artifacts = Vec::new();
     for &slot in game.slots() {
         if !game.runtime_slot(slot) {
@@ -249,7 +250,7 @@ pub(crate) fn select(index: &Index, game: Game, version: &str, layout: Option<Ru
             slot,
         });
     }
-    Ok(Release { layout: Some(selected), sequence: index.sequence, version: version.into(), artifacts })
+    Ok(Release { layout: Some(RuntimeLayout::Standalone), sequence: index.sequence, version: version.into(), artifacts })
 }
 
 #[cfg(test)]

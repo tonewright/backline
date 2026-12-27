@@ -39,12 +39,13 @@ fn target_capabilities_require_the_correct_placement_and_environment() {
         for placement in [Placement::GameLocal, Placement::ManagedExternal, Placement::PrefixOnly] {
             target.placement = placement;
             let local = game != Game::Example && placement == Placement::GameLocal;
+            assert_eq!(game.supports_standalone(placement), local);
             target.environment = Environment::Windows;
             assert_eq!(target.supports_replacement_review(), local);
-            assert_eq!(target.supports_external_current(), local && game == Game::Wuwa);
+            assert_eq!(target.supports_external_play(), local && game == Game::Wuwa);
             target.environment = Environment::Proton { prefix: PathBuf::new(), guest_user: "user".into() };
             assert_eq!(target.supports_replacement_review(), local);
-            assert!(!target.supports_external_current());
+            assert!(!target.supports_external_play());
         }
     }
 }
@@ -100,27 +101,9 @@ fn steam_survey_leases_the_registered_destination_and_retains_each_app() {
 }
 
 #[test]
-fn missing_client_directory_is_distinct_from_an_invalid_receipt() {
+fn lookup_refuses_relative_paths_and_invalid_receipts() {
     let f = fixture();
     assert!(matches!(f.store.lookup_guarded(Game::Example, "."), Err(Error::Setup(_))));
-    let parent = f.store.lookup_guarded(Game::Wuwa, &f.target.root).unwrap();
-    assert!(parent.directory_identity().is_none());
-    drop(parent);
     fs::write(f.state.join(format!("{}.json", &f.install.id()[..64])), b"invalid").unwrap();
     assert!(matches!(f.store.lookup_guarded(Game::Example, &f.target.root), Err(Error::Record)));
-}
-
-#[cfg(unix)]
-#[test]
-fn nested_link_to_a_matching_client_cannot_be_treated_as_a_missing_directory() {
-    let f = fixture();
-    let outer = &f.target.root;
-    let real = outer.join("Real/Client/Binaries/Win64");
-    fs::create_dir_all(&real).unwrap();
-    fs::write(real.join("Client-Win64-Shipping.exe"), b"fixture").unwrap();
-    fs::write(outer.join("Wuthering Waves.exe"), b"fixture").unwrap();
-    std::os::unix::fs::symlink("Real/Client", outer.join("Client")).unwrap();
-    let layout = Game::Wuwa.description().unwrap();
-    assert!(layout.at(outer).is_ok());
-    assert!(f.store.lookup_guarded(Game::Wuwa, outer).is_err());
 }

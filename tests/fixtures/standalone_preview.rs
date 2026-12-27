@@ -7,7 +7,7 @@ use super::*;
 use crate::catalog::Slot;
 
 fn install() -> Intent {
-    Intent::Install { layout: Standalone, release: "1".into() }
+    Intent::Install { release: "1".into() }
 }
 
 #[test]
@@ -15,7 +15,7 @@ fn preview_tracks_install_ensure_repair_and_original_restoration() {
     let f = Fixture::new(Game::Zzz);
     let initial = f.inventory();
     let original = files::hash(b"original");
-    f.stage(Standalone, "1");
+    f.stage("1");
     let plan = f.install.plan(install()).unwrap();
     let local = plan.local.as_ref().unwrap();
     assert_eq!(local.before.layout, None);
@@ -35,7 +35,7 @@ fn preview_tracks_install_ensure_repair_and_original_restoration() {
     assert_eq!(unchanged.before.files, local.after.files);
     assert_eq!(unchanged.after.files, local.after.files);
 
-    f.stage(Standalone, "2");
+    f.stage("2");
     let upgrade = f.install.plan(Intent::Ensure { release: "2".into() }).unwrap();
     let update = upgrade.local.as_ref().unwrap();
     assert_eq!(update.before.files, local.after.files);
@@ -43,7 +43,7 @@ fn preview_tracks_install_ensure_repair_and_original_restoration() {
     assert_eq!(update.after.release.as_deref(), Some("2"));
     assert_eq!(update.after.layout, Some(Standalone));
     upgrade.apply(&f.install).unwrap();
-    f.check(Standalone, "2");
+    f.check("2");
 
     fs::remove_file(f.bin.join("d3d12.dll")).unwrap();
     let repair = f.install.plan(Intent::Repair).unwrap();
@@ -51,7 +51,7 @@ fn preview_tracks_install_ensure_repair_and_original_restoration() {
     assert!(!repaired.before.files.contains_key("d3d12.dll"));
     assert_eq!(repaired.after.files, update.after.files);
     repair.apply(&f.install).unwrap();
-    f.check(Standalone, "2");
+    f.check("2");
 
     let remove = f.install.plan(Intent::Remove).unwrap();
     let last = remove.local.as_ref().unwrap();
@@ -69,7 +69,7 @@ fn preview_tracks_install_ensure_repair_and_original_restoration() {
 #[test]
 fn fresh_zzz_install_never_claims_an_unowned_runtime() {
     let f = Fixture::new(Game::Zzz);
-    f.stage(Standalone, "1");
+    f.stage("1");
     let reviewed = f.install.plan(install()).unwrap();
     assert!(reviewed.ready());
     let receipt = f.install.record().unwrap().current;
@@ -93,7 +93,7 @@ fn borrowed_files_survive_the_last_removal_without_ownership() {
     fs::write(f.bin.join("dxcompiler.dll"), COMPILER).unwrap();
     fs::write(f.bin.join(SCHEMA), package(SCHEMA, "1")).unwrap();
     let before = f.inventory();
-    f.stage(Standalone, "1");
+    f.stage("1");
     let plan = f.install.plan(install()).unwrap();
     let local = plan.local.as_ref().unwrap();
     assert_eq!(local.after.borrowed, ["dxcompiler.dll", SCHEMA]);
@@ -122,11 +122,11 @@ fn check_missing_borrowed(game: Game, explicit: bool, name: &str) {
     fs::write(f.bin.join("dxcompiler.dll"), COMPILER).unwrap();
     fs::write(f.bin.join(SCHEMA), package(SCHEMA, "1")).unwrap();
     let mut initial = f.inventory();
-    f.stage(Standalone, "1");
+    f.stage("1");
     let ensure = Intent::Ensure { release: "1".into() };
     f.commit(if explicit { install() } else { ensure.clone() });
     let receipt = f.install.record().unwrap().current;
-    f.stage(Standalone, "2");
+    f.stage("2");
     let old = f.install.plan(Intent::Repair).unwrap();
     fs::remove_file(f.bin.join(name)).unwrap();
     let missing = f.inventory();
@@ -158,7 +158,7 @@ fn missing_schema_follows_the_existing_game_policy() {
     let catalog = catalog(1).replace(SCHEMA, "unrelated.json");
     let f = Fixture::new(Game::Zzz);
     f.publish(&catalog);
-    f.stage(Standalone, "1");
+    f.stage("1");
     let plan = f.install.plan(install()).unwrap();
     let after = &plan.local.as_ref().unwrap().after;
     assert!(!after.files.contains_key(SCHEMA));
@@ -169,7 +169,7 @@ fn missing_schema_follows_the_existing_game_policy() {
 
     let strict = Fixture::new(Game::Wuwa);
     strict.publish(&catalog);
-    let source = strict.install.store.source(strict.game, Some(Standalone)).unwrap();
+    let source = strict.install.store.source(strict.game);
     assert!(matches!(source.resolve("1", strict.temp.path()), Err(Error::Release(_))));
 }
 
@@ -178,10 +178,10 @@ fn zzz_binds_the_v2_inventory_and_preserves_its_scan_policy() {
     let f = Fixture::new(Game::Zzz);
     // Outside the fixed inventory. Only the strict policy checks this at final readback.
     fs::write(f.bin.join("winhttp.dll"), b"unrelated").unwrap();
-    f.stage(Standalone, "1");
+    f.stage("1");
     let plan = f.install.plan(install()).unwrap();
     let old = f.install.record().unwrap().current;
-    let release = f.install.store.source(f.game, Some(Standalone)).unwrap().release("1", false).unwrap();
+    let release = f.install.store.source(f.game).release("1", false).unwrap();
     let mut seen = crate::plan::Observation::default();
     seen.files.insert(Slot::Compiler, files::hash(b"original"));
     seen.sizes.insert(Slot::Compiler, 8);
@@ -207,7 +207,7 @@ fn zzz_binds_the_v2_inventory_and_preserves_its_scan_policy() {
 #[test]
 fn only_the_last_binding_gets_a_removal_inventory() {
     let f = Fixture::new(Game::Zzz);
-    f.fresh(Standalone);
+    f.fresh();
     let mut target = f.install.record().unwrap().target;
     target.environment = prefix(f.temp.path(), "other");
     let other = f.install.attach(target).unwrap();
@@ -248,7 +248,7 @@ fn parked_tools_match_inspection_without_becoming_owned() {
 fn joint_review_matches_independent_reads_and_requires_fresh_approval() {
     for game in [Game::Wuwa, Game::Zzz] {
         let f = Fixture::new(game);
-        f.stage(Standalone, "1");
+        f.stage("1");
         let check = |intent: Intent| {
             let review = f.install.review(intent.clone()).unwrap();
             let inspect = f.install.inspect().unwrap();
@@ -281,10 +281,10 @@ fn joint_review_matches_independent_reads_and_requires_fresh_approval() {
 fn same_version_cannot_redefine_an_installed_runtime() {
     for game in [Game::Wuwa, Game::Zzz] {
         let f = Fixture::new(game);
-        f.fresh(Standalone);
+        f.fresh();
         let old = files::hash(package(RUNTIME, "1").as_bytes());
         f.publish(&catalog(2).replace(&old, &files::hash(b"different runtime")));
-        let source = f.install.store.source(game, Some(Standalone)).unwrap();
+        let source = f.install.store.source(game);
         source.resolve("1", f.temp.path()).unwrap();
         let before = f.inventory();
         for intent in [Intent::Repair, Intent::Ensure { release: "1".into() }] {

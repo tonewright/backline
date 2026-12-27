@@ -6,7 +6,7 @@ use std::path::Path;
 use cap_fs_ext::DirExt;
 
 use crate::release::Accepted;
-use crate::{Deployment, Error, Game, Placement, Release, Result, RuntimeLayout, files, release};
+use crate::{Deployment, Error, Game, Release, Result, files, release};
 
 /// A verified observation of the store-wide catalog, including expired and withdrawn releases.
 /// An observation grants no permission to select, stage or deploy.
@@ -44,7 +44,6 @@ impl std::fmt::Debug for AcceptedCatalog {
 pub struct Source<'a> {
     pub(crate) store: &'a Deployment,
     pub(crate) game: Game,
-    layout: Option<RuntimeLayout>,
     expected: Option<&'a AcceptedCatalog>,
 }
 
@@ -78,38 +77,9 @@ impl Deployment {
         Ok(Some((AcceptedCatalog { record, bytes }, index)))
     }
 
-    /// Select an explicit game-local layout, or None for the same Standalone default.
-    pub fn source(&self, game: Game, layout: Option<RuntimeLayout>) -> Result<Source<'_>> {
-        if layout.is_some_and(|l| !game.runtime_layouts(Placement::GameLocal).contains(&l)) {
-            return Err(Error::Setup("unsupported runtime layout"));
-        }
-        Ok(Source { store: self, game, layout, expected: None })
-    }
-
-    pub(crate) fn release(&self, game: Game, version: &str, installed: bool) -> Result<Release> {
-        self.source(game, None)?.release(version, installed)
-    }
-
-    /// Accept a signed index and select the default runtime.
-    pub fn resolve(&self, game: Game, version: &str, directory: &Path) -> Result<Release> {
-        self.source(game, None)?.resolve(version, directory)
-    }
-
-    /// List missing artifacts for the default runtime.
-    pub fn missing(&self, game: Game, version: &str) -> Result<Vec<crate::Artifact>> {
-        self.source(game, None)?.missing(version)
-    }
-
-    /// Import the default runtime from a caller-owned directory.
-    pub fn stage(&self, game: Game, version: &str, directory: &Path) -> Result<Release> {
-        self.source(game, None)?.stage(version, directory)
-    }
-
-    /// Stage the default runtime with cancellation between files.
-    pub fn stage_with_progress(
-        &self, game: Game, version: &str, directory: &Path, proceed: impl FnMut(crate::Progress<'_>) -> bool,
-    ) -> Result<Release> {
-        self.source(game, None)?.stage_with_progress(version, directory, proceed)
+    /// Select one game's acquisition and cache operations. No files are read until use.
+    pub fn source(&self, game: Game) -> Source<'_> {
+        Source { store: self, game, expected: None }
     }
 }
 
@@ -144,7 +114,7 @@ impl<'a> Source<'a> {
             files::save(&self.store.base, "accepted.json", &accepted)?;
         }
         self.check(Some(&accepted))?;
-        release::select(&index, self.game, version, self.layout)
+        release::select(&index, self.game, version)
     }
 
     pub(crate) fn index(&self, installed: bool) -> Result<release::Index> {
@@ -159,7 +129,7 @@ impl<'a> Source<'a> {
             self.check(None)?;
             return Release::example(version);
         }
-        release::select(&self.index(installed)?, self.game, version, self.layout)
+        release::select(&self.index(installed)?, self.game, version)
     }
 
     /// Which exact files still require acquisition? Cached bytes are checked, including length.

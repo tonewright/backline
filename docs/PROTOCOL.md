@@ -84,9 +84,8 @@ Read the [review rules](PLACEMENT.md#review-a-replaced-directory) before applyin
 | `collect` | `game`, `revision` | Rechecks activity, references and contents before cleanup |
 
 Both games advertise only `standalone` in `capabilities.game_local_layouts`.
-Omit `layout` or pass `standalone` to `resolve`, `missing`, `stage`,
-`eviction` and `evict`. `status.layout` and `inspect.layout` report the
-current game-local layout or null.
+The CLI rejects `layout` in requests, including `install`. `status.layout`
+and `inspect.layout` report the current game-local layout or null.
 
 ## Review changes
 
@@ -108,8 +107,8 @@ generation without changing files.
 
 | Intent | Where it applies |
 | --- | --- |
-| `{"action":"install","layout":"standalone","release":"VERSION"}` | Fresh local selection. |
-| `{"action":"ensure","release":"VERSION"}` | Install the default, update the selected layout or enable an external runtime |
+| `{"action":"install","release":"VERSION"}` | Fresh local selection. |
+| `{"action":"ensure","release":"VERSION"}` | Install, update the runtime or enable an external runtime |
 | `{"action":"repair"}` | Restore the current release |
 | `{"action":"remove"}` | Restore game files or release the external selection |
 | `{"action":"disable"}` | Suspend a managed external runtime |

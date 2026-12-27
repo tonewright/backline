@@ -45,7 +45,7 @@ applications must use the same directory.
 | Installation record | Profile, directory identities, generation, ownership receipt and unfinished journal |
 | Per-game start record | Blocks competing operations while a launch is pending or active |
 
-**Never clear `objects/` manually.** Preview with `eviction`, then call `evict`. Backups and files
+**Never clear `objects/` manually.** Preview with `source.eviction`, then call `source.evict`. Backups and files
 still in use stay protected. A pending journal blocks eviction. The caller removes
 its own exports. Use [collection](ACTIVATION.md#switch-versions-or-remove-files) for managed runtimes.
 

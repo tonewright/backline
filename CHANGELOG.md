@@ -4,6 +4,10 @@
 
 ### Standalone deployment
 
+- **Breaking API change.** Use `store.source(game)` for acquisition and
+  eviction. Remove `layout` from Rust and CLI inputs. Review `DeploymentPreview`
+  and `FileInventory` and switch manual Play callers to `ExternalPlayReview`.
+
 - Review game-local files and changes in one pass with `Installation::review`.
   Refresh approvals for both games. Updates that change the installed file
   digests require a distinct release version.
@@ -23,8 +27,8 @@
 
 ### Deployment
 
-- Use the trusted game catalog for CLI capabilities, launch policy, layout
-  selection and deployment destinations. Rust callers can enumerate
+- Use the trusted game catalog for CLI capabilities, launch policy
+  and deployment destinations. Rust callers can enumerate
   `Game::ALL`, including the inert example. The CLI v1 response is unchanged.
 - Refuse ownership entries outside the game's allowed destinations. Check
   every journal destination and both digests before applying or undoing files.
@@ -65,7 +69,7 @@
   Standalone binding. Recheck fresh options before consuming the token.
 - Select discovery sources with `Game::discovery_hints()`. Match candidate
   folder names without allocating a lowercase string per entry. Check
-  `Target::supports_replacement_review()` and `Target::supports_external_current()`
+  `Target::supports_replacement_review()` and `Target::supports_external_play()`
   before offering their respective reviews.
 
 - Coordinate readers and launches through the Rust API and [JSON CLI](docs/PROTOCOL.md).

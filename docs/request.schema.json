@@ -240,7 +240,6 @@
           "type": "object",
           "properties": {
             "op": { "const": "resolve" },
-            "layout": { "$ref": "#/$defs/layout" },
             "game": { "$ref": "#/$defs/game" },
             "release": { "type": "string" },
             "directory": { "type": "string" }
@@ -252,7 +251,6 @@
           "type": "object",
           "properties": {
             "op": { "const": "missing" },
-            "layout": { "$ref": "#/$defs/layout" },
             "game": { "$ref": "#/$defs/game" },
             "release": { "type": "string" }
           },
@@ -263,7 +261,6 @@
           "type": "object",
           "properties": {
             "op": { "const": "stage" },
-            "layout": { "$ref": "#/$defs/layout" },
             "game": { "$ref": "#/$defs/game" },
             "release": { "type": "string" },
             "directory": { "type": "string" }
@@ -275,7 +272,6 @@
           "type": "object",
           "properties": {
             "op": { "const": "eviction" },
-            "layout": { "$ref": "#/$defs/layout" },
             "game": { "$ref": "#/$defs/game" },
             "release": { "type": "string" }
           },
@@ -286,7 +282,6 @@
           "type": "object",
           "properties": {
             "op": { "const": "evict" },
-            "layout": { "$ref": "#/$defs/layout" },
             "game": { "$ref": "#/$defs/game" },
             "release": { "type": "string" },
             "revision": { "$ref": "#/$defs/revision" }
@@ -549,17 +544,15 @@
         }
       }
     },
-    "layout": { "enum": [ "standalone" ] },
     "intent": {
       "oneOf": [
         {
           "type": "object",
           "properties": {
             "action": { "const": "install" },
-            "release": { "type": "string" },
-            "layout": { "$ref": "#/$defs/layout" }
+            "release": { "type": "string" }
           },
-          "required": [ "action", "release", "layout" ],
+          "required": [ "action", "release" ],
           "additionalProperties": false
         },
         {

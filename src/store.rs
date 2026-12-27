@@ -147,6 +147,7 @@ impl Deployment {
     }
 
     /// Open a trusted private state directory outside every game and prefix.
+    /// Use [Self::open_user] for guarded discovery and deployment of supported games.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let base = files::state(path.as_ref())?;
         let cache = files::state(&base.join("objects"))?;
@@ -209,7 +210,7 @@ impl Deployment {
     pub fn export(&self, game: Game, version: &str) -> Result<PathBuf> {
         let _lock = self.lock()?;
         self.idle(game)?;
-        let release = self.release(game, version, false)?;
+        let release = self.source(game).release(version, false)?;
         let dir = tempfile::Builder::new().prefix("export-").tempdir_in(&self.base)?;
         self.write_bundle(dir.path(), &files::token()?, &release, |_| true)?;
         Ok(dir.keep())

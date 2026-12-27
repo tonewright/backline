@@ -72,6 +72,9 @@ fn install(target: &Installation, version: String, confirm: impl FnOnce(&Plan) -
 }
 ```
 
+Use `target.review(intent)?` when a game-local approval needs both an inspection and a plan.
+It reads the destination files once. Keep a separate inspection after applying changes.
+
 `apply` rechecks the approved revision under a lock. An unchanged installation needs no writes.
 See [how to start a game](docs/INTEGRATION.md#start-a-game) for launch approval and tracking.
 
