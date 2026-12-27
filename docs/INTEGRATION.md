@@ -353,7 +353,7 @@ Use `backline_deploy::prelude` so the types match. The [Play example](../example
 runs the whole sequence.
 
 1. Under a read guard, call `game.description()?.at(&root)?` and build a `Launch`.
-   Check the [route](https://github.com/tonewright/prelude/blob/e39659b6bc7efdff40e31e4cf0914bae9dbf3f68/docs/INTEGRATIONS.md)
+   Check the [route](https://github.com/tonewright/prelude/blob/418ceeac7d545e23ff9c85df0093d6e5827342af/docs/INTEGRATIONS.md)
    and drop the guard before reserving.
 2. After reserving, call `install.begin_launch(&reservation.token, launch)`. Backline checks the
    title, installation, prefix and command before consuming the token.
