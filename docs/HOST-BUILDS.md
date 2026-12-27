@@ -98,7 +98,7 @@ of at most 16 KiB. All digests and generation IDs use 64 lowercase hex digits.
 | `machine` | `windows-x86_64` |
 | `checkout` | Enrolled checkout instance digest, independent of path |
 | `builder` | Approved builder digest |
-| `source` | Digest of the reviewed source snapshot including local edits |
+| `source` | Digest of the reviewed source and build inputs, including local edits, dependencies and toolchain |
 | `generation` | Unique ID of this build invocation, even for identical outputs |
 | `profile` | `dev`, `fast`, `measure` or `release`. All four are development builds here. |
 | `contracts` | Object mapping contract names to unsigned 32-bit numbers. Include `settings` and match all known pins. |
@@ -113,8 +113,9 @@ to this manifest. See the [fixture producer](../tests/fixtures/development.rs).
 
 ## Review and checkpoint a switch
 
-Use `install.review(intent)` under the ordinary guard. Compare `status.origin()`
-and `local.before.origin()`. Save both the prior and expected `local.after.origin()`.
+Use `install.review(intent)` under the ordinary read guard. Compare
+`guard.origin()`, `status.origin()` and `local.before.origin()`. Save both
+the prior origin and the expected `local.after.origin()`.
 For GameLocal, `None` means no active runtime. `RuntimeOrigin::Signed(version)`
 and `RuntimeOrigin::Development(id)` identify different kinds of evidence.
 `release` is absent on development receipts. Keep registration, host references,
@@ -130,9 +131,16 @@ checkpoint. Release the guard before applying the approved revision.
 
 Use the normal [recovery sequence](PLACEMENT.md#recover-a-deployment).
 A pending journal must match the saved target, directory and revision.
-Recovery can undo changes without producer access. For a committed switch,
-require the approved `last_revision`, generation increment, exact expected
-origin and guarded file and ownership readback. A lost reply grants no retry.
+Compare `pending.origins` with both checkpoint origins. The committed receipt
+still describes `before`. An interrupted change can be undone without producer
+access. Older journals may lack this pair. Keep the original checkpoint
+checks for those journals and never infer an origin from a filename.
+
+For a committed switch require the approved `last_revision`, generation
+increment, exact expected origin and guarded file and ownership readback.
+An identity-only switch writes the receipt atomically without a file journal.
+Even if no file changed, a new generation distinguishes that commit from an
+unchanged selection. A lost reply grants no retry.
 The development receipt uses format 3. Signed receipts retain their previous
 interpretation. Cache objects stay protected while referenced by receipts.
 

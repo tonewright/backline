@@ -36,6 +36,11 @@ pub(super) fn interrupt(f: &Fixture, intent: Intent) {
             assert!(f.status().recovery_required);
             let pending = reopened.pending_deployment().unwrap().unwrap();
             assert_eq!(pending.revision.as_ref(), Some(&plan.revision));
+            let origins = pending.origins.unwrap();
+            let local = plan.local.as_ref().unwrap();
+            assert_eq!(origins.before, local.before.origin());
+            assert_eq!(origins.after, local.after.origin());
+            assert_eq!(origins.before, f.status().origin());
             assert!(matches!(reopened.preflight_external(&["-krqlv=sd".into()]), Err(Error::RecoveryRequired)));
             assert!(matches!(reopened.review_external_play(&["-krqlv=sd".into()]), Err(Error::RecoveryRequired)));
             if boundary == "synced" {
@@ -248,4 +253,41 @@ fn existing_standalone_receipts_survive_the_switch_without_adoption() {
         remove.apply(&f.install).unwrap();
         assert_eq!(fs::read(f.bin.join("dxcompiler.dll")).unwrap(), b"original");
     }
+}
+
+#[test]
+fn origin_evidence_must_match_the_receipt_and_legacy_approvals_remain_recoverable() {
+    use serde_json::{Value, json};
+
+    let f = installed();
+    let before = f.inventory();
+    let plan = f.install.plan(Intent::Remove).unwrap();
+    STOP.set(Some((0, "synced")));
+    assert!(catch_unwind(|| plan.apply(&f.install)).is_err());
+    let partial = f.inventory();
+    assert_ne!(before, partial);
+    let path = f.install.store.base.join(format!("{}.json", &f.install.id()[..64]));
+    let mut record: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let origins = &record["pending"]["approval"]["origins"];
+    assert_eq!(origins, &json!({"before": {"signed": "1"}, "after": null}));
+    for invalid in [
+        Value::Null,
+        json!({"after":null}),
+        json!({"before":{"signed":"1"}}),
+        json!({"before":{"signed":"other"},"after":null}),
+        json!({"before":{"signed":"1"},"after":{"development":"bad"}}),
+    ] {
+        record["pending"]["approval"]["origins"] = invalid;
+        fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
+        assert!(matches!(f.install.pending_deployment(), Err(Error::Record)));
+        assert!(matches!(f.install.recover_revision(&plan.revision), Err(Error::Record)));
+        assert_eq!(f.inventory(), partial);
+    }
+    record["pending"]["approval"].as_object_mut().unwrap().remove("origins");
+    fs::write(path, serde_json::to_vec(&record).unwrap()).unwrap();
+    let pending = f.install.pending_deployment().unwrap().unwrap();
+    assert!(pending.origins.is_none());
+    assert_eq!(pending.revision.as_ref(), Some(&plan.revision));
+    f.install.recover_revision(&plan.revision).unwrap();
+    assert_eq!(before, f.inventory());
 }

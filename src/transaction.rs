@@ -3,7 +3,7 @@
 
 mod pending;
 mod scan;
-pub use pending::PendingDeployment;
+pub use pending::{PendingDeployment, PendingOrigins};
 
 use cap_std::fs::{Dir, OpenOptions};
 use serde::{Deserialize, Serialize};
@@ -290,7 +290,7 @@ impl Installation {
                 files::cache(&self.store.objects(), input, before, None)?;
             }
         }
-        let approval = pending::Approval::new(self, &plan.revision);
+        let approval = pending::Approval::new(self, &plan);
         let journal = Journal { approval: Some(approval), token: files::token()?, started: 0, changes: plan.changes };
         let outcome = self.run(game, dir, &cache, &journal, false, |started| {
             let name = journal.changes[started - 1].slot.name();

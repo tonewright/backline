@@ -127,11 +127,18 @@ fn exact_origin_survives_switches_repair_and_return_on_both_games() {
             bind(&mut f, build);
             let plan = f.install.plan(select(build)).unwrap();
             assert!(plan.ready() && plan.changed());
-            let result = plan.apply(&f.install).unwrap();
-            assert!(result.changed.is_empty());
-            assert_eq!(result.generation, plan.generation + 1);
-            assert_eq!(f.status().last_revision, Some(plan.revision.clone()));
-            assert_eq!(f.status().development.as_ref(), Some(build.id()));
+            drop(plan.apply(&f.install).unwrap());
+            let reopened = Deployment::isolated(f.temp.path()).unwrap().target(plain.id()).unwrap();
+            let guard = reopened.read_guard().unwrap();
+            let actual = reopened.status(&Snapshot::from_names(["idle"])).unwrap();
+            assert_eq!(actual.generation, plan.generation + 1);
+            assert_eq!(actual.last_revision, Some(plan.revision.clone()));
+            assert_eq!(actual.development.as_ref(), Some(build.id()));
+            assert_eq!(guard.origin(), actual.origin());
+            assert_eq!(guard.origin(), plan.local.as_ref().unwrap().after.origin());
+            guard.check().unwrap();
+            drop(guard);
+            assert!(!f.install.plan(select(build)).unwrap().changed());
             assert_eq!(f.inventory(), inventory);
             assert!(plan.apply(&f.install).is_err());
         }
@@ -181,35 +188,39 @@ fn development_respects_borrowed_absence_and_removes_without_producer_or_catalog
 
 #[test]
 fn development_and_signed_return_recheck_catalog_and_recover_exact_prior_state() {
-    let mut f = Fixture::new(Game::Wuwa);
-    f.fresh();
-    f.stage("2");
-    let a = stage(&f, "A", "1", b"A");
-    let b = stage(&f, "B", "1", b"B");
-    bind(&mut f, &a);
-    let prior = f.install.plan(select(&a)).unwrap();
-    let floor = f.install.store.accepted_catalog().unwrap().unwrap();
-    f.publish(&catalog(2));
-    f.stage("1");
-    assert!(prior.apply(&f.install).is_err());
-    let source = f.install.store.source(f.game).at_catalog(&floor);
-    assert!(matches!(source.stage_development(&a, f.temp.path()), Err(crate::Error::Stale)));
-    interruption::interrupt(&f, select(&a));
-    bind(&mut f, &b);
-    interruption::interrupt(&f, select(&b));
-    let back = Intent::ReturnToSigned { release: "2".into() };
-    let approved = f.install.plan(back.clone()).unwrap();
-    f.publish(&catalog(3).replace("version = \"2\"", "version = \"2\"\nwithdrawn = true"));
-    let source = f.install.store.source(f.game);
-    assert!(source.resolve("2", f.temp.path()).is_err());
-    assert!(approved.apply(&f.install).is_err());
-    f.publish(&catalog(2));
-    assert!(source.resolve("2", f.temp.path()).is_err());
-    assert_eq!(f.status().development.as_ref(), Some(b.id()));
-    f.publish(&catalog(4));
-    f.stage("2");
-    interruption::interrupt(&f, back);
-    f.check("2");
+    for game in [Game::Wuwa, Game::Zzz] {
+        let mut f = Fixture::new(game);
+        f.fresh();
+        f.stage("2");
+        let a = stage(&f, "A", "1", b"A");
+        let b = stage(&f, "B", "1", b"B");
+        bind(&mut f, &a);
+        let prior = f.install.plan(select(&a)).unwrap();
+        let floor = f.install.store.accepted_catalog().unwrap().unwrap();
+        f.publish(&catalog(2));
+        f.stage("1");
+        assert!(prior.apply(&f.install).is_err());
+        let source = f.install.store.source(f.game).at_catalog(&floor);
+        assert!(matches!(source.stage_development(&a, f.temp.path()), Err(crate::Error::Stale)));
+        interruption::interrupt(&f, select(&a));
+        bind(&mut f, &b);
+        interruption::interrupt(&f, select(&b));
+        let back = Intent::ReturnToSigned { release: "2".into() };
+        let approved = f.install.plan(back.clone()).unwrap();
+        f.publish(&catalog(3).replace("version = \"2\"", "version = \"2\"\nwithdrawn = true"));
+        let source = f.install.store.source(f.game);
+        assert!(source.resolve("2", f.temp.path()).is_err());
+        assert!(approved.apply(&f.install).is_err());
+        f.publish(&catalog(2));
+        assert!(source.resolve("2", f.temp.path()).is_err());
+        assert_eq!(f.status().development.as_ref(), Some(b.id()));
+        f.publish(&catalog(4));
+        f.stage("2");
+        interruption::interrupt(&f, back);
+        f.check("2");
+        f.commit(Intent::Remove);
+        assert_eq!(fs::read(f.bin.join("dxcompiler.dll")).unwrap(), b"original");
+    }
 }
 
 #[test]
@@ -246,6 +257,8 @@ fn development_play_binds_exact_build_route_and_live_files() {
         assert!(install.prepare_development(b.id()).is_err());
         assert!(plain.prepare_development(a.id()).is_err());
         let hold = install.prepare_development(a.id()).unwrap();
+        let other = plain.store.with_development(&b).target(plain.id()).unwrap();
+        assert!(other.begin_launch(&hold.token, valid.clone()).is_err());
         assert!(install.begin_dispatch(&hold.token).is_err());
         assert!(install.begin_launch(&hold.token, launch).is_err());
         assert!(plain.begin_launch(&hold.token, valid.clone()).is_err());
@@ -267,6 +280,7 @@ fn development_play_binds_exact_build_route_and_live_files() {
             assert!(install.begin_dispatch(&hold.token).is_err());
             assert!(install.begin_external_play(&hold.token, &["-dx12".into(), implicit[0].clone()]).is_err());
             assert!(plain.begin_external_play(&hold.token, &implicit).is_err());
+            assert!(other.begin_external_play(&hold.token, &implicit).is_err());
             install.begin_external_play(&hold.token, &implicit).unwrap();
             assert!(install.begin_external_play(&hold.token, &implicit).is_err());
             plain.reconcile_cancelled(&f.status().hold_revision.unwrap()).unwrap();

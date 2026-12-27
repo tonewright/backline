@@ -92,12 +92,15 @@ Never wait for UI input or downloads while holding a lock.
 
 Call `Installation::pending_deployment()`. A pending transaction reports the original
 binding ID in `target`, the physical `directory_identity` and the approved Backline plan
-`revision`. Compare all three fields with the saved approval and use
+`revision`. For game-local changes `origins` also records `before` and `after`
+from the reviewed preview. Either side can be `None` for a vacant selection.
+An absent pair means origin evidence was unavailable on that journal.
+Compare all recorded fields with the saved approval and use
 `recover_revision(&revision)` on that binding. It checks again under the write lock.
 A different or completed transaction returns `stale_plan`. Reconcile before retrying.
 
-If there is no journal, compare the committed generation, `last_revision`, layout and
-inspected inventory. Older journals report no target or revision. Preserve them for
+If there is no journal, compare the committed generation, `last_revision`, origin,
+layout and inspected inventory. Some older journals lack a target or revision. Preserve them for
 separate review using the existing `recover()` path. Never infer consent from a missing
 field. Upgrade all participating callers together. Older readers may refuse the new receipt fields.
 

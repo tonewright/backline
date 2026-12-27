@@ -30,6 +30,11 @@ impl Receipt {
 }
 
 impl Record {
+    pub(crate) fn origin(&self) -> Option<crate::RuntimeOrigin> {
+        self.current.selected(self.target.game)?;
+        crate::RuntimeOrigin::from_parts(&self.current.version, &self.current.development)
+    }
+
     pub(crate) fn validate_layout(&self) -> Result<()> {
         let old = &self.current;
         let game = self.target.game;

@@ -4,6 +4,8 @@
 
 - Reserve an exact reviewed registration ID before committing, then
   [recover a lost reply](docs/PLACEMENT.md#recover-a-registration) by ID.
+- Read the active runtime origin on a game-local read guard and compare
+  both pending origins with the saved preview during recovery.
 - Add [authenticated local development builds and Play](docs/HOST-BUILDS.md)
   for both GameLocal Standalone games. Match the new `SelectDevelopment`
   and `ReturnToSigned` intents explicitly. Upgrade all hosts before use.

@@ -2,14 +2,14 @@
 
 ## Verify Standalone deployment
 
-Backline passed 114 tests on Windows and 118 on Linux under WSL, including
+Backline passed 115 tests on Windows and 119 on Linux under WSL, including
 eight doctests per platform. Both runs passed Clippy, rustdoc, both Rust
 examples and nine catalog checks. The tests use temporary
 directories, a test signer and inert files. Live games and production
 release files require separate verification.
 
 Run the full suite with `cargo test --locked` or the signed fixture
-tests (50 on Windows and 49 on Linux) with `cargo test --locked --lib one_way`. Add `--offline` when
+tests (51 on Windows and 50 on Linux) with `cargo test --locked --lib one_way`. Add `--offline` when
 dependencies are cached. See [contributing](../CONTRIBUTING.md) for
 the remaining checks.
 
@@ -39,7 +39,9 @@ Run `cargo test --locked --offline --lib one_way::external::development`.
 The [development fixtures](../tests/fixtures/development.rs) use a separate
 disposable producer. They cover independent enrollment, signatures, contract
 and output checks, the compiler pin, cache damage, both games, identity-only
-switches, explicit return, catalog conflicts, interrupted changes and restoration.
+switches after a lost reply, explicit return, catalog conflicts, interrupted
+changes and restoration on both games. The [interruption tests](../tests/fixtures/interruption.rs)
+check the saved origins and rollback of earlier signed journals.
 Direct Play stops before starting a process. Windows WuWa also exercises manual
 Play without contacting a launcher. Host enrollment and production builds
 require independent verification.

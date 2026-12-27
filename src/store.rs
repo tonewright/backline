@@ -74,6 +74,9 @@ impl Record {
             }
             record.validate_placement()?;
             record.validate_layout()?;
+            if let Some(journal) = &record.pending {
+                journal.check_origins(record)?;
+            }
         }
         Ok(record)
     }

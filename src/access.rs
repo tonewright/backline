@@ -35,6 +35,11 @@ impl ReadGuard {
         self.install.store.idle(self.record.target.game)
     }
 
+    /// Committed game-local selection in this lease. Check registration and files separately.
+    pub fn origin(&self) -> Option<crate::RuntimeOrigin> {
+        self.record.origin()
+    }
+
     /// Reopen the registered target and verify its physical and guest mappings under this guard.
     pub fn registration(&self) -> Result<Registration> {
         let record = &self.record;
