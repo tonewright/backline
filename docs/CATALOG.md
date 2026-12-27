@@ -2,8 +2,11 @@
 
 ## Current local revision for Stagehand
 
-Use Backline `dc16156940d3c79e3b86157a67a44120a069a5a3` on
-`refactor/backline-game-policies`.
+Use Backline `2783c421070d27b2776d79aa84deed97d6f5f5c4` on
+`feature/current-external-play` for the local manual Play integration.
+Stagehand `664555935dc29b527ab2334df37155bc46d3d963` pins the earlier
+`dc16156940d3c79e3b86157a67a44120a069a5a3`, which supports migration
+trials only. The new revision passed [disposable consumer checks](VALIDATION.md#verify-routine-manual-play).
 It includes the catalog API from `6575bd3` and pins Prelude
 `d9ef14288bafd69f657bef7840d62d3bf32d5d23`. Consume it through
 `stagehand::backline::prelude`. Use a local path dependency in a disposable
@@ -14,13 +17,27 @@ On Linux, treat a matching thread label as busy. Keep the hold unresolved
 when only the label disappears. Use Backline observation for completion and
 supply only full basenames from complete surveys to `Snapshot::from_names`.
 
-[Consumer and product checks](VALIDATION.md#verify-catalog-policy-and-recovery)
+Earlier [consumer and product checks](VALIDATION.md#verify-catalog-policy-and-recovery)
 passed with Stagehand `0ff1dd7e1b6bf9891f76ea5a227cc54f4efdf3fc` on Windows
 and Linux. Existing callers can retain the same APIs. `Game::ALL` includes the
 inert example. Preserve originals and pending work on `record_invalid`. Backline
 now checks all journal destinations and both digests before undo. The nine
 catalog checks still use the verifier from Stagehand
 `e3e747c7169e6da0acf904a7b3c917168711ddc4` and passed on both hosts.
+
+## Manual Play for Stagehand and Overtone
+
+Choose the [current binding flow](INTEGRATION.md#review-routine-manual-play)
+only for an explicit, unchanged Windows WuWa Standalone deployment with one
+binding and no saved rollback. Check `target.supports_external_current()`.
+Use `review_external_current`, `prepare_external_current` and
+`begin_external_current` with fresh host evidence and one-use consent.
+Implicit graphics require explicit disclosure of an unknown renderer.
+Save and observe the session before one manual Play.
+
+Keep the separate [migration trial](ONE-WAY-IN.md#stagehand-handoff) for
+migrated receipts. Never fall back to another hold or generic dispatch on
+refusal. No host adapter or production integration has been changed here.
 
 ## Picker and review capabilities
 
