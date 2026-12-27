@@ -4,6 +4,10 @@
 
 ### Breaking changes
 
+- The Prelude re-export now names its file and launch types `GameFiles` and
+  `LaunchTarget`. Backline's `Target`, `Installation` and saved registrations are unchanged.
+  Proton launches require guest mappings for both the starter and client.
+
 - Backline now ships only the Rust library. Move command-line integrations
   to Stagehand. The former `backline rpc` requests and Linux executable
   archive are retired. Review the new workflow before switching callers.

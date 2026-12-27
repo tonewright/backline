@@ -11,7 +11,7 @@ publish = false
 autobins = false
 
 [dependencies]
-prelude-launch = { git = "https://github.com/tonewright/prelude", rev = "d9ef14288bafd69f657bef7840d62d3bf32d5d23" }
+prelude-launch = { git = "https://github.com/tonewright/prelude", rev = "e39659b6bc7efdff40e31e4cf0914bae9dbf3f68" }
 memchr = "2"
 ring = "0.17"
 hex = "0.4"
