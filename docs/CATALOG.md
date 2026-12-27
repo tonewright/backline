@@ -2,7 +2,8 @@
 
 ## Current local revision for Stagehand
 
-Use Backline `41bd7bcec7716b295b987e596d633df10548541c` on `codex/wuwa-custody`.
+Use Backline `da57d8934ee01ae371ac9c20a5cf2ee80af86977` on
+`refactor/backline-game-policies`.
 It includes the catalog API from `6575bd3` and pins Prelude
 `d9ef14288bafd69f657bef7840d62d3bf32d5d23`. Consume it through
 `stagehand::backline::prelude`. Use a local path dependency in a disposable
@@ -13,8 +14,11 @@ On Linux, treat a matching thread label as busy. Keep the hold unresolved
 when only the label disappears. Use Backline observation for completion and
 supply only full basenames from complete surveys to `Snapshot::from_names`.
 
-[Consumer checks](VALIDATION.md#verify-the-prelude-pin) passed with Stagehand
-`2310484de955dd7b5dc864116d880d83e7f7aea5` on Windows and Linux. The nine
+[Consumer and product checks](VALIDATION.md#verify-catalog-policy-and-recovery)
+passed with Stagehand `83e8a2caf652f66f0392d0f946aff011a7acc0fb` on Windows
+and Linux. Existing callers can retain the same APIs. `Game::ALL` includes the
+inert example. Preserve originals and pending work on `record_invalid`. Backline
+now checks all journal destinations and both digests before undo. The nine
 catalog checks still use the verifier from Stagehand
 `e3e747c7169e6da0acf904a7b3c917168711ddc4` and passed on both hosts.
 

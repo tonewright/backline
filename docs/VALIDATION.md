@@ -44,9 +44,8 @@ Each host passed the eleven `products::tests` cases and a separate consumer
 test of the empty catalog and Prelude handoff. No product setup executable
 or game was run.
 
-I compared the moved target traversal, serialized slot names, destination
-basenames and runtime layout variants with `27291a6`. The identifiers and
-path checks match. The manifest, lockfile and CLI schema are unchanged.
+The moved target traversal, serialized slot names, destination basenames
+and runtime layout variants match `27291a6`. The manifest, lockfile and CLI schema are unchanged.
 
 Run `cargo test --locked --offline --lib malformed_journal` for the
 [interrupted recovery fixture](../tests/fixtures/interruption.rs). A valid
@@ -150,8 +149,8 @@ mapping. After disabling, removing and collecting the runtime, game files matche
 
 ## Measure local costs
 
-For the catalog refactor I compared separate optimized Windows builds of
-`27291a6` and the updated tree. The table shows the median of five run
+The catalog comparison used separate optimized Windows builds of
+`27291a6` and `da57d89`. The table shows the median of five run
 medians per build for the disposable example, with 30 samples per run.
 
 | Operation | Prior | Updated |
