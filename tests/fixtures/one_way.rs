@@ -52,6 +52,8 @@ struct Fixture {
     install: Installation,
     bin: PathBuf,
     library: PathBuf,
+    #[cfg(target_os = "linux")]
+    _fork: std::sync::RwLockReadGuard<'static, ()>,
 }
 
 #[cfg(unix)]
@@ -86,10 +88,16 @@ impl Fixture {
         let environment = prefix(base, "pfx");
         #[cfg(windows)]
         let environment = Environment::Windows;
+        #[cfg(target_os = "linux")]
+        let _fork = crate::FIXTURE_FORK.read().unwrap();
         let store = Deployment::isolated(base).unwrap();
         let target = Target { game, root, library: library.clone(), environment, placement: Placement::GameLocal };
         let install = store.register(target).unwrap();
-        let f = Self { temp, game, install, bin, library };
+        let f = Self {
+            temp, game, install, bin, library,
+            #[cfg(target_os = "linux")]
+            _fork,
+        };
         f.publish(&catalog(1));
         f
     }

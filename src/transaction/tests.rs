@@ -23,6 +23,8 @@ fn target(root: &std::path::Path) -> Installation {
 #[test]
 fn interrupted_commit_keeps_a_foreign_edit_and_recovers_twice() {
     let root = tempfile::tempdir().unwrap();
+    #[cfg(target_os = "linux")]
+    let _fork = crate::FIXTURE_FORK.read().unwrap();
     let install = target(root.path());
     let objects = install.store.objects();
     let mut record = install.record().unwrap();
@@ -58,6 +60,8 @@ fn interrupted_commit_keeps_a_foreign_edit_and_recovers_twice() {
 #[test]
 fn unwritten_slots_are_never_undone() {
     let root = tempfile::tempdir().unwrap();
+    #[cfg(target_os = "linux")]
+    let _fork = crate::FIXTURE_FORK.read().unwrap();
     let install = target(root.path());
     let mut record = install.record().unwrap();
     let slot = record.target.root.join(Slot::Example.name());
@@ -78,6 +82,8 @@ fn unwritten_slots_are_never_undone() {
 #[test]
 fn overlapping_operations_return_busy() {
     let root = tempfile::tempdir().unwrap();
+    #[cfg(target_os = "linux")]
+    let _fork = crate::FIXTURE_FORK.read().unwrap();
     let install = target(root.path());
     let _hold = install.store.lock().unwrap();
     assert!(matches!(install.plan(Intent::Remove), Err(Error::Busy)));
@@ -99,6 +105,8 @@ fn both_real_layouts_reject_case_aliases() {
 #[test]
 fn multi_file_failure_restores_the_original_compiler() {
     let root = tempfile::tempdir().unwrap();
+    #[cfg(target_os = "linux")]
+    let _fork = crate::FIXTURE_FORK.read().unwrap();
     let install = target(root.path());
     let mut record = install.record().unwrap();
     let game = record.target.root.clone();

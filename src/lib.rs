@@ -184,6 +184,10 @@ pub struct Progress<'a> {
 /// Outcomes of Backline operations.
 pub type Result<T> = std::result::Result<T, Error>;
 
+// A Linux test child can briefly retain another thread's file locks between fork and exec.
+#[cfg(all(test, target_os = "linux"))]
+static FIXTURE_FORK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 #[cfg(test)]
 #[path = "../tests/fixtures/one_way.rs"]
 mod one_way;

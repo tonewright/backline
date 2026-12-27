@@ -37,6 +37,8 @@ fn compete(home: &Path, mode: &str) {
 
 #[test]
 fn writer_and_registration_exclude_each_other_even_before_the_store_exists() {
+    #[cfg(target_os = "linux")]
+    let _fork = crate::FIXTURE_FORK.write().unwrap();
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path();
     let root = home.join("game");
