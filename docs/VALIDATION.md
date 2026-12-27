@@ -35,6 +35,21 @@ Only the unit test binary accepts the fixture signer and inert compiler. Linux u
 Proton drive links. These tests exercise file deployment without launching a runner or client.
 They do not qualify gameplay or a specific published Standalone runtime.
 
+## Check the ZZZ writer boundary
+
+On Backline `2783c42`, `cargo test --locked --offline --lib one_way` passed
+45 tests on Windows and 43 on Linux. The custody fixture checks that a
+pending WuWa-style release blocks registration review and planning only for
+WuWa. `cargo test --locked --offline --test lifecycle discovery` passed five
+tests on Windows and six on Linux, including cooperative guard contention.
+
+A separate disposable Windows copy staged a signed ZZZ Standalone fixture,
+planned removal and held a read guard. Applying returned `busy`. A direct
+write of inert bytes to the fixture's `d3d12.dll` succeeded under the guard.
+After dropping it, applying the old plan returned `stale` and preserved those
+bytes. This simulated an independent writer. No legacy executable ran.
+See the [host requirement](INTEGRATION.md#zzz-writer-exclusion).
+
 ## Verify catalog policy and recovery
 
 The earlier discovery revision passed 115 tests on Windows and 122 on Linux including

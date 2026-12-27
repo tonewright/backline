@@ -14,6 +14,7 @@
 | Choose, migrate or roll back a WuWa layout | [ONE-WAY-IN](docs/ONE-WAY-IN.md) |
 | Review manual Play on a current Standalone binding | [Current binding API](docs/INTEGRATION.md#review-routine-manual-play) |
 | Review an external trial with game-specific graphics policy | [Trial API](docs/INTEGRATION.md#review-an-external-trial) and [Stagehand handoff](docs/ONE-WAY-IN.md#stagehand-handoff) |
+| Check ZZZ cutover and legacy writers | [Writer exclusion](docs/INTEGRATION.md#zzz-writer-exclusion) |
 | Check Overtone custody, recover a claim or quarantine a registration | [Custody](docs/CUSTODY.md) |
 | Switch an existing installer to Backline | [Migration checklist](docs/COMPATIBILITY.md) |
 | Check test coverage and performance | [Validation](docs/VALIDATION.md) |

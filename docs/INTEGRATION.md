@@ -84,6 +84,40 @@ Use `guard.registration()?` to revalidate the original typed target, view, physi
 shared binding IDs. Compare these with the reviewed selection. Drop all guards before reserving
 or changing anything. JSON callers receive snapshots only.
 
+## ZZZ writer exclusion
+
+**Block ZZZ cutover while a legacy writer can still act independently.**
+Backline `2783c42` returns false for `Game::Zzz.uses_overtone_custody()`.
+In Overtone `153bf84d1` the ZZZ install table omits `changes_hands`, so
+`turn::writing_where` takes no custody lock. A receipt, Stagehand owner
+selection or successful inventory check cannot exclude that writer.
+Backline guards only coordinate cooperating operations in the same store.
+Do not use the [WuWa transfer](CUSTODY.md) or its recovery records for ZZZ.
+
+The smallest contract with the current API is a single deployment writer.
+
+1. The host must prevent new legacy writes and drain outstanding work for
+   the physical client directory across aliases, prefixes and users. Cover
+   startup, repair, update, removal, recovery, helpers and older builds.
+   Keep the exclusion effective across restart and downgrade.
+2. Before registration, resolve any legacy deployment with its owner under
+   exclusive control. Verify idle state, completed recovery, restored originals
+   and the remaining inventory. Stop on unknown ownership or missing evidence.
+3. Route deployment changes through one shared `Deployment::open_user()` store.
+   Recheck exclusion, directory identity and all bindings after consent and
+   before each operation. Keep normal hold, journal and approval checks.
+   Removal never re-enables legacy writes. A return needs separate review
+   after the last user leaves and restoration is verified.
+
+If both writers must remain available, **shared exclusion is missing**.
+Both hosts and all Backline mutation and launch reservation paths would
+need to honor the same exclusive lock keyed by physical
+directory identity. Acquire it before internal locks, recheck identity and
+durable owner under it, and hold it through each operation including first
+registration and recovery. Refuse missing, conflicting or transitional owner
+state and unresolved starts. A host-only lock cannot cover old binaries that
+ignore it. This would require a separate agreement before enabling cutover.
+
 ## Register an installation
 
 Use `Deployment::open_user()` in every application managing the same installation.
@@ -260,11 +294,16 @@ via another route or generic `prepare_current` and `begin_dispatch`.
    Refresh the host evidence again while reserved. Avoid nested Backline
    reads during the hold. Call
    `install.begin_external_current(&hold.token, &fresh_options)?` once.
-4. Save the session privately and **start observation before inviting Play**.
-   Use [the same observation and failure rules](ONE-WAY-IN.md#observation-and-failure)
-   as the migration trial. Cancel only a known unused token. Never retry a
-   lost dispatch reply. A wrapper exit, failed scan or timeout cannot clear
-   the hold. Reconcile only the exact hold after stopping delayed starts.
+4. Save the binding ID and `dispatch.session` privately. Start polling
+   `install.observe_with_snapshot(&dispatch.session)?` before inviting one
+   manual Play. After restart reopen the same binding and resume that session.
+   An initial empty scan or a gap after the wrapper yields `Unknown`.
+   `Running` can mean the wrapper alone. Only a client sighting followed by
+   a clean idle scan completes normal observation.
+5. Follow the [trial recovery rules](ONE-WAY-IN.md#observation-and-failure).
+   Cancel only a known unused token. Never retry a lost dispatch reply.
+   Failed scans and timeouts leave the hold unresolved. Reconcile only the
+   exact hold after stopping delayed starts and confirming idle.
 
 Review, reservation and dispatch validate the active signed catalog, installed
 hashes, restoration backup, binding, custody, profile, options and tier.

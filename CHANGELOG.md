@@ -5,7 +5,8 @@
 ### Deployment
 
 - Use `Game::uses_overtone_custody()` to choose the registration and plan
-  lock order. Refuse to recreate missing borrowed dependencies as owned
+  lock order. Document the [ZZZ writer exclusion](docs/INTEGRATION.md#zzz-writer-exclusion)
+  required before cutover. Refuse to recreate missing borrowed dependencies as owned
   files during repair and updates. Removal leaves those paths untouched.
 
 - Use `plan.local` for ready explicit ZZZ Standalone installs, updates,
