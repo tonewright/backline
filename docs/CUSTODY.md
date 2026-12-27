@@ -24,6 +24,16 @@ Verify those properties before mixing writers.
 
 ## Lock order
 
+Call `target.game.uses_overtone_custody()` to select the lock path. This
+reads the same trusted description used by registration and plan review.
+WuWa returns true. ZZZ and the example return false. A true result
+indicates lock ordering only. Check `target.placement == Placement::GameLocal`
+separately before reviewing a replacement for retirement.
+
+For custody games, drop any Backline read guard before calling
+`Installation::plan`. Reacquire the guard and compare the registration
+and status with the reviewed selection before using the plan.
+
 Both writers key the physical `Client/Binaries/Win64` directory by the lowercase SHA-256
 of the compact JSON array `[volume,file_index]`. Different paths to the same directory
 compete for the same lock.

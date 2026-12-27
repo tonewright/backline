@@ -188,11 +188,11 @@ impl Record {
     }
 
     pub fn claiming(&self) -> bool {
-        self.target.game.spec().custody && self.current.version.is_none() && self.custody_id().is_some()
+        self.target.game.uses_overtone_custody() && self.current.version.is_none() && self.custody_id().is_some()
     }
 
     pub fn authorize_intent(&self, intent: &Intent) -> Result<()> {
-        if !self.target.game.spec().custody || self.current.version.is_some() {
+        if !self.target.game.uses_overtone_custody() || self.current.version.is_some() {
             return Ok(());
         }
         let adopt = matches!(intent, Intent::Migrate { .. });
@@ -209,7 +209,7 @@ impl Record {
 
     pub fn check_claim(&self, dir: &Dir, intent: &Intent, seen: &mut Observation, release: Option<&crate::Release>) -> Result<()> {
         if !self.claiming() {
-            if self.target.game.spec().custody && matches!(intent, Intent::Delegate { .. })
+            if self.target.game.uses_overtone_custody() && matches!(intent, Intent::Delegate { .. })
                 && seen.files.keys().any(|slot| slot.is_module()) {
                 return Err(Error::HandoffRequired);
             }

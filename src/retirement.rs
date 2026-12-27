@@ -125,7 +125,7 @@ impl Installation {
     }
 
     fn review_retirement(&self, record: &Record) -> Result<Retirement> {
-        if !record.target.game.spec().custody || record.target.placement != Placement::GameLocal {
+        if !record.target.game.uses_overtone_custody() || record.target.placement != Placement::GameLocal {
             return Err(Error::Blocked);
         }
         let receipt = &record.current;

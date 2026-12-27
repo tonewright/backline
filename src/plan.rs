@@ -335,6 +335,8 @@ fn decide(
     }
     if wanted.is_some() {
         return Some(match (before, ours) {
+            // Recreating a borrowed file would make a later removal delete it.
+            (None, Some(entry)) if entry.borrowed => (Block, Some("missing_borrowed")),
             (None, _) => (Create, None),
             (_, None) if before == wanted => (Borrow, None),
             (_, Some(_)) if before == wanted => (Keep, None),

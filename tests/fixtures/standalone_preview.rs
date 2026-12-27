@@ -90,6 +90,52 @@ fn borrowed_files_survive_the_last_removal_without_ownership() {
 }
 
 #[test]
+fn missing_borrowed_support_cannot_become_owned_on_repair_or_ensure() {
+    for (game, explicit) in [(Game::Zzz, true), (Game::Wuwa, true), (Game::Zzz, false), (Game::Wuwa, false)] {
+        for name in ["dxcompiler.dll", SCHEMA] {
+            check_missing_borrowed(game, explicit, name);
+        }
+    }
+}
+
+fn check_missing_borrowed(game: Game, explicit: bool, name: &str) {
+    let f = Fixture::new(game);
+    let layout = if explicit { Standalone } else { game.legacy_layout().unwrap() };
+    fs::write(f.bin.join("dxcompiler.dll"), COMPILER).unwrap();
+    fs::write(f.bin.join(SCHEMA), package(SCHEMA, "1")).unwrap();
+    let mut initial = f.inventory();
+    f.stage(layout, "1");
+    let ensure = Intent::Ensure { release: "1".into() };
+    f.commit(if explicit { install() } else { ensure.clone() });
+    let receipt = f.install.record().unwrap().current;
+    f.stage(layout, "2");
+    let old = f.install.plan(Intent::Repair).unwrap();
+    fs::remove_file(f.bin.join(name)).unwrap();
+    let missing = f.inventory();
+    assert!(matches!(old.apply(&f.install), Err(Error::Stale)));
+    for intent in [Intent::Repair, ensure, Intent::Ensure { release: "2".into() }] {
+        let plan = f.install.plan(intent).unwrap();
+        assert!(!plan.ready() && plan.local.is_none());
+        assert!(plan.steps.iter().any(|s| s.name == name && s.action == crate::Action::Block));
+        assert!(matches!(plan.apply(&f.install), Err(Error::Blocked)));
+    }
+    assert_eq!(f.inventory(), missing);
+    assert_eq!(f.install.record().unwrap().current, receipt);
+
+    let remove = f.install.plan(Intent::Remove).unwrap();
+    assert!(remove.ready());
+    assert_eq!(remove.local.is_some(), explicit);
+    if let Some(local) = &remove.local {
+        assert!(local.before.borrowed.contains(&name));
+        assert!(!local.before.files.contains_key(name));
+        assert!(!local.after.files.contains_key(name));
+    }
+    remove.apply(&f.install).unwrap();
+    initial.remove(name);
+    assert_eq!(f.inventory(), initial);
+}
+
+#[test]
 fn missing_schema_follows_the_existing_game_policy() {
     let catalog = catalog(1).replace(SCHEMA, "unrelated.json");
     let f = Fixture::new(Game::Zzz);

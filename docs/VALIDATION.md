@@ -37,20 +37,26 @@ They do not qualify gameplay or a specific published Standalone runtime.
 
 ## Verify catalog policy and recovery
 
-The full offline suites passed 110 tests on Windows and 117 on Linux including
+The full offline suites passed 112 tests on Windows and 119 on Linux including
 seven doctests each. Source checks, Clippy, rustdoc, both Rust and Python
 examples and the nine catalog checks passed. Disposable copies of Stagehand
-`83e8a2caf652f66f0392d0f946aff011a7acc0fb` used a path dependency on Backline.
-Each host passed the eleven `products::tests` cases and a separate consumer
-test of the empty catalog and Prelude handoff. The consumer compiled access
-to both layout images through Stagehand's Backline re-export. No product setup
-executable or game was run.
+`99a4ff435552213ac5f9f91303efccdd2deaeff2` used a path dependency on Backline.
+Each host passed eleven `products::tests` cases and two consumer tests covering
+the empty catalog, Prelude handoff, custody capability and Stagehand's Standalone
+install default for WuWa and ZZZ. Both layout images compiled through the
+Backline re-export. No product setup executable or game was run.
 
 Run `cargo test --locked --offline --lib one_way` for the inert deployment
 fixtures. The ZZZ tests reproduce the earlier v2 install approval, apply it
 and check removal with an unowned DXGI file. The interruption tests reopen
 the journal and recover by the approved revision. Linux also checks that
 a shared removal has no preview until the second binding detaches.
+
+For both games with legacy and explicit receipts, the missing compiler and
+schema tests block repair and updates of borrowed files, invalidate prior
+approvals and check the remaining bytes after removal. An unfinished custody
+record blocks registration review and planning only for the game that uses
+Overtone custody.
 
 The moved target traversal, serialized slot names, destination basenames
 and runtime layout variants match `27291a6`. The manifest, lockfile and CLI schema are unchanged.

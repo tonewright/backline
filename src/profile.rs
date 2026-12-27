@@ -131,7 +131,7 @@ impl Installation {
     fn document(&self, record: &Record, edit: Edit) -> Result<(SettingsPlan, Document)> {
         record.require_editable()?;
         let opened = self.opened(record, edit == Edit::RemoveConsole)?;
-        if !edit.runtime() && record.target.game.spec().custody && record.current.version.is_none()
+        if !edit.runtime() && record.target.game.uses_overtone_custody() && record.current.version.is_none()
             && (record.claiming() || !crate::graphics::occupants(&opened.dir)?.is_empty()) {
             return Err(Error::HandoffRequired);
         }

@@ -32,6 +32,28 @@ fn adopt() -> Intent {
 }
 
 #[test]
+fn custody_capability_matches_registration_and_plan_review() {
+    assert!(!Game::Example.uses_overtone_custody());
+    for (game, required) in [(Game::Wuwa, true), (Game::Zzz, false)] {
+        assert_eq!(game.uses_overtone_custody(), required);
+        let f = Fixture::new(game);
+        f.stage(Standalone, "1");
+        let target = f.install.record().unwrap().target;
+        fs::create_dir_all(dir(&f)).unwrap();
+        publish(&f, &document(&f, "releasing"));
+        let registration = f.install.store.review_registration(&target);
+        let plan = f.install.plan(Intent::Install { layout: Standalone, release: "1".into() });
+        if required {
+            assert!(matches!(registration, Err(Error::HandoffUnfinished)));
+            assert!(matches!(plan, Err(Error::HandoffUnfinished)));
+        } else {
+            registration.unwrap();
+            assert!(plan.unwrap().ready());
+        }
+    }
+}
+
+#[test]
 fn ambiguous_records_and_transitional_states_block_every_writer() {
     let f = Fixture::new(Game::Wuwa);
     let initial = f.inventory();

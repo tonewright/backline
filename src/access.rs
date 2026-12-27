@@ -119,7 +119,7 @@ impl Installation {
 
     pub(crate) fn access(&self, mode: Mode) -> Result<(Locks, Record)> {
         let key = &self.id[..64];
-        let turn = if !self.game.spec().custody || matches!(mode, Mode::Read | Mode::Observe) {
+        let turn = if !self.game.uses_overtone_custody() || matches!(mode, Mode::Read | Mode::Observe) {
             None
         } else {
             Some(crate::custody::Turn::take(&self.store, key)?)

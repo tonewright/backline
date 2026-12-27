@@ -12,7 +12,7 @@
 | Migrate files or recover a failed launch | [Placement and recovery](docs/PLACEMENT.md) |
 | Choose, migrate or roll back a WuWa layout | [ONE-WAY-IN](docs/ONE-WAY-IN.md) |
 | Review an external trial with game-specific graphics policy | [Trial API](docs/INTEGRATION.md#review-an-external-trial) and [Stagehand handoff](docs/ONE-WAY-IN.md#stagehand-handoff) |
-| Transfer WuWa ownership, recover a claim or quarantine a registration | [Custody](docs/CUSTODY.md) |
+| Check Overtone custody, recover a claim or quarantine a registration | [Custody](docs/CUSTODY.md) |
 | Switch an existing installer to Backline | [Migration checklist](docs/COMPATIBILITY.md) |
 | Check test coverage and performance | [Validation](docs/VALIDATION.md) |
 | Protect user data or report a vulnerability | [Security](SECURITY.md) |

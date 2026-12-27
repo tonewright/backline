@@ -37,7 +37,7 @@ pub(crate) struct Description {
     pub hold: &'static str,
     pub section: Option<&'static str>,
     pub console: Option<[&'static str; 3]>,
-    pub custody: bool,
+    custody: bool,
     pub addons: &'static [Slot],
     local: LocalRuntime,
     observer: OnceLock<prelude_launch::Game>,
@@ -154,6 +154,13 @@ impl Game {
             incompatible: spec.incompatible,
             tiers: spec.textures.map_or(&[], TexturePolicy::options),
         }
+    }
+
+    /// Whether registration and plan review take Overtone custody before Backline locks.
+    /// Release read guards before review and recheck the registration after reacquiring them.
+    /// Retirement additionally requires game-local placement.
+    pub fn uses_overtone_custody(self) -> bool {
+        self.spec().custody
     }
 
     /// Supported local layouts in legacy-default-first order. Empty for other placements.

@@ -24,6 +24,7 @@ All policies use the same pinned compiler.
 | --- | --- |
 | Missing file | Creates or repairs it from staged bytes. |
 | Matching support file owned by someone else | Borrows it and leaves it alone on removal, even if changed. |
+| Missing borrowed dependency required by the release | Blocks repair and updates. Removal leaves the path absent. |
 | Matching activation module without a receipt | Requires explicit migration so removal can retire it with its dependencies. |
 | Original game compiler | Shows the planned backup, saves a verified copy and restores it on removal. |
 | Changed managed file | Stops repair. A patched compiler requires review before migration. |

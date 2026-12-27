@@ -51,7 +51,7 @@ impl Deployment {
     }
 
     fn selection(&self, target: &Target) -> Result<Selection> {
-        let probe = if target.game.spec().custody { Some(target.destination()?.1) } else { None };
+        let probe = if target.game.uses_overtone_custody() { Some(target.destination()?.1) } else { None };
         let mut turn = match probe {
             Some(id) => Some(Turn::take(self, &files::fingerprint(&id)?)?),
             None => None,
@@ -84,7 +84,7 @@ impl Deployment {
             if &record.target != target || record.view != opened.view {
                 return Err(Error::Setup("destination is already bound to another selection"));
             }
-        } else if target.game.spec().custody {
+        } else if target.game.uses_overtone_custody() {
             let root = files::absolute(&target.root)?;
             self.records(|old_key, old| {
                 if old.target.game == target.game && (old.target.root == target.root
@@ -121,7 +121,7 @@ impl Deployment {
         let binding = Installation { store: self.clone(), game: target.game, id };
         if selection.prior.is_none() {
             let opened = selection.opened;
-            if target.game.spec().custody && target.destination()?.1 != opened.identity {
+            if target.game.uses_overtone_custody() && target.destination()?.1 != opened.identity {
                 return Err(Error::Stale);
             }
             if let Some(turn) = &selection.turn {
