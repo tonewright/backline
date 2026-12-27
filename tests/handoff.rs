@@ -9,6 +9,29 @@ use backline_deploy::{Activity, Deployment, Environment, Error, Game, Intent, Pl
 use prelude::{Activity as Observed, Launch};
 
 #[cfg(target_os = "linux")]
+#[test]
+fn a_short_linux_label_keeps_the_reexported_observer_busy_without_confirming_a_client() {
+    use std::process::{Command, Stdio};
+
+    let scratch = tempfile::tempdir().unwrap();
+    // Linux shortens this wrapper's thread label to the entire 15-byte client basename.
+    let client = format!("bkl{:08x}.exe", std::process::id());
+    let wrapper = scratch.path().join(format!("{client}-wrapper.exe"));
+    fs::copy("/bin/cat", &wrapper).unwrap();
+    let game = prelude::Game::single(&client).unwrap();
+    let mut handoff = prelude::Handoff::new();
+    let mut child = Command::new(wrapper).stdin(Stdio::piped()).spawn().unwrap();
+    let busy = Snapshot::capture();
+    assert!(child.wait().unwrap().success());
+    assert_eq!(handoff.observe(&game, &busy), Observed::Running);
+    assert!(!handoff.seen_client());
+    assert_eq!(handoff.observe(&game, &Snapshot::capture()), Observed::Unknown);
+    assert_eq!(handoff.observe(&game, &Snapshot::from_names([client])), Observed::Running);
+    assert!(handoff.seen_client());
+    assert_eq!(handoff.observe(&game, &Snapshot::capture()), Observed::Idle);
+}
+
+#[cfg(target_os = "linux")]
 fn prefix(path: &Path) -> prelude::Prefix {
     use std::os::unix::fs::symlink;
     for name in ["Local", "Roaming"] {

@@ -4,6 +4,10 @@
 
 ### Deployment
 
+- Use Prelude `d9ef142` through Backline’s re-export. Linux thread labels
+  still block writes while visible. A label alone cannot confirm a client
+  or clear an external hold after exit.
+
 - Read the verified store-wide floor and original signed bytes with
   `Deployment::accepted_catalog`, including after selection refusal or expiry.
   `Source::at_catalog` checks the approved sequence and digest under lock.

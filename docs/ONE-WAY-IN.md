@@ -167,8 +167,8 @@ bundles. The tokens describe the review and never go to Kuro.
 
 ### Observation and failure
 
-Keep Prelude `40008b6cf6c9e574d4b08a05b7db732ca1b9638c`. No interface change
-is needed. Poll `binding.observe_with_snapshot(&dispatch.session)` and reuse that
+Use Backline’s Prelude re-export at `d9ef14288bafd69f657bef7840d62d3bf32d5d23`.
+The session API is unchanged. Poll `binding.observe_with_snapshot(&dispatch.session)` and reuse that
 snapshot for status. A running image may be the wrapper. The snapshot's
 `activity_for_names(&["Client-Win64-Shipping.exe"])` distinguishes a visible
 client name from the wrapper. Names alone cannot identify the correct process

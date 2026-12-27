@@ -19,4 +19,5 @@
 
 Backline owns the deployment record and launch reservation. [Prelude](NOTICES.md) owns
 process observation, prefix mapping and launch commands. Use `backline_deploy::prelude`
-when passing Rust types between the two libraries.
+when passing Rust types between the two libraries. See the [Stagehand handoff](docs/CATALOG.md)
+for the tested dependency pair and external observation rules.

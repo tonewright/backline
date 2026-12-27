@@ -34,6 +34,23 @@ Only the unit test binary accepts the fixture signer and inert compiler. Linux u
 Proton drive links. These tests exercise file deployment without launching a runner or client.
 They do not qualify gameplay or a specific published Standalone runtime.
 
+## Verify the Prelude pin
+
+Run `cargo tree --offline --locked -i prelude-launch` and
+`cargo test --offline --locked --test handoff`. The [Linux case](../tests/handoff.rs)
+uses a disposable wrapper whose shortened thread label matches the full client
+name. The old pin recorded a false client sighting. With Prelude `d9ef142` the
+label keeps the game busy and wrapper exit leaves the handoff unresolved.
+A complete client name followed by a clean scan resolves it.
+
+The pinned build passed 101 Windows tests and 107 Linux tests under Ubuntu
+on WSL, including doctests. Clippy, rustdoc and the nine catalog checks passed
+on both hosts. In disposable copies of Stagehand `2310484` on each host,
+`cargo tree` confirmed a single Prelude dependency through Backline. A consumer
+test used `stagehand::backline` to read an empty catalog and follow a simulated
+wrapper, gap, client and exit. This covers the re-export and observation contract.
+No game or product updater ran.
+
 ## Reconcile a catalog with Stagehand
 
 Run `cargo test --locked --offline --lib accepted_catalog` in Backline for the
@@ -46,7 +63,7 @@ test copy offline. It needs cached dependencies. No helper, downloads, game
 files, external signing keys or Stagehand worktree changes are needed.
 
 The catalog run passed all nine tests on Windows and Linux (Ubuntu under WSL).
-The full offline suites passed 101 tests on Windows and 106 on Linux including
+The original catalog revision passed 101 tests on Windows and 106 on Linux including
 seven doctests each. Clippy, rustdoc and the Rust and Python examples passed
 on both hosts. The Windows benchmark target compiled.
 
@@ -121,7 +138,7 @@ rejection of a changed file.
 | SHA-256 of 64 MiB in memory, 30 trials | 25.92 / 26.45 ms | 27.84 / 28.93 ms |
 | Detect a 64 MiB changed occupant, 30 trials | 53.70 / 63.34 ms | 32.90 / 35.90 ms |
 
-Before the [Prelude collector update](https://github.com/tonewright/prelude/blob/40008b6cf6c9e574d4b08a05b7db732ca1b9638c/docs/COST.md),
+Before the [Prelude collector update](https://github.com/tonewright/prelude/blob/d9ef14288bafd69f657bef7840d62d3bf32d5d23/docs/COST.md),
 Windows medians were 25.92 ms for a snapshot, 27.41 ms for preview and 42.48 ms for reservation
 and cancellation.
 Locks and receipts also changed. Use Prelude's paired test to isolate the collector.

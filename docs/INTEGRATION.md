@@ -306,7 +306,7 @@ Use `backline_deploy::prelude` so the types match. The [Play example](../example
 runs the whole sequence.
 
 1. Under a read guard, call `game.description()?.at(&root)?` and build a `Launch`.
-   Check the [route](https://github.com/tonewright/prelude/blob/40008b6cf6c9e574d4b08a05b7db732ca1b9638c/docs/INTEGRATIONS.md)
+   Check the [route](https://github.com/tonewright/prelude/blob/d9ef14288bafd69f657bef7840d62d3bf32d5d23/docs/INTEGRATIONS.md)
    and drop the guard before reserving.
 2. After reserving, call `install.begin_launch(&reservation.token, launch)`. Backline checks the
    title, installation, prefix and command before consuming the token.
@@ -320,6 +320,12 @@ runs the whole sequence.
 
 For an ordinary unbound reservation call `begin_dispatch`, save the session ID privately and start the game once.
 Poll `observe` or `observe_with_snapshot` with that ID. See [the Python example](../examples/external.py).
+
+On Linux a matching thread label can report `Running` and block writes. Only
+a complete client basename from the executable arguments confirms an external
+handoff. After a label alone disappears, keep observing the unresolved hold.
+Use `Snapshot::from_names` only with a complete survey of full image basenames.
+For incomplete or shortened names use `Snapshot::failed` or `Snapshot::capture`.
 
 Steam uses the recorded app ID and the player's Steam options. An existing Steam process may
 ignore new environment variables. For non-Steam Proton launches, keep the same prefix and runner

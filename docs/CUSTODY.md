@@ -116,12 +116,12 @@ This recovery path covers game-local WuWa only. See [CLI operations](PROTOCOL.md
 | Backline | `bb902ad8725bcef5ef036514ad948f6db210b84e` with CLI v1, custody v1, retirement v1 and pending deployment queries |
 | Stagehand | `1f4c86851642e4187b0788b52d7980ce9b308670` |
 | Overtone | Writer gates `7729a00fc67b49033b06fa13d604fa54b2c93273` and handoff v1 `22a3abe75dcc1cb79d57202651851e3500ce0b7e` |
-| Prelude | Unchanged at `40008b6cf6c9e574d4b08a05b7db732ca1b9638c` |
+| Prelude | Original custody fixture at `40008b6cf6c9e574d4b08a05b7db732ca1b9638c` |
 
 ### Consumer changes
 
 1. Replace the old Backline `127bb34` pin in the test workspace. Use a path dependency
-   until the new commit is available upstream. Keep the existing Prelude pin.
+   until the new commit is available upstream. Use Backline’s [pinned Prelude](../NOTICES.md) re-export.
 2. Share the effective local home with the helper. In the Windows fixture set
    `LOCALAPPDATA` to the lab root before opening Backline, including in the crash child.
    The helper must see that same root's `backline` directory. Keep Kuro discovery,
