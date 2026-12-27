@@ -310,6 +310,7 @@ For `game_local`, choose **one** reservation method.
 | Installation | Method |
 | --- | --- |
 | [Manual Play](#review-routine-manual-play) | `prepare_external_play` then only `begin_external_play` |
+| Already running adapter with explicit game options | `prepare_runner` then only `begin_runner` |
 | Already current on other routes | `prepare_current(release)` |
 | Approved change still pending | `prepare_start(release, revision)` applies the approved `ensure` plan and reserves the start. Skip `apply`. |
 
@@ -334,6 +335,14 @@ runs the whole sequence.
    Keep the session until you collect the launcher's exit status. It may outlive the game.
 
 ### Start through another launcher
+
+For an existing runner, build a `LaunchProfile` from the effective arguments
+and tools. Bind the reviewed runner, prefix session, target and final command
+in a [presentation](ACTIVATION.md). Call `prepare_runner(release, &profile, &identity)`
+for the current game-local deployment. Recompute both inputs immediately before
+`begin_runner(&token, &profile, &identity)`. Backline checks the explicit
+graphics and texture options at both calls. Save the returned session privately
+before continuing once. Do not start a second runner or fall back on refusal.
 
 Use `begin_dispatch` only for an ordinary `prepare_current` or `prepare_start`
 reservation. Save the session ID privately and start the game once.

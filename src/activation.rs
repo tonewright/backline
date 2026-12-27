@@ -51,12 +51,13 @@ impl Installation {
         if !plan.ready() || plan.changed() {
             return Err(Error::Stale);
         }
-        let Some(profile) = profile else {
+        if record.target.placement == Placement::GameLocal {
             if plan.bundle.is_some() {
                 return Err(Error::Blocked);
             }
             return Ok((plan.revision, None));
-        };
+        }
+        let profile = profile.ok_or(Error::Blocked)?;
         let runtime = record.current.runtime.as_ref().filter(|r| r.enabled).ok_or(Error::Blocked)?;
         let bundle = plan.bundle.ok_or(Error::Blocked)?;
         let directory = self.store.base.join(format!("runtime-{}", runtime.id));

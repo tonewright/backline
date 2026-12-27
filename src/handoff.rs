@@ -138,6 +138,22 @@ impl Installation {
         self.current(release, Request::default())
     }
 
+    /// Reserve the current game-local deployment for a runner with explicit effective arguments.
+    /// No command is started. Recompute the presentation before [Self::begin_runner].
+    pub fn prepare_runner(
+        &self, release: &str, profile: &LaunchProfile, identity: &PresentationIdentity,
+    ) -> Result<Reservation> {
+        self.current(release, Request::runner(profile, identity))
+    }
+
+    /// Check fresh arguments, tools, presentation and deployment before a single continuation.
+    /// Save the session before continuing. Never retry a lost reply.
+    pub fn begin_runner(
+        &self, token: &str, profile: &LaunchProfile, identity: &PresentationIdentity,
+    ) -> Result<Dispatch> {
+        self.authorize(token, Request::runner(profile, identity), None)
+    }
+
     /// Reserve only the reviewed current binding.
     /// Only [Self::begin_external_play] can consume this token.
     pub fn prepare_external_play(&self, review: &crate::ExternalPlayReview) -> Result<Reservation> {

@@ -19,6 +19,9 @@
 
 ### Deployment and recovery
 
+- Bind an existing runner to its effective arguments, tools and presentation
+  with `prepare_runner` and `begin_runner`. Keep manual Play separate.
+
 - Verify signed releases, list missing artifacts and reuse verified imports.
   `Deployment::accepted_catalog` exposes the verified sequence, digest,
   exact bytes and signature even after a release refusal. `Source::at_catalog`

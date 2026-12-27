@@ -57,6 +57,34 @@ fn apply(install: &Installation, intent: Intent) -> u64 {
 }
 
 #[test]
+fn local_runner_rechecks_fresh_inputs_and_rejects_all_other_dispatch_paths() {
+    use backline_deploy::{LaunchProfile, PresentationIdentity};
+
+    let f = fixture();
+    apply(&f.install, ensure("demo-1"));
+    let profile = LaunchProfile { arguments: vec!["-test".into()], tools: vec![] };
+    let id = PresentationIdentity { v: 1, sha256: "ab".repeat(32) };
+    let other = PresentationIdentity { v: 1, sha256: "bc".repeat(32) };
+    let i = &f.install;
+    assert!(i.prepare_bound_activation("demo-1", &profile, &id).is_err());
+    let hold = i.prepare_runner("demo-1", &profile, &id).unwrap();
+    assert!(hold.activation.is_none());
+    let token = &hold.token;
+    assert!(i.begin_dispatch(token).is_err());
+    assert!(i.begin_external_play(token, &profile.arguments).is_err());
+    assert!(i.begin_bound_activation(token, &profile, &id).is_err());
+    assert!(i.begin_runner(token, &profile, &other).is_err());
+    assert!(i.begin_runner(token, &LaunchProfile::default(), &id).is_err());
+    fs::write(&f.slot, b"changed").unwrap();
+    assert!(i.begin_runner(token, &profile, &id).is_err());
+    fs::write(&f.slot, b"demo-1").unwrap();
+    let reopened = Deployment::open(&f.state).unwrap().target(i.id()).unwrap();
+    let sent = reopened.begin_runner(token, &profile, &id).unwrap();
+    assert!(i.begin_runner(token, &profile, &id).is_err());
+    assert_eq!(i.observe(&sent.session).unwrap(), Activity::Unknown);
+}
+
+#[test]
 fn a_game_without_a_manual_play_policy_cannot_request_implicit_graphics() {
     let f = fixture();
     f.install.preflight(&[]).unwrap();

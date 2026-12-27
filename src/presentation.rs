@@ -25,12 +25,17 @@ pub(crate) struct Request<'a> {
     pub profile: Option<&'a LaunchProfile>,
     pub presentation: Option<&'a PresentationIdentity>,
     pub launch: Option<&'a Launch>,
+    pub runner: Option<&'a LaunchProfile>,
     pub play: Option<crate::external::ExternalPlay<'a>>,
 }
 
 impl<'a> Request<'a> {
     pub fn external(profile: &'a LaunchProfile, identity: &'a PresentationIdentity) -> Self {
         Self { profile: Some(profile), presentation: Some(identity), ..Self::default() }
+    }
+
+    pub fn runner(profile: &'a LaunchProfile, identity: &'a PresentationIdentity) -> Self {
+        Self { runner: Some(profile), presentation: Some(identity), ..Self::default() }
     }
 
     pub fn with_launch(self, launch: &'a Launch) -> Self {
@@ -49,6 +54,12 @@ impl<'a> Request<'a> {
         }
         if self.presentation.is_some_and(|id| id.v != 1 || !files::valid(&id.sha256, 64)) {
             return Err(Error::Setup("invalid presentation identity"));
+        }
+        if let Some(profile) = self.runner {
+            // Game-local continuation cannot consume a generic, managed or manual Play hold.
+            let identity = self.presentation.ok_or(Error::Blocked)?;
+            let (revision, _) = install.activation_revision(record, opened, Some(profile))?;
+            return Ok((files::fingerprint(&("local-runner-v1", revision, profile, identity))?, None));
         }
         let command = match self.launch {
             Some(launch) => self.command(record, launch)?,
