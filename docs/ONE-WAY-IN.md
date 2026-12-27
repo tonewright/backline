@@ -2,7 +2,8 @@
 
 WuWa defaults to Proxy. Standalone requires an explicit choice and still needs gameplay
 qualification. Both use `Game::Wuwa`, `Placement::GameLocal` and `Client/Binaries/Win64`.
-The starter, client, graphics flags, texture tier and prefix stay the same.
+Layout choice leaves the starter, client, graphics requirements, texture tier and prefix
+unchanged. A manual Windows Kuro trial has a separate launch review.
 
 | Destination | Explicit Proxy | Standalone |
 | --- | --- | --- |
@@ -88,6 +89,6 @@ original compiler returns if displaced. Detach other bindings before last-user r
 ## Stagehand handoff
 
 Follow [WuWa ownership](CUSTODY.md#stagehand-handoff) for release, claim, recovery and return.
-After deployment, keep the WuWa preflight and use `prepare_current` for a launcher-owned start.
-`prepare_start` accepts only an `Ensure` approval. Process observation alone cannot identify
-the loaded runtime. Verify initialization, rendering, HDR and gameplay separately through Kuro.
+For a manual Windows trial use the [Kuro review](INTEGRATION.md#review-a-manual-kuro-trial).
+Keep ordinary preflight and `prepare_current` for direct starts. `prepare_start` accepts
+only an `Ensure` approval. A running process cannot identify the active renderer.

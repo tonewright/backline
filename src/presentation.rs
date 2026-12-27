@@ -25,11 +25,12 @@ pub(crate) struct Request<'a> {
     pub profile: Option<&'a LaunchProfile>,
     pub presentation: Option<&'a PresentationIdentity>,
     pub launch: Option<&'a Launch>,
+    pub kuro: Option<crate::kuro::Trial<'a>>,
 }
 
 impl<'a> Request<'a> {
     pub fn external(profile: &'a LaunchProfile, identity: &'a PresentationIdentity) -> Self {
-        Self { profile: Some(profile), presentation: Some(identity), launch: None }
+        Self { profile: Some(profile), presentation: Some(identity), ..Self::default() }
     }
 
     pub fn with_launch(self, launch: &'a Launch) -> Self {
@@ -39,6 +40,10 @@ impl<'a> Request<'a> {
     pub fn authorization(
         &self, install: &Installation, record: &Record, opened: &Opened,
     ) -> Result<(String, Option<Activation>)> {
+        if let Some(trial) = self.kuro {
+            let revision = install.kuro_authorization(record, opened, trial)?;
+            return Ok((revision, None));
+        }
         if self.presentation.is_some_and(|id| id.v != 1 || !files::valid(&id.sha256, 64)) {
             return Err(Error::Setup("invalid presentation identity"));
         }
@@ -76,6 +81,13 @@ impl<'a> Request<'a> {
                 }
                 _ => {}
             }
+        }
+        if self.profile.is_none() && record.target.game == crate::Game::Wuwa
+            && matches!(launch.route(), Route::Windows | Route::Umu(_)) {
+            let args = launch.game_arguments().ok_or(Error::Setup("use tokenized WuWa arguments"))?;
+            let tokens = args.iter().map(|arg| arg.to_str().map(String::from)
+                .ok_or(Error::Setup("invalid WuWa argument"))).collect::<Result<Vec<_>>>()?;
+            crate::route::check_arguments(record, &tokens)?;
         }
         let cmd = launch.prepare().map_err(|_| Error::Setup("invalid Prelude launch route"))?;
         if self.presentation.is_none() {

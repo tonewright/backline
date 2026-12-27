@@ -153,12 +153,23 @@ impl Installation {
 
 pub(crate) fn check(record: &Record) -> Result<()> {
     if record.target.game != Game::Example {
-        let doc = document(record, Edit::Paths)?;
-        if doc.before.as_ref() != Some(&doc.after) {
-            return Err(Error::Setup("review and configure the runtime profile before Play"));
-        }
+        checked(record)?;
     }
     Ok(())
+}
+
+fn checked(record: &Record) -> Result<Document> {
+    let doc = document(record, Edit::Paths)?;
+    if doc.before.as_ref() != Some(&doc.after) {
+        return Err(Error::Setup("review and configure the runtime profile before Play"));
+    }
+    Ok(doc)
+}
+
+pub(crate) fn revision(record: &Record) -> Result<String> {
+    let doc = checked(record)?;
+    let parent = doc.parent.dir_metadata()?;
+    files::fingerprint(&(parent.dev(), parent.ino(), files::hash(&doc.after)))
 }
 
 fn roaming(record: &Record) -> Result<PathBuf> {

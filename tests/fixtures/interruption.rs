@@ -34,6 +34,7 @@ fn interrupt(f: &Fixture, intent: Intent) {
             let reopened = store.target(f.install.id()).unwrap();
             assert!(matches!(plan.apply(&reopened), Err(Error::RecoveryRequired)));
             assert!(f.status().recovery_required);
+            assert!(matches!(reopened.preflight_kuro(&["-krqlv=sd".into()]), Err(Error::RecoveryRequired)));
             if boundary == "synced" {
                 STOP.set(Some((0, "synced")));
                 assert!(catch_unwind(|| reopened.recover()).is_err());

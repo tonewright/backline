@@ -4,6 +4,11 @@
 
 ### Deployment
 
+- Review one manual Windows WuWa Standalone trial through Kuro with an explicit
+  DirectX 12 request or unconfirmed graphics. Recheck the approved route and
+  signed Proxy rollback before dispatch. Direct GameLocal WuWa Windows and UMU
+  commands now require tokenized graphics and tier options at dispatch.
+
 - Coordinate WuWa registration, deployment and starts with Overtone handoff v1.
   WuWa writers require the shared per-user store. Fresh Proxy remains the default.
 - Quarantine an obsolete WuWa registration by revision and review its replacement separately.

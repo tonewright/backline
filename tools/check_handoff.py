@@ -4,6 +4,7 @@
 """Exercise the Windows v1 helper and Stagehand in a disposable local workspace."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -99,7 +100,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stagehand", type=Path)
     parser.add_argument("--detached", action="store_true")
+    parser.add_argument("--kuro", action="store_true", help="Run the synthetic Kuro trial with Stagehand c0acedd")
     args = parser.parse_args()
+    if args.kuro and args.detached:
+        parser.error("the Kuro trial uses synthetic inputs only")
     if os.name != "nt":
         parser.error("requires the Windows helper")
     stage = args.stagehand.resolve(strict=True)
@@ -108,7 +112,17 @@ def main():
     with tempfile.TemporaryDirectory(dir=parent, prefix="suite-") as work:
         dest = Path(work)
         workspace(stage, dest, args.detached)
-        adapt(dest)
+        if args.kuro:
+            helper = dest / "target/overtone-handoff.exe"
+            digest = hashlib.sha256(helper.read_bytes()).hexdigest()
+            if digest != "65103feacb9f2638965ce364662dc1e34861479522cc74b79e33706d1675cd73":
+                raise RuntimeError("expected the reviewed disposable v1 helper")
+            transfer = dest / "tests/fixtures/transfer.rs"
+            replace(transfer, "Command::new(adapter::helper())", 'Command::new(scratch().join("overtone-handoff.exe"))')
+            with transfer.open("a", encoding="utf-8") as harness:
+                harness.write("\n" + (ROOT / "tests/fixtures/stagehand.rs").read_text(encoding="utf-8"))
+        else:
+            adapt(dest)
         home = dest / "isolated"
         (home / "Roaming").mkdir(parents=True)
         env = os.environ.copy()
@@ -118,14 +132,15 @@ def main():
                                            "TEMP", "TMP", "XDG_DATA_HOME", "XDG_STATE_HOME")})
         env.update(APPDATA=str(home / "Roaming"), XDG_CONFIG_HOME=str(home / "Roaming"),
                    RUSTC_WRAPPER="", CARGO_TARGET_DIR=str(parent / "stage-build"))
-        for key in ("STAGEHAND_TRANSFER_CASE", "LAB_DIR"):
+        for key in ("STAGEHAND_TRANSFER_CASE", "LAB_DIR", "STAGEHAND_DISPOSABLE_USER"):
             env.pop(key, None)
         tree = subprocess.check_output(["cargo", "tree", "--offline", "-p", "backline-deploy",
                                         "--depth", "0"], cwd=dest, env=env, text=True)
         print(tree, flush=True)
         if str(ROOT) not in tree:
             raise RuntimeError("expected local Backline")
-        for case in ["ownership_roundtrip"] + (["detached_copy"] if args.detached else []):
+        cases = ["kuro_trial"] if args.kuro else ["ownership_roundtrip"]
+        for case in cases + (["detached_copy"] if args.detached else []):
             result = subprocess.run(
                 ["cargo", "test", "--offline", "--locked", "--test", "native_wuwa", "--", "--exact",
                  "transfer::" + case, "--ignored", "--nocapture"],

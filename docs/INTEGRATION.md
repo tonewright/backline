@@ -141,6 +141,70 @@ Recheck whenever the selection changes. `Game::requirements()` lists the alterna
 WuWa normally runs `view.starter` from `view.root`. Use the direct client only on explicit request.
 SD is built in. HD and UHD need installed content and must be current. ZZZ uses one executable.
 
+Direct GameLocal WuWa commands through Prelude (Windows or UMU) also have their
+tokenized arguments checked by `begin_launch`. Supply the real tokens. Raw Windows tails
+cannot pass this check. Steam and independent launchers can have hidden options and
+remain the host's responsibility.
+
+### Review a manual Kuro trial
+
+Only the Windows Rust host with one GameLocal WuWa binding can use this route.
+Keep the signed Proxy available for rollback. See the [Stagehand handoff](ONE-WAY-IN.md#stagehand-handoff)
+for the approvals and recovery procedure.
+
+Call `install.preflight_kuro(&options)` before release and again after migration.
+Pass just the complete graphics and texture choices from the reviewed route. Omit
+unrelated launcher data such as account tokens. Keep unknown graphics or tier
+switches in the input so they fail closed. Never recover from a refusal by dropping
+a switch. If the launcher leaves graphics implicit, pass only the current tier.
+A previous run or the set of downloaded tiers cannot select it for the user.
+
+| Input | Result |
+| --- | --- |
+| One tier plus exactly one `-dx12` or `-d3d12` | `KuroGraphics::ExplicitDx12` verifies the supplied request only |
+| One tier with no graphics option | `KuroGraphics::ImplicitUnconfirmed` requires separate trial consent |
+| DX11, contradictory, repeated, unknown or missing tier options | Refuse |
+
+SD is built in. For HD or UHD this review requires the selected directory and
+`launcherDownloadConfig.json` with its three-part numeric version. A malformed
+HD or UHD entry or a selected version behind its peer blocks the trial. A review
+binds the selected directory identity and exact metadata bytes. It cannot verify
+every texture file or detect a pending update outside Backline.
+
+Keep the full `KuroPreflight` in the approval alongside the signed file inventory
+and host evidence. The following example starts **after** approval of the current
+migration, rollback preview and trial. The callback refreshes the host inventory
+and options without opening another Backline review during the reservation.
+
+```rust
+use backline_deploy::{Dispatch, Error, Installation, KuroPreflight, Result};
+
+fn manual_play(
+    install: &Installation, version: &str, approved: &KuroPreflight,
+    rollback_revision: &str, options: &[String],
+    refresh: impl FnOnce() -> Result<Vec<String>>,
+) -> Result<Dispatch> {
+    if install.preflight_kuro(options)? != *approved {
+        return Err(Error::Stale);
+    }
+    let hold = install.prepare_kuro(version, approved, rollback_revision)?;
+    let fresh = match refresh() {
+        Ok(options) => options,
+        Err(error) => {
+            install.cancel(&hold.token)?;
+            return Err(error);
+        }
+    };
+    install.begin_kuro_dispatch(&hold.token, &fresh)
+}
+```
+
+Use the reviewed Backline `Intent::RollbackLayout` plan's `revision`. Both calls
+rebuild that plan under lock and recheck the route. An error after attempting
+dispatch requires hold inspection. On success save the session privately and
+poll `observe_with_snapshot` while the user presses Play once in Kuro. No code
+here launches anything. Never follow this with a Prelude start.
+
 ## Start a game
 
 Hold `install.read_guard()?` while reading game files. Call `guard.check()?` between batches.
@@ -152,7 +216,8 @@ For `game_local`, choose **one** reservation method.
 
 | Installation | Method |
 | --- | --- |
-| Already current | `prepare_current(release)` |
+| [Manual Windows Kuro trial](#review-a-manual-kuro-trial) | `prepare_kuro` then only `begin_kuro_dispatch` |
+| Already current on other routes | `prepare_current(release)` |
 | Approved change still pending | `prepare_start(release, revision)` applies the approved `ensure` plan and reserves the start. Skip `apply`. |
 
 A reservation blocks competing starts and changes until cancelled or resolved.
@@ -177,7 +242,7 @@ runs the whole sequence.
 
 ### Start through another launcher
 
-Call `begin_dispatch`, save the session ID privately and start the game once.
+For an ordinary unbound reservation call `begin_dispatch`, save the session ID privately and start the game once.
 Poll `observe` or `observe_with_snapshot` with that ID. See [the Python example](../examples/external.py).
 
 Steam uses the recorded app ID and the player's Steam options. An existing Steam process may

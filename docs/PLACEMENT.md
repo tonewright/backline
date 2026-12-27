@@ -116,5 +116,5 @@ launch requests first**, including unused bound requests. If you cannot confirm 
 the hold in place.
 
 After explicit operator confirmation, read `hold_revision` from `status` on the owning registration.
-Call `reconcile_cancelled` with that revision and `owner_stopped: true`. Backline requires a fresh
-idle scan and refuses a stale revision.
+In Rust call `install.reconcile_cancelled(&hold_revision)`. The CLI also requires
+`owner_stopped: true`. Backline requires a fresh idle scan and refuses a stale revision.

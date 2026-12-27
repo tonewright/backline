@@ -1,11 +1,12 @@
 # Test results and benchmarks
 
-Tests ran on Windows x64 and Ubuntu x64 under WSL on 2026-12-26. They used no live game or runtime DLL.
+Tests ran on Windows x64 and Ubuntu x64 under WSL on 2026-12-27. They used no live game or runtime DLL.
 
 ## What we tested
 
 | Test | Coverage |
 | --- | --- |
+| [Kuro trial](../tests/fixtures/kuro.rs) | Windows implicit UHD, explicit requests, stale evidence, hold and rollback checks, plus direct UMU validation on Linux |
 | [Custody](../tests/fixtures/ownership.rs) | Release validation, approval drift, interruption, recovery, retained originals and replacement quarantine |
 | [Registration](../tests/fixtures/registration.rs) | Independent processes holding the v1 lock in both directions, concurrent registration and alias rejection |
 | [WuWa layouts](../tests/fixtures/one_way.rs) | Test-signed Proxy and Standalone, exact rollback, upgrades, borrowed files, cache protection, tool conflicts and stale approvals |
@@ -32,6 +33,24 @@ Run `cargo test --locked --lib one_way` for the [layout matrix](ONE-WAY-IN.md).
 Only the unit test binary accepts the fixture signer and inert compiler. Linux uses disposable
 Proton drive links. These tests exercise file deployment without launching a runner or client.
 They do not qualify gameplay or a specific published Standalone runtime.
+
+## Rehearse manual Kuro Play
+
+On Windows run `python tools/check_handoff.py ../stagehand --kuro` with Stagehand
+`c0acedd` and the [signed fixture inputs](CUSTODY.md#reproduce-on-windows).
+This mode uses the recorded v1 helper digest and needs no detached game files.
+It copies the consumer into a temporary workspace, points Cargo at this checkout
+and adds a [boundary test](../tests/fixtures/stagehand.rs) to its transfer harness.
+It uses Stagehand's Transfer and native operations with simulated writer inventory.
+It exercises Backline's new route directly. Stagehand's execution adapter still
+requires its own update and tests.
+
+On 2026-12-27 the Windows fixture passed with signed version `26.1224.0`, sequence 68.
+It reviewed implicit UHD with both bundles at 4.0.0, adopted Proxy, migrated, reserved,
+dispatched, observed no client, reconciled, rolled back, removed and returned ownership.
+Synthetic snapshots separately covered a delayed client and exit. The Rust suites
+passed 90 tests on Windows and 96 on Linux including doctests. No real launcher,
+game, renderer or mod drawing was exercised.
 
 ## Check a signed release
 

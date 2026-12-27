@@ -30,6 +30,7 @@ mod discovery;
 mod files;
 mod graphics;
 mod handoff;
+mod kuro;
 mod layout;
 mod plan;
 mod presentation;
@@ -42,6 +43,7 @@ mod store;
 mod transaction;
 
 pub use acquisition::Source;
+pub use kuro::{KuroGraphics, KuroPreflight};
 pub use layout::{LayoutImage, LayoutPreview, RuntimeLayout};
 pub use activation::Activation;
 pub use bundle::{Collection, Runtime};

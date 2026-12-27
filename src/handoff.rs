@@ -4,6 +4,7 @@
 use prelude_launch::{Activity as Observed, BoundLaunch, Handoff, Launch, Session};
 use serde::{Deserialize, Serialize};
 
+use crate::kuro::Trial;
 use crate::{Deployment, Error, Game, Installation, Intent, LaunchProfile, PresentationIdentity, Report,
             Result, Snapshot, files, presentation::Request};
 
@@ -139,6 +140,21 @@ impl Installation {
     /// Prepare a managed installation only if the release and all files are already current.
     pub fn prepare_current(&self, release: &str) -> Result<Reservation> {
         self.current(release, Request::default())
+    }
+
+    /// Reserve a manual Standalone trial with the reviewed Kuro route and ready Proxy rollback revision.
+    /// Only [Self::begin_kuro_dispatch] can consume this token.
+    pub fn prepare_kuro(
+        &self, release: &str, review: &crate::KuroPreflight, rollback: &str,
+    ) -> Result<Reservation> {
+        self.current(release, Request { kuro: Some(Trial::Reserve(review, rollback)), ..Request::default() })
+    }
+
+    /// Recheck the approved route and rollback under lock. The user may press Play once in Kuro.
+    /// No launcher or game is started. Observe the session even if startup is delayed.
+    pub fn begin_kuro_dispatch(&self, token: &str, current_options: &[String]) -> Result<Dispatch> {
+        let request = Request { kuro: Some(Trial::Dispatch(current_options)), ..Request::default() };
+        self.authorize(token, request, None)
     }
 
     /// Reserve an already selected managed runtime for a launcher implementing activation v1.
@@ -305,16 +321,21 @@ impl Installation {
 
     /// Follow an external dispatch or resume a lost session. Reuse this snapshot for status.
     pub fn observe_with_snapshot(&self, session: &str) -> Result<(Activity, Snapshot)> {
-        let (activity, snapshot) = self.poll(Source::External(session))?;
+        let (activity, snapshot) = self.poll(Source::External(session), Snapshot::capture)?;
         Ok((access_state(activity), snapshot))
     }
 
     /// Poll the session from [Self::begin_launch] once. Reuse the returned snapshot for status.
     pub fn observe_session(&self, session: &mut Session) -> Result<(Observed, Snapshot)> {
-        self.poll(Source::Local(session))
+        self.poll(Source::Local(session), Snapshot::capture)
     }
 
-    fn poll(&self, source: Source<'_>) -> Result<(Observed, Snapshot)> {
+    #[cfg(all(test, windows))]
+    pub(crate) fn observe_fixture(&self, session: &str, snapshot: Snapshot) -> Result<Activity> {
+        self.poll(Source::External(session), || snapshot).map(|(state, _)| access_state(state))
+    }
+
+    fn poll(&self, source: Source<'_>, capture: impl FnOnce() -> Snapshot) -> Result<(Observed, Snapshot)> {
         let (_lock, record) = self.access(crate::access::Mode::Observe)?;
         let game = record.target.game;
         let Some(Hold::Sent { target, session: expected, seen, selection }) = self.store.hold(game)? else {
@@ -334,7 +355,7 @@ impl Installation {
             return Err(Error::Stale);
         }
         let mut handoff = Handoff::resume(seen);
-        let snapshot = Snapshot::capture();
+        let snapshot = capture();
         let activity = match source {
             Source::Local(client) => handoff.observe_session(client, &snapshot),
             Source::External(_) => handoff.observe(observer, &snapshot),
