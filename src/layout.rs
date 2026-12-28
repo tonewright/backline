@@ -12,7 +12,21 @@ use crate::plan::{Change, Observation, Ownership, Receipt};
 use crate::store::Record;
 use crate::{Deployment, Error, Game, Intent, Placement, Release, Result, RuntimeLayout, files};
 
+pub(crate) const LAYOUTLESS_FORMAT: u32 = 1;
+const SIGNED_STANDALONE_FORMAT: u32 = 2;
+const DEVELOPMENT_FORMAT: u32 = 3;
+
 impl Receipt {
+    pub(crate) fn format(&self) -> u32 {
+        if self.development.is_some() {
+            DEVELOPMENT_FORMAT
+        } else if self.layout.is_some() {
+            SIGNED_STANDALONE_FORMAT
+        } else {
+            LAYOUTLESS_FORMAT
+        }
+    }
+
     pub fn installed(&self) -> bool {
         self.version.is_some() || self.development.is_some()
     }
@@ -40,16 +54,16 @@ impl Record {
         let game = self.target.game;
         if old.slots.keys().any(|&slot| !game.runtime_slot(slot))
             || old.installed() == old.slots.is_empty()
-            || old.development.is_some() != (self.format == 3) {
+            || old.development.is_some() != (self.format == DEVELOPMENT_FORMAT) {
             return Err(Error::Record);
         }
         match (self.format, old.layout) {
-            (1, None) if old.version.is_none() || game.is_example() => return Ok(()),
+            (LAYOUTLESS_FORMAT, None) if old.version.is_none() || game.is_example() => return Ok(()),
             // Never reinterpret a layout-less WuWa deployment as Standalone.
-            (1, None) if old.runtime.is_some() || game.spec().accepts_layoutless_local => {}
-            (2, Some(RuntimeLayout::Standalone)) if old.version.is_some()
+            (LAYOUTLESS_FORMAT, None) if old.runtime.is_some() || game.spec().accepts_layoutless_local => {}
+            (SIGNED_STANDALONE_FORMAT, Some(RuntimeLayout::Standalone)) if old.version.is_some()
                 && game.supports_standalone(self.target.placement) => {}
-            (3, Some(RuntimeLayout::Standalone)) if old.version.is_none() && old.runtime.is_none()
+            (DEVELOPMENT_FORMAT, Some(RuntimeLayout::Standalone)) if old.version.is_none() && old.runtime.is_none()
                 && old.development.as_ref().is_some_and(|id| id.valid())
                 && old.slots.contains_key(&Slot::Schema)
                 && game.supports_standalone(self.target.placement) => {}
@@ -92,9 +106,9 @@ fn check_slots(game: Game, slots: &BTreeMap<Slot, Ownership>) -> Result<()> {
         return Err(Error::Record);
     }
     for (slot, item) in slots {
-        if !game.slots().contains(slot) || !files::valid(&item.digest, 64)
+        if !game.slots().contains(slot) || !files::valid_digest(&item.digest)
             || item.borrowed && !matches!(slot, Slot::Schema | Slot::Compiler)
-            || item.original.as_ref().is_some_and(|hash| *slot != Slot::Compiler || item.borrowed || !files::valid(hash, 64)) {
+            || item.original.as_ref().is_some_and(|hash| *slot != Slot::Compiler || item.borrowed || !files::valid_digest(hash)) {
             return Err(Error::Record);
         }
     }

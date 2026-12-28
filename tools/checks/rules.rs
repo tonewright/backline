@@ -6,6 +6,8 @@
 
 use metronome::{crates, docs, rule, sources, Check, Fault, Rule};
 
+// Limit each guide to one focused topic. Metronome counts prose outside code blocks.
+const MAX_DOC_PROSE_CHARS: usize = 24_000;
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 fn file_lines() -> Rule<'static> {
@@ -63,6 +65,6 @@ fn the_repository_holds_its_rules() {
         .rule(os_calls())
         .rule(no_unsafe())
         .rule(indexed())
-        .rule(docs::size(24_000))
+        .rule(docs::size(MAX_DOC_PROSE_CHARS))
         .hold();
 }

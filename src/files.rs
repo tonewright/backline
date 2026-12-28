@@ -14,6 +14,11 @@ use crate::{Error, Result};
 
 pub(crate) const ARTIFACT_LIMIT: u64 = 512 * 1024 * 1024;
 pub(crate) const INDEX_LIMIT: u64 = 16 * 1024 * 1024;
+const RECORD_SIZE_LIMIT: usize = 1024 * 1024;
+
+const TOKEN_BYTES: usize = 24;
+pub(crate) const TOKEN_HEX_LEN: usize = TOKEN_BYTES * 2;
+pub(crate) const SHA256_HEX_LEN: usize = digest::SHA256_OUTPUT_LEN * 2;
 
 pub(crate) fn absolute(path: &Path) -> Result<PathBuf> {
     let missing = || Error::Setup("expected an absolute existing directory");
@@ -33,7 +38,7 @@ pub(crate) fn directory(path: &Path) -> Result<Dir> {
 }
 
 pub(crate) fn token() -> Result<String> {
-    let mut bytes = [0; 24];
+    let mut bytes = [0; TOKEN_BYTES];
     ring::rand::SystemRandom::new().fill(&mut bytes).map_err(|_| Error::Record)?;
     Ok(hex::encode(bytes))
 }
@@ -46,7 +51,15 @@ pub(crate) fn fingerprint(value: &impl Serialize) -> Result<String> {
     Ok(hash(&serde_json::to_vec(value).map_err(|_| Error::Record)?))
 }
 
-pub(crate) fn valid(hex: &str, len: usize) -> bool {
+pub(crate) fn valid_digest(hex: &str) -> bool {
+    valid_hex(hex, SHA256_HEX_LEN)
+}
+
+pub(crate) fn valid_token(hex: &str) -> bool {
+    valid_hex(hex, TOKEN_HEX_LEN)
+}
+
+pub(crate) fn valid_hex(hex: &str, len: usize) -> bool {
     hex.len() == len && hex.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
 }
 
@@ -128,14 +141,14 @@ pub(crate) fn content(dir: &Dir, name: &str) -> Result<Option<(String, u64)>> {
 pub(crate) fn record<T: DeserializeOwned>(base: &Path, name: &str) -> Result<Option<T>> {
     let dir = directory(base)?;
     let Some(file) = open(&dir, name)? else { return Ok(None) };
-    let bytes = read_bounded(file, 1024 * 1024)?;
+    let bytes = read_bounded(file, RECORD_SIZE_LIMIT as u64)?;
     serde_json::from_slice(&bytes).map(Some).map_err(|_| Error::Record)
 }
 
 pub(crate) fn save(base: &Path, name: &str, value: &impl Serialize) -> Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(base)?;
     let bytes = serde_json::to_vec(value).map_err(|_| Error::Record)?;
-    if bytes.len() > 1024 * 1024 {
+    if bytes.len() > RECORD_SIZE_LIMIT {
         return Err(Error::Record);
     }
     file.write_all(&bytes)?;
@@ -162,7 +175,7 @@ pub(crate) fn sync(dir: &Dir) -> Result<()> {
 }
 
 pub(crate) fn cache(base: &Path, source: impl Read, expected: &str, size: Option<u64>) -> Result<()> {
-    if !valid(expected, 64) {
+    if !valid_digest(expected) {
         return Err(Error::Record);
     }
     let mut file = tempfile::NamedTempFile::new_in(base)?;

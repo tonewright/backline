@@ -129,7 +129,7 @@ fn registration_status_observes_holds_without_advancing_or_authorizing_them() {
         let registry = install.store.lock().unwrap();
         busy();
         drop(registry);
-        let destination = install.store.destination_lock(&install.id()[..64], true).unwrap();
+        let destination = install.store.destination_lock(install.key(), true).unwrap();
         busy();
         drop(destination);
         let image = install.store.image_lock(game, true).unwrap();

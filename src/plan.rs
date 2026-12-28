@@ -264,6 +264,7 @@ pub(crate) fn build(
     }
     let ready = !steps.iter().any(|s| s.action == Action::Block);
     let local = (ready && local_runtime).then(|| crate::DeploymentPreview::new(game, old, &next, &seen, &changes));
+    // The leading 2 identifies the game-local revision format. Changing it invalidates saved approvals.
     let revision = files::fingerprint(&(2, id, &intent, old, &next, release, &seen, &steps))?;
     let original_compiler = next.slots.get(&Slot::Compiler).and_then(|item| item.original.clone());
     Ok(Plan {

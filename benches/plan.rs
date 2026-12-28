@@ -23,7 +23,10 @@ fn measure(label: &str, count: usize, mut run: impl FnMut()) {
 }
 
 fn discovery() {
-    let names: Vec<_> = (0..1000).map(|i| OsString::from(if i % 20 == 0 {
+    const FOLDERS: usize = 1_000;
+    const MATCH_EVERY: usize = 20;
+    let expected = FOLDERS.div_ceil(MATCH_EVERY);
+    let names: Vec<_> = (0..FOLDERS).map(|i| OsString::from(if i % MATCH_EVERY == 0 {
         format!("Games WUTHERING Waves - {i}")
     } else {
         format!("Other Game Location {i}")
@@ -33,11 +36,11 @@ fn discovery() {
     let word = black_box("wuthering");
     measure("lowercase 1,000 folder names", 1000, || {
         let count = black_box(&names).iter().filter(|n| n.to_string_lossy().to_ascii_lowercase().contains(word)).count();
-        assert_eq!(count, 50);
+        assert_eq!(count, expected);
     });
     measure("filter 1,000 folder names", 1000, || {
         let count = black_box(&names).iter().filter(|n| hints.matches_folder_name(n)).count();
-        assert_eq!(count, 50);
+        assert_eq!(count, expected);
     });
 }
 

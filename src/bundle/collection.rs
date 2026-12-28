@@ -65,7 +65,7 @@ impl Deployment {
         for entry in base.entries()? {
             let name = entry?.file_name();
             let Some(id) = name.to_str().and_then(|n| n.strip_prefix("runtime-"))
-                .and_then(|n| n.strip_suffix(".json")).filter(|id| files::valid(id, 64)) else { continue };
+                .and_then(|n| n.strip_suffix(".json")).filter(|id| files::valid_digest(id)) else { continue };
             if pinned.contains(id) {
                 continue;
             }

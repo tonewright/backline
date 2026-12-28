@@ -10,6 +10,13 @@ use crate::plan::Receipt;
 use crate::transaction::Journal;
 use crate::{Activity, Error, Game, Result, Snapshot, Target, View, files};
 
+// A binding ID concatenates the physical directory's SHA-256 key and its registration epoch.
+const INSTALLATION_ID_LEN: usize = files::SHA256_HEX_LEN + files::TOKEN_HEX_LEN;
+
+pub(crate) fn split_id(id: &str) -> Option<(&str, &str)> {
+    files::valid_hex(id, INSTALLATION_ID_LEN).then(|| id.split_at(files::SHA256_HEX_LEN))
+}
+
 /// A private per-user store. All cooperating clients must share this directory.
 #[derive(Clone, Debug)]
 pub struct Deployment {
@@ -64,11 +71,11 @@ impl Record {
         let record: Option<Self> = files::record(&store.base, &format!("{key}.json"))?;
         if let Some(record) = &record {
             if files::fingerprint(&record.identity)? != key
-                || !files::valid(&record.epoch, 48)
-                || record.quarantine.as_ref().is_some_and(|q| !files::valid(&q.revision, 64)
+                || !files::valid_token(&record.epoch)
+                || record.quarantine.as_ref().is_some_and(|q| !files::valid_digest(&q.revision)
                     || q.replacement == record.identity || !record.target.supports_replacement_review()
                     || record.pending.is_some())
-                || record.others.iter().any(|b| !files::valid(&b.epoch, 48)
+                || record.others.iter().any(|b| !files::valid_token(&b.epoch)
                     || b.target.game != record.target.game || b.target.root != record.target.root) {
                 return Err(Error::Record);
             }
@@ -95,7 +102,8 @@ impl Record {
 
     pub fn bindings(&self, id: &str) -> Vec<String> {
         let mut ids = vec![id.to_string()];
-        ids.extend(self.others.iter().map(|b| format!("{}{}", &id[..64], b.epoch)));
+        let key = &id[..files::SHA256_HEX_LEN];
+        ids.extend(self.others.iter().map(|b| format!("{key}{}", b.epoch)));
         ids.sort();
         ids
     }
@@ -192,7 +200,7 @@ impl Deployment {
         for entry in std::fs::read_dir(&self.base)? {
             let name = entry?.file_name();
             let Some(name) = name.to_str() else { continue };
-            let Some(key) = name.strip_suffix(".json").filter(|s| files::valid(s, 64)) else { continue };
+            let Some(key) = name.strip_suffix(".json").filter(|s| files::valid_digest(s)) else { continue };
             let record = Record::load(self, key)?.ok_or(Error::Record)?;
             visit(key, record)?;
         }
@@ -205,11 +213,9 @@ impl Deployment {
 
     /// Look up a registered target without inspecting its installation.
     pub fn target(&self, id: &str) -> Result<Installation> {
-        if !files::valid(id, 112) {
-            return Err(Error::Setup("invalid target ID"));
-        }
-        let mut record = Record::load(self, &id[..64])?.ok_or(Error::Setup("unknown target"))?;
-        record.select(&id[64..])?;
+        let (key, epoch) = split_id(id).ok_or(Error::Setup("invalid target ID"))?;
+        let mut record = Record::load(self, key)?.ok_or(Error::Setup("unknown target"))?;
+        record.select(epoch)?;
         Ok(Installation { store: self.clone(), id: id.into(), game: record.target.game })
     }
 
@@ -230,14 +236,18 @@ impl Installation {
         &self.id
     }
 
+    pub(crate) fn key(&self) -> &str {
+        &self.id[..files::SHA256_HEX_LEN]
+    }
+
     fn name(&self) -> String {
-        format!("{}.json", &self.id[..64])
+        format!("{}.json", self.key())
     }
 
     fn read(&self) -> Result<Option<Record>> {
-        let mut record = Record::load(&self.store, &self.id[..64])?;
+        let mut record = Record::load(&self.store, self.key())?;
         if let Some(record) = &mut record {
-            record.select(&self.id[64..])?;
+            record.select(&self.id[files::SHA256_HEX_LEN..])?;
             if self.game != record.target.game {
                 return Err(Error::Stale);
             }
@@ -312,7 +322,7 @@ impl Installation {
             return Err(Error::Setup("select a distinct Proton prefix for this installation"));
         }
         let epoch = files::token()?;
-        let id = format!("{}{}", &self.id[..64], epoch);
+        let id = format!("{}{}", self.key(), epoch);
         record.others.push(Binding { epoch, target, view: opened.view });
         self.save(&record)?;
         Ok(Self { store: self.store.clone(), id, game: self.game })

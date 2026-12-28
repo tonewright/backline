@@ -68,7 +68,7 @@ impl Deployment {
         let Some(record) = files::record::<Accepted>(&self.base, "accepted.json")? else {
             return Ok(None);
         };
-        if !files::valid(&record.digest, 64) || record.signature.len() > 512 {
+        if !files::valid_digest(&record.digest) || record.signature.len() > release::SIGNATURE_TEXT_LIMIT {
             return Err(Error::Record);
         }
         let dir = files::directory(&self.base)?.open_dir_nofollow("objects")?;

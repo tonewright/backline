@@ -10,6 +10,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Artifact, Deployment, Error, Game, Placement, Result, Source, catalog::Slot, files, release};
 
+const DEVELOPMENT_MANIFEST_LIMIT: usize = 16 * 1024;
+const GENERATION_BYTES: usize = 32;
+const ED25519_SIGNATURE_BYTES: usize = 64;
 const DOMAIN: &[u8] = b"overtone.runtime.development.v1\0";
 
 /// A content and provenance commitment. Knowing an ID grants no authority.
@@ -24,7 +27,7 @@ impl DevelopmentId {
     }
 
     pub(crate) fn valid(&self) -> bool {
-        files::valid(&self.0, 64)
+        files::valid_digest(&self.0)
     }
 }
 
@@ -157,7 +160,8 @@ pub struct DevelopmentBuild {
 impl DevelopmentBuild {
     /// Verify the detached raw signature and fixed output roles. The host approves the exact ID separately.
     pub fn verify(trust: &DevelopmentTrust, manifest: &[u8], signature: &[u8]) -> Result<Self> {
-        if manifest.len() > 16 * 1024 || signature.len() != 64 || release::release_key(&trust.public_key) {
+        if manifest.len() > DEVELOPMENT_MANIFEST_LIMIT || signature.len() != ED25519_SIGNATURE_BYTES
+            || release::release_key(&trust.public_key) {
             return Err(Error::Release("invalid development evidence"));
         }
         let message = [DOMAIN, manifest].concat();
@@ -170,7 +174,8 @@ impl DevelopmentBuild {
         let contracts = e.contracts.into_iter().collect::<BTreeMap<_, _>>();
         if e.format != 1 || !e.game.supports_standalone(Placement::GameLocal)
             || e.machine != "windows-x86_64" || e.checkout != trust.checkout || e.builder != trust.builder
-            || [&e.checkout, &e.builder, &e.source, &e.generation].iter().any(|v| !files::valid(v, 64))
+            || [&e.checkout, &e.builder, &e.source].iter().any(|v| !files::valid_digest(v))
+            || !files::valid_hex(&e.generation, GENERATION_BYTES * 2)
             || !matches!(e.profile.as_str(), "fast" | "measure" | "release")
             || !contracts.contains_key("settings") || !release::compatible(&contracts) {
             return Err(Error::Release("incompatible development evidence"));

@@ -104,6 +104,8 @@ fn steam_survey_leases_the_registered_destination_and_retains_each_app() {
 fn lookup_refuses_relative_paths_and_invalid_receipts() {
     let f = fixture();
     assert!(matches!(f.store.lookup_guarded(Game::Example, "."), Err(Error::Setup(_))));
-    fs::write(f.state.join(format!("{}.json", &f.install.id()[..64])), b"invalid").unwrap();
+    // The on-disk receipt name uses only the SHA-256 prefix of the binding ID.
+    let key = &f.install.id()[..ring::digest::SHA256_OUTPUT_LEN * 2];
+    fs::write(f.state.join(format!("{key}.json")), b"invalid").unwrap();
     assert!(matches!(f.store.lookup_guarded(Game::Example, &f.target.root), Err(Error::Record)));
 }

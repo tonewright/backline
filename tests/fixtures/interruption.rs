@@ -188,7 +188,7 @@ fn older_transfers_and_proxy_receipts_never_authorize_changes_or_recovery() {
     let before = f.inventory();
     let original = f.cached(b"original");
     let store = &f.install.store;
-    let path = store.base.join(format!("{}.json", &f.install.id()[..64]));
+    let path = store.base.join(format!("{}.json", f.install.key()));
     let valid = fs::read(&path).unwrap();
     let hash = files::hash(b"original");
     for scenario in ["v1", "proxy", "rollback", "handoff", "delegated", "relocation", "claim"] {
@@ -230,7 +230,7 @@ fn existing_standalone_receipts_survive_the_switch_without_adoption() {
     for game in [Game::Wuwa, Game::Zzz] {
         let f = Fixture::new(game);
         f.fresh();
-        let path = f.install.store.base.join(format!("{}.json", &f.install.id()[..64]));
+        let path = f.install.store.base.join(format!("{}.json", f.install.key()));
         let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         record["current"]["external"] = serde_json::Value::Null;
         record["current"]["addons"] = serde_json::json!({});
@@ -272,7 +272,7 @@ fn origin_evidence_must_match_the_receipt_and_legacy_approvals_remain_recoverabl
     assert!(matches!(f.install.registration_status(&Snapshot::capture()), Err(Error::RecoveryRequired)));
     let partial = f.inventory();
     assert_ne!(before, partial);
-    let path = f.install.store.base.join(format!("{}.json", &f.install.id()[..64]));
+    let path = f.install.store.base.join(format!("{}.json", f.install.key()));
     let mut record: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     let origins = &record["pending"]["approval"]["origins"];
     assert_eq!(origins, &json!({"before": {"signed": "1"}, "after": null}));

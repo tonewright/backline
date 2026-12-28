@@ -62,10 +62,10 @@ pub(crate) struct Journal {
 impl Journal {
     // Check both directions before touching even the first temporary file or undo destination.
     fn validate(&self, game: Game) -> Result<()> {
-        if self.started > self.changes.len() || !files::valid(&self.token, 48)
+        if self.started > self.changes.len() || !files::valid_token(&self.token)
             || self.changes.len() > game.slots().len()
             || self.changes.iter().any(|change| !game.runtime_slot(change.slot)
-                || change.before.iter().chain(&change.after).any(|hash| !files::valid(hash, 64))) {
+                || change.before.iter().chain(&change.after).any(|hash| !files::valid_digest(hash))) {
             return Err(Error::Record);
         }
         Ok(())
@@ -335,7 +335,7 @@ impl Installation {
     fn finish(&self, record: &mut Record, revision: String, next: plan::Receipt, report: Report) -> Result<Report> {
         // Replacing a single record commits the receipt and clears the undo log together.
         record.last_revision = Some(revision);
-        record.format = if next.development.is_some() { 3 } else if next.layout.is_some() { 2 } else { 1 };
+        record.format = next.format();
         record.current = next;
         record.pending = None;
         self.save(record).map_err(|_| Error::RecoveryRequired)?;

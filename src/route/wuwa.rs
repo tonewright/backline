@@ -8,6 +8,8 @@ use super::{ExternalOptions, GraphicsSelection, Policy};
 use crate::catalog::wuwa::{HD, SD, UHD};
 use crate::{Error, Result, files, store::Record};
 
+const LAUNCHER_CONFIG_LIMIT: u64 = 1024 * 1024;
+
 pub(super) fn external(record: &Record, options: &[String]) -> Result<ExternalOptions> {
     let selected = record.target.game.requirements().select(options, Policy::External)?;
     let tier = selected.tier.ok_or(Error::Blocked)?;
@@ -82,7 +84,7 @@ fn tier(root: &Dir, folder: &str, policy: Policy) -> Result<Option<String>> {
     let Some(file) = files::open(root, name)? else {
         return if policy == Policy::Strict { Ok(None) } else { Err(invalid()) };
     };
-    let bytes = files::read_bounded(file, 1024 * 1024)?;
+    let bytes = files::read_bounded(file, LAUNCHER_CONFIG_LIMIT)?;
     let (hd, uhd) = match policy {
         Policy::Strict => {
             let listing: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;

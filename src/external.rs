@@ -115,7 +115,7 @@ impl Installation {
             || receipt.layout != Some(RuntimeLayout::Standalone) {
             return Err(Error::Blocked);
         }
-        let last = record.last_revision.as_deref().filter(|id| files::valid(id, 64)).ok_or(Error::Record)?;
+        let last = record.last_revision.as_deref().filter(|id| files::valid_digest(id)).ok_or(Error::Record)?;
         let preflight = self.external_review(record, options)?;
         // Require current eligibility even when no file needs changing.
         let plan = self.inspect_opened(record, Intent::Repair, opened, false)?;

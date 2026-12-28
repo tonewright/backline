@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::catalog::Opened;
 use crate::plan::Receipt;
-use crate::store::Record;
+use crate::store::{Record, split_id};
 use crate::{Deployment, Error, Installation, Result, Target, files};
 
 /// Registering a replacement is a separate approval from retiring the previous identity.
@@ -36,8 +36,8 @@ impl Fence {
         let saved: Option<Self> = files::record(&store.base, &format!("{key}.registration"))?;
         let Some(fence) = saved else { return Ok(Self::default()) };
         if fence.cycle.is_none() && fence.pending.is_none()
-            || fence.cycle.as_ref().is_some_and(|s| !files::valid(s, 48))
-            || fence.pending.as_ref().is_some_and(|s| !files::valid(s, 64)) {
+            || fence.cycle.as_ref().is_some_and(|s| !files::valid_token(s))
+            || fence.pending.as_ref().is_some_and(|s| !files::valid_digest(s)) {
             return Err(Error::Record);
         }
         Ok(fence)
@@ -104,11 +104,8 @@ impl Deployment {
 
     /// Invalidate a still unused reservation and its review. Never detaches an existing binding.
     pub fn cancel_registration(&self, id: &str, revision: &str) -> Result<()> {
-        if !files::valid(id, 112) {
-            return Err(Error::Stale);
-        }
+        let (key, _) = split_id(id).ok_or(Error::Stale)?;
         let _registry = self.lock()?;
-        let key = &id[..64];
         Fence::load(self, key)?.check(id, revision)?;
         Fence::consume(self, key)
     }
@@ -168,9 +165,10 @@ impl Deployment {
             return Err(Error::Replacement);
         }
         let epoch = match (&selection.prior, reserved) {
-            (None, Some(id)) if files::valid(id, 112) && id.starts_with(&selection.key) => {
+            (None, Some(id)) => {
+                let (_, epoch) = split_id(id).filter(|(key, _)| *key == selection.key).ok_or(Error::Stale)?;
                 selection.fence.check(id, &selection.review.revision)?;
-                id[64..].to_owned()
+                epoch.to_owned()
             }
             (_, Some(_)) => return Err(Error::Stale),
             (Some(r), None) => r.epoch.clone(),
@@ -187,7 +185,8 @@ impl Deployment {
                 return Err(Error::Stale);
             }
             let record = Record {
-                format: 1, epoch, others: Vec::new(), target, identity: opened.identity, view: opened.view,
+                format: crate::layout::LAYOUTLESS_FORMAT, epoch, others: Vec::new(), target,
+                identity: opened.identity, view: opened.view,
                 current: Receipt::default(), last_revision: None, pending: None,
                 quarantine: None,
             };
@@ -208,7 +207,7 @@ impl Installation {
 
     // Directory sync may fail after publication. Only undo our own unchanged registration.
     fn undo_registration(&self, expected: &Record) -> Result<()> {
-        let key = &self.id[..64];
+        let key = self.key();
         let Some(actual) = Record::load(&self.store, key)? else { return Ok(()) };
         if files::fingerprint(&actual)? != files::fingerprint(expected)? {
             return Err(Error::RegistrationUncertain);

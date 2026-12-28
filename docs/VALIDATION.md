@@ -2,7 +2,7 @@
 
 ## Verify Standalone deployment
 
-Backline passed 118 tests on Windows and 122 on Linux under WSL, including
+Backline passed 120 tests on Windows and 124 on Linux under WSL, including
 eight doctests per platform. Both runs passed Clippy, rustdoc, both Rust
 examples and nine catalog checks. The tests use temporary
 directories, a test signer and inert files. Live games and production

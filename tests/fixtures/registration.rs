@@ -35,6 +35,19 @@ fn compete(home: &Path, mode: &str) {
 }
 
 #[test]
+fn persisted_registration_ids_keep_their_key_and_epoch_boundaries() {
+    // Pin the original wire widths independently of the current writer.
+    let key = "a".repeat(64);
+    let epoch = "b".repeat(48);
+    let id = format!("{key}{epoch}");
+    assert_eq!(files::token().unwrap().len(), epoch.len());
+    assert_eq!(split_id(&id), Some((key.as_str(), epoch.as_str())));
+    assert_eq!(split_id(&id[1..]), None);
+    assert_eq!(split_id(&id.to_uppercase()), None);
+    assert_eq!(split_id(&format!("{}é{}", &key[1..], &epoch[1..])), None);
+}
+
+#[test]
 fn registry_excludes_other_processes_on_first_registration_and_reopen() {
     #[cfg(target_os = "linux")]
     let _fork = crate::FIXTURE_FORK.write().unwrap();

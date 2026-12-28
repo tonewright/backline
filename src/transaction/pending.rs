@@ -81,7 +81,7 @@ impl Installation {
         let Some(journal) = &record.pending else { return Ok(None) };
         let approval = journal.approval.as_ref();
         if let Some(saved) = approval
-            && (!files::valid(&saved.revision, 64) || !record.bindings(self.id()).contains(&saved.target)) {
+            && (!files::valid_digest(&saved.revision) || !record.bindings(self.id()).contains(&saved.target)) {
             return Err(Error::Record);
         }
         Ok(Some(PendingDeployment {
@@ -106,7 +106,7 @@ impl Installation {
         let (_lock, mut record) = self.access(crate::access::Mode::Write)?;
         if let Some(revision) = expected {
             let approval = record.pending.as_ref().and_then(|j| j.approval.as_ref()).ok_or(Error::Stale)?;
-            if !files::valid(revision, 64) || approval.revision != revision || approval.target != self.id() {
+            if !files::valid_digest(revision) || approval.revision != revision || approval.target != self.id() {
                 return Err(Error::Stale);
             }
         }

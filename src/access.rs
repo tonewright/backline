@@ -174,7 +174,7 @@ impl Installation {
         if !matches!(mode, Mode::Read | Mode::Observe) {
             self.store.check_store(self.game)?;
         }
-        let key = &self.id[..64];
+        let key = self.key();
         let exclusive = !matches!(mode, Mode::Read | Mode::Review | Mode::InspectRetirement);
         let registry = lock("lock", matches!(mode, Mode::Registry | Mode::Retire))?;
         let destination = lock(&destination_name(key), exclusive)?;

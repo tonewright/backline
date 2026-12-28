@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Share registration ID lengths, receipt versions and size limits across
+  readers and writers. Existing IDs, approvals and receipts remain valid.
 - Read [verified registration status during Play](docs/INTEGRATION.md#read-registration-status-during-play)
   without changing the hold or reading deployed files.
 - Reserve an exact reviewed registration ID before committing, then

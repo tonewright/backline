@@ -132,7 +132,7 @@ impl Installation {
         for (slot, owned) in &receipt.slots {
             if let Some(hash) = &owned.original {
                 originals.insert(slot.name(), hash.clone());
-                if !files::valid(hash, 64) || files::digest(&cache, hash)?.as_ref() != Some(hash) {
+                if !files::valid_digest(hash) || files::digest(&cache, hash)?.as_ref() != Some(hash) {
                     unavailable_backups.push(hash.clone());
                 }
             }

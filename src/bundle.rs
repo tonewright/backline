@@ -40,7 +40,7 @@ impl Record {
         let receipt = &self.current;
         let managed = placement == Placement::ManagedExternal;
         if self.others.iter().any(|b| b.target.placement != placement)
-            || receipt.runtime.as_ref().is_some_and(|r| !managed || !files::valid(&r.id, 64))
+            || receipt.runtime.as_ref().is_some_and(|r| !managed || !files::valid_digest(&r.id))
             || managed && (self.pending.is_some()
                 || receipt.version.is_some() != receipt.runtime.is_some()
                 || receipt.runtime.is_none() != receipt.slots.is_empty()) {
@@ -101,7 +101,7 @@ impl Contents {
 }
 
 fn directory(base: &Dir, id: &str) -> Result<Option<Dir>> {
-    if !files::valid(id, 64) {
+    if !files::valid_digest(id) {
         return Err(Error::Record);
     }
     match base.open_dir_nofollow(format!("runtime-{id}")) {
@@ -253,6 +253,7 @@ impl Installation {
         };
         steps.push(Step { name: "selection".into(), action, reason: None });
         let release = bundle.as_ref().map(|b| &b.release);
+        // The leading 1 identifies the managed bundle revision format. Changing it invalidates saved approvals.
         let revision = files::fingerprint(&(1, self.id(), &intent, old, release, seen, &steps))?;
         Ok(Plan {
             layout: None, local: None,

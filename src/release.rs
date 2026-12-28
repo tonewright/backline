@@ -10,6 +10,9 @@ use time::{Date, OffsetDateTime, macros::format_description};
 
 use crate::{Error, Game, Result, RuntimeLayout, catalog::Slot, files};
 
+// Bound the hex text including any surrounding whitespace retained with the catalog.
+pub(crate) const SIGNATURE_TEXT_LIMIT: usize = 512;
+
 const KEYS: [&str; 2] = [
     "a86b5d6075466797f555a237d88d82d699301519b27f589ec3636e32728a7774",
     "2f59419be6d6b483bd9c3bd2cb458d6a73048dad4fee39894b5772825a2e24f1",
@@ -38,7 +41,7 @@ pub(crate) fn release_key(key: &[u8]) -> bool {
 fn compiler_digest() -> String {
     #[cfg(test)]
     {
-        assert!(files::valid(COMPILER, 64));
+        assert!(files::valid_digest(COMPILER));
         files::hash(crate::one_way::COMPILER)
     }
     #[cfg(not(test))]
@@ -178,7 +181,8 @@ impl Accepted {
 
 pub(crate) fn accept(dir: &Dir, floor: Option<&Accepted>) -> Result<(Accepted, Vec<u8>, Index)> {
     let bytes = files::read(dir, "index.toml", files::INDEX_LIMIT)?;
-    let signature = String::from_utf8(files::read(dir, "index.toml.sig", 512)?).map_err(|_| Error::Record)?;
+    let signature = String::from_utf8(files::read(dir, "index.toml.sig", SIGNATURE_TEXT_LIMIT as u64)?)
+        .map_err(|_| Error::Record)?;
     let index = parse(&bytes, &signature, keys(), false)?;
     let digest = files::hash(&bytes);
     if floor.is_some_and(|f| f.sequence > index.sequence || (f.sequence == index.sequence && f.digest != digest)) {
@@ -253,7 +257,7 @@ pub(crate) fn artifacts(game: Game, inputs: &[Asset]) -> Result<Vec<Artifact>> {
             }
             return Err(Error::Release("runtime lacks a required module"));
         };
-        if files.next().is_some() || !files::valid(&asset.sha256, 64) || asset.size == 0 || asset.size > files::ARTIFACT_LIMIT
+        if files.next().is_some() || !files::valid_digest(&asset.sha256) || asset.size == 0 || asset.size > files::ARTIFACT_LIMIT
             || asset.machine.as_deref().is_some_and(|m| m != "windows-x86_64") {
             return Err(Error::Release("invalid or incompatible artifact"));
         }
