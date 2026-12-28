@@ -34,8 +34,10 @@ an ID and an old receipt cannot establish current authorization.
 
 ## Coordinate starts and writes
 
-All participating applications must share one store. Stop competing writers and keep readers
-out during pending or active starts. Recovery can change files too.
+All participating applications must share one store. Stop competing writers and
+keep deployment file readers out during pending or active starts. Recovery can
+change files too. For [registration status during Play](docs/INTEGRATION.md#read-registration-status-during-play),
+use `registration_status`. It grants no permission to read deployment files.
 
 Use `Deployment::open_user()` for guarded discovery and deployment of both games. Check the effective user and environment of each process.
 Remove legacy placement paths from the host. A receipt cannot exclude other

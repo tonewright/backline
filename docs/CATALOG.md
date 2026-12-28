@@ -12,7 +12,8 @@ bytes and their verified sequence and digest through the public API.
 | Register and discover | Use `Deployment::open_user()` in every process. Check `target.supports_replacement_review()` before [reviewing a replacement](PLACEMENT.md#review-a-replaced-directory). |
 | Choose placement | Use `game.supports_standalone(placement)`. Check the returned `RuntimeLayout::Standalone`. Omit `layout` from deployment requests. |
 | Acquire and clean up | Use `store.source(game)` for `resolve`, `missing`, `stage`, `stage_with_progress`, `eviction` and `evict`. Call `accepted_catalog` and `export` on the store. |
-| Deploy | Use `Intent::Install { release }` for a clean registration. Use `Ensure`, `Repair` and `Remove` for the [shared lifecycle](ONE-WAY-IN.md#apply-one-reviewed-change). `Disable` applies only to managed external activation. |
+| Deploy a signed release | Use `Intent::Install { release }` for a clean registration. Use `Ensure`, `Repair` and `Remove` for the [shared lifecycle](ONE-WAY-IN.md#apply-one-reviewed-change). `Disable` applies only to managed external activation. |
+| Switch runtime origin | Only a trusted native host can [select a development build or return to a signed release](HOST-BUILDS.md#review-and-checkpoint-a-switch). Check `status.origin()` and both preview origins. |
 | Start manually | Check `target.supports_external_play()` and follow the [manual Play sequence](INTEGRATION.md#review-routine-manual-play). Revalidate options and observe delayed starts. Stop on refusal. |
 
 When upgrading, rebuild callers together, use Backline's Prelude re-export
