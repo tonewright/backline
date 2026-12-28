@@ -6,7 +6,7 @@ WuWa and ZZZ support Backline-owned Standalone placement from a signed release.
 A local directory can supply the catalog, detached signature and payloads.
 Backline verifies the signed selection, lengths, digests and compiler pin.
 [Review and stage](CATALOG.md) that release through the shared store. Use
-Install for a clean target or an approved Ensure to change a managed release.
+`Install` for a clean target or `Ensure` to install or update a signed release.
 
 **Only a trusted native host may authorize a development build.**
 The host supplies protected enrollment and current selection under its locks.
@@ -17,9 +17,8 @@ must stop on a development receipt.
 
 ## Start a current signed ZZZ binding on Windows
 
-This direct Prelude route works on both revisions. Use the Prelude re-export
-from the same Backline dependency. Keep the host's product and binding checks
-under its existing lock, including outstanding operations and exact release.
+Use Backline's Prelude re-export for this direct launch. Under the host lock,
+verify the product, binding, pending operations and exact release.
 
 1. Reopen the saved registration with `Deployment::open_user()?.target(&install_id)?`.
    Under `install.read_guard()?`, match `guard.registration()?` to the approved

@@ -5,6 +5,18 @@ a disposable copy. The [fixture results](VALIDATION.md) cover file operations
 and simulated launches. Verify the actual runtime in each supported runner
 before enabling it for players.
 
+## Upgrade from Backline 0.1.0
+
+Existing signed installations can stay in place. Update callers that match
+every `Intent` variant. Only trusted native hosts may use `SelectDevelopment`
+or `ReturnToSigned`. Keep both out of manager and CLI requests.
+
+Upgrade every application sharing the store before using development builds.
+On game-local installations, check `status.origin()` before deciding that a
+runtime is missing. A development receipt has no signed release version.
+Use [the recovery guide](HOST-BUILDS.md#reopen-without-development-authority)
+if the original checkout is gone.
+
 ## Before switching
 
 - Switch every deployment caller to Stagehand and Backline at once. Remove direct

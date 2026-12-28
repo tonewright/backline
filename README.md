@@ -26,6 +26,10 @@ Backline checks the signed catalog, verifies the runtime files and shows what wo
 If installation replaces the game's compiler, Backline saves the original and
 restores it on removal. It leaves borrowed files in place.
 
+Trusted native launchers can also use [local development builds](docs/HOST-BUILDS.md).
+The launcher must independently enroll the producer and recheck authorization
+when staging, selecting, repairing or starting a build.
+
 ## Try it without a game
 
 With Rust 1.95 and a native linker, run the [launcher example](examples/launcher.rs).
@@ -44,14 +48,16 @@ You need no game files or Overtone binaries.
 
 Add `backline-deploy` to your launcher. Use `backline_deploy::prelude` for
 the matching Prelude v0.1.0 discovery and launch types.
+Existing integrations should check the [0.2.0 upgrade guide](docs/COMPATIBILITY.md#upgrade-from-backline-010).
 
 ```sh
-cargo add backline-deploy --git https://github.com/tonewright/backline --tag v0.1.0
+cargo add backline-deploy --git https://github.com/tonewright/backline --tag v0.2.0
 ```
 
 For a game-local deployment, complete [registration](docs/INTEGRATION.md#register-an-installation) and
 [staging](docs/INTEGRATION.md#stage-a-release). Then review the files and proposed
-changes together. `Ensure` installs a missing runtime or updates an existing one.
+changes together. `Ensure` installs or updates a signed release. Switching back
+from a development build requires an explicit `ReturnToSigned` review.
 Show the player the affected files and profiles before applying.
 
 ```rust
@@ -88,9 +94,12 @@ and continue once after approval.
 | Task | Guide |
 | --- | --- |
 | Find a game and register a Windows or Proton installation | [Launcher integration](docs/INTEGRATION.md) |
+| Recover a registration after losing the reply | [Reserve an ID](docs/PLACEMENT.md#recover-a-registration) |
 | Install the D3D12 runtime beside the game | [Standalone deployment](docs/ONE-WAY-IN.md) |
+| Select a development build or return to a signed release | [Native host guide](docs/HOST-BUILDS.md#review-and-checkpoint-a-switch) |
 | Load the runtime from a separate directory with a compatible runner | [External activation](docs/ACTIVATION.md) |
 | Reserve a start and track the client | [Launch and observation](docs/INTEGRATION.md#start-a-game) · [Rust example](examples/play.rs) |
+| Verify a registration during Play | [Read-only status](docs/INTEGRATION.md#read-registration-status-during-play) |
 | Restore originals or recover an interrupted operation | [Placement and recovery](docs/PLACEMENT.md) |
 
 ## Project

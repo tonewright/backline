@@ -7,7 +7,7 @@ Waves (WuWa) and Zenless Zone Zero (ZZZ) use this layout. Choose
 | Import | Destination | Required by |
 | --- | --- | --- |
 | `dxcompiler.dll` | `dxcompiler.dll` | Both games, using Backline's pinned digest |
-| `overtone.settings.json` | `overtone.settings.json` | WuWa. ZZZ installs it when present in the release. |
+| `overtone.settings.json` | `overtone.settings.json` | WuWa and all development builds. Signed ZZZ releases install it when present. |
 | `overtone-d3d12-runtime.dll` | `d3d12.dll` | Both games |
 
 Backline ignores the separate D3D12 stub and installs no DXGI or startup
@@ -39,8 +39,10 @@ fn preview(store: &Deployment, game: Game, install: &Installation,
 1. Reopen the binding in `Deployment::open_user()`. Verify the directory,
    installed files, affected profiles and product references. Check for
    pending work and active launches.
-2. Use `Install` for a fresh local selection, `Ensure` to install or update,
-   `Repair` to restore missing owned files and `Remove` for the last binding.
+2. Use `Install` for a fresh signed release or `Ensure` to install or update a
+   signed release. Follow the [native host guide](HOST-BUILDS.md#review-and-checkpoint-a-switch)
+   to switch to or from a development build. Use `Repair` to restore missing
+   owned files and `Remove` for the last binding.
    Review the plan and both [inventories](INTEGRATION.md#review-changes).
    A matching DLL alone never establishes ownership.
 3. Drop read guards. Explain borrowed files and original compiler restoration

@@ -1,23 +1,34 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 · 2026-12-28
 
-- Share registration ID lengths, receipt versions and size limits across
-  readers and writers. Existing IDs, approvals and receipts remain valid.
+### Upgrading from 0.1.0
+
+- Update exhaustive matches on `Intent` to handle `SelectDevelopment` and
+  `ReturnToSigned`. Reject both in public manager and CLI requests.
+- Upgrade all applications sharing the store before enabling development
+  builds. Their receipts use format 3. Existing signed receipts, registration
+  IDs and approvals keep their meaning. The Prelude pin stays at v0.1.0.
+- For game-local deployments, read `status.origin()` to distinguish a signed
+  release, a development build and an empty registration. A missing
+  `release` alone no longer proves the runtime is absent.
+
+### Registration and Play
+
 - Read [verified registration status during Play](docs/INTEGRATION.md#read-registration-status-during-play)
   without changing the hold or reading deployed files.
 - Reserve an exact reviewed registration ID before committing, then
   [recover a lost reply](docs/PLACEMENT.md#recover-a-registration) by ID.
-- Read the active runtime origin on a game-local read guard and compare
-  both pending origins with the saved preview during recovery. See how to
-  [recover without producer access](docs/HOST-BUILDS.md#reopen-without-development-authority).
-- Verify [local development evidence](docs/HOST-BUILDS.md) with one parser
-  and a fresh host authority lookup. The `development-fixtures` feature
-  includes inert vectors for both games. Trusted native hosts can stage,
-  select, repair and authorize Play with live enrollment. Recheck authority
-  during apply and roll back on revocation. Match the new `SelectDevelopment`
-  and `ReturnToSigned` intents explicitly. Upgrade all hosts before use.
-  Development receipts use format 3 and carry a separate build identity.
+
+### Development builds
+
+- Trusted native hosts can [verify, stage and select a build](docs/HOST-BUILDS.md)
+  for either game. Selection, repair and Play require current producer
+  enrollment. Backline rechecks authority during apply and rolls back on
+  revocation. The `development-fixtures` feature adds inert test data only.
+- Compare both pending origins with the saved preview during recovery.
+  [Recover, remove or return to an eligible signed release](docs/HOST-BUILDS.md#reopen-without-development-authority)
+  even after losing the producer. Development leaves the signed catalog unchanged.
 
 ## 0.1.0 · 2026-12-27
 

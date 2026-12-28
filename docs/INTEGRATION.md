@@ -121,6 +121,10 @@ For a stale registration, check
 `retirement()`. A stale path alone never authorizes registration or retirement.
 Ask the player for the game root and a separate mod library. Both must exist.
 
+If your launcher must recover a lost registration reply, [reserve and save
+the ID](PLACEMENT.md#recover-a-registration) before committing. The simpler
+example below receives the ID only after registration succeeds.
+
 ```rust
 use backline_deploy::{Deployment, Environment, Game, Placement, Result, Target};
 use std::path::PathBuf;
@@ -196,6 +200,7 @@ operation follows the current store catalog.
    member. Extract that file yourself.
 4. Call `source.stage(version, directory)`. Backline verifies the files and reuses intact
    copies. [Preview and apply](../README.md#library) an `Intent::Ensure` for the exact version.
+   If a development build is active, review [`ReturnToSigned`](HOST-BUILDS.md#review-and-checkpoint-a-switch) instead.
 
 For a catalog runtime, installation, repair, export and reviewed manual Play
 require a current signed index. [Local development builds](HOST-BUILDS.md)
@@ -259,8 +264,10 @@ Ready WuWa and ZZZ plans include `plan.local` for installation, updates,
 repair and removal. This includes unchanged Ensure and supported v1 ZZZ
 receipts. Blocked plans omit it.
 
-Compare `local.before` and `local.after`. Each inventory includes the origin,
-layout, file hashes by basename, borrowed names and original compiler.
+Compare `local.before` and `local.after`. Check `origin()` on each inventory
+to distinguish a signed release, a development build and an empty registration.
+Each inventory also includes the layout, file hashes by basename, borrowed
+names and original compiler.
 Inventories also contain unowned files. After removal, the release and layout
 are absent. The file list still includes retained support and restored originals.
 Use the reviewed steps and previous ownership to determine which files belong

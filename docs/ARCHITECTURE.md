@@ -13,6 +13,7 @@ external session to the host. It never downloads, elevates or starts the game.
 | Which game, executable, paths, launch rules and layouts are supported? | [Compiled game catalog](../src/catalog.rs) and [fixed destination names](../src/catalog/slots.rs) |
 | Does this selection still refer to the same directory and guest paths? | [Target validation](../src/catalog/target.rs), [registration](../src/registration.rs) and [access locks](../src/access.rs) |
 | Which bytes may be imported and reused? | [Signed release selection](../src/release.rs), [acquisition](../src/acquisition.rs) and [cache verification](../src/cache.rs) |
+| Who authorizes a development build? | The native host supplies [current enrollment](HOST-BUILDS.md#verify-a-development-build). [Backline](../src/development.rs) verifies the signed evidence, identity and outputs. |
 | Which owned and borrowed files would change? | [Inventory scan](../src/transaction/scan.rs), [layout rules](../src/layout.rs) and [plan](../src/plan.rs) |
 | Which operation may commit or recover? | [Store](../src/store.rs) and [transaction](../src/transaction.rs) |
 | How can the approved installation start? | [Route validation](../src/route.rs), [manual Play](../src/external.rs) and [handoff](../src/handoff.rs) |
@@ -34,7 +35,9 @@ store and support replacement review. Compiled descriptions specify schema
 requirements, graphics conflicts, read-only tool slots, historical receipt
 interpretation and launch policy. Direct starts require explicit graphics
 options. Windows WuWa also supports [manual Play](INTEGRATION.md#review-routine-manual-play)
-with fresh options, profile and content checks on an unchanged signed deployment.
+with fresh options, profile and content checks on the current deployment.
+[Development Play](HOST-BUILDS.md#play-a-development-build) also requires
+fresh producer authorization.
 
 ## Separate observations from permission
 
