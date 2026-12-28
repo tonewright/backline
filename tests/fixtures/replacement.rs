@@ -31,6 +31,7 @@ fn quarantine_keeps_every_reference_and_requires_a_new_registration_review() {
     let store = &f.install.store;
     let moved = replace(&f);
     let replacement = f.inventory();
+    assert!(matches!(f.install.registration_status(&Snapshot::capture()), Err(Error::Stale)));
     let plan = f.install.retirement().unwrap();
     assert_eq!(plan.state, DirectoryState::Replaced);
     assert_eq!(plan.files.len(), 3);
@@ -60,6 +61,7 @@ fn quarantine_keeps_every_reference_and_requires_a_new_registration_review() {
     f.install.retire(&plan.revision).unwrap();
     let reopened = Deployment::isolated(f.temp.path()).unwrap().target(f.install.id()).unwrap();
     reopened.retire(&plan.revision).unwrap();
+    assert!(matches!(reopened.registration_status(&Snapshot::capture()), Err(Error::Quarantined)));
     assert!(matches!(reopened.plan(Intent::Remove), Err(Error::Quarantined)));
     assert!(store.source(f.game).eviction("1").unwrap().objects.is_empty());
     assert_eq!(f.inventory(), replacement);
@@ -105,7 +107,7 @@ fn journal_publication_failure_leaves_the_original_registration_and_bytes_intact
     let initial = f.inventory();
     f.stage("1");
     let plan = f.install.plan(install()).unwrap();
-    let state = f.install.store.base.join(format!("{}.json", &f.install.id()[..64]));
+    let state = f.install.store.base.join(format!("{}.json", f.install.key()));
     let blocked = state.with_extension("prior");
     let result = f.install.apply_with_progress(install(), &plan.revision, |p| {
         if p.completed == 0 {
@@ -143,7 +145,7 @@ fn signed_games_require_one_store_and_review_a_replaced_directory() {
         assert!(matches!(other.register(target.clone()), Err(Error::SharedStoreRequired)));
         assert!(matches!(other.discovery_guard(game), Err(Error::SharedStoreRequired)));
         let store = &f.install.store;
-        let receipt = format!("{}.json", &f.install.id()[..64]);
+        let receipt = format!("{}.json", f.install.key());
         let bytes = fs::read(store.base.join(&receipt)).unwrap();
         fs::write(other.base.join(&receipt), &bytes).unwrap();
         let private = other.target(f.install.id()).unwrap();

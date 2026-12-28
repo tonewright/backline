@@ -35,6 +35,34 @@ activation but can remain in place when removing the runtime.
 | Obsolete managed file | Removes it in reverse installation order if unchanged. |
 | Conflicting module, active chain or unsafe destination | Refuses the affected operation. Resolve conflicts separately. |
 
+## Recover a registration
+
+Use this sequence for a new binding when the host must survive a lost reply.
+Keep the shared host reference lock and verify provider evidence throughout.
+Drop Backline discovery and read guards before reserving or committing.
+
+1. Review `store.review_registration(&target)?` and obtain approval.
+2. Call `store.reserve_registration(&target, &review.revision)?`. Save the
+   returned ID, exact target, directory identity, revision and host evidence
+   in a private durable checkpoint **before** committing.
+3. Recheck host evidence. Call `store.register_reserved(target, &revision, &id)?`
+   once. Only that ID can be created by this request.
+4. After a lost reply use `store.target(&id)?` and `read_guard()?.registration()?`.
+   Check the entire target, directory identity, view, binding set and expected
+   empty status under the guard. Recheck idle and host evidence before accepting.
+   A matching path or a different registration at that path proves nothing.
+
+A reservation grants no ownership or exclusion. Reserving again supersedes
+the pending ID. `store.cancel_registration(&id, &revision)?` invalidates an
+unused reservation. Creation consumes the ID before publishing the receipt.
+A crash in between can leave a vacant target with a stale approval. Stop on
+uncertain state. Confirm vacancy and identity under `lookup_guarded` before
+a fresh review. Never retry by adopting a discovered binding.
+
+`register` and `register_reviewed` still work independently. New registrations
+invalidate earlier vacancy approvals even after detachment. Use updated writers
+throughout the shared store. Older binaries do not honor reservation state.
+
 ## What survives a restart
 
 Keep state private, writable and outside every game, library and prefix. All cooperating
@@ -46,7 +74,8 @@ applications must use the same directory.
 | Record | Purpose |
 | --- | --- |
 | `accepted.json` | Sequence, digest and detached signature of the last accepted index. Its bytes live in `objects/`. |
-| `objects/` | Verified release files and original game files, keyed by SHA-256 |
+| Registration reservation | One pending ID commitment and the vacancy generation retained after detachment |
+| `objects/` | Verified runtime files and original game files, keyed by SHA-256 |
 | Installation record | Profile, directory identities, generation, ownership receipt and unfinished journal |
 | Per-game start record | Blocks competing operations while a launch is pending or active |
 
@@ -63,12 +92,15 @@ Never wait for UI input or downloads while holding a lock.
 
 Call `Installation::pending_deployment()`. A pending transaction reports the original
 binding ID in `target`, the physical `directory_identity` and the approved Backline plan
-`revision`. Compare all three fields with the saved approval and use
+`revision`. For game-local changes `origins` also records `before` and `after`
+from the reviewed preview. Either side can be `None` for a vacant selection.
+An absent pair means origin evidence was unavailable on that journal.
+Compare all recorded fields with the saved approval and use
 `recover_revision(&revision)` on that binding. It checks again under the write lock.
 A different or completed transaction returns `stale_plan`. Reconcile before retrying.
 
-If there is no journal, compare the committed generation, `last_revision`, layout and
-inspected inventory. Older journals report no target or revision. Preserve them for
+If there is no journal, compare the committed generation, `last_revision`, origin,
+layout and inspected inventory. Some older journals lack a target or revision. Preserve them for
 separate review using the existing `recover()` path. Never infer consent from a missing
 field. Upgrade all participating callers together. Older readers may refuse the new receipt fields.
 

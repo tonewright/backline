@@ -51,6 +51,9 @@ pub struct Retirement {
     pub state: DirectoryState,
     /// Last committed release.
     pub release: Option<String>,
+    /// Active development identity. Mutually exclusive with a signed release.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub development: Option<crate::DevelopmentId>,
     /// Last committed layout.
     pub layout: Option<RuntimeLayout>,
     /// Last committed generation.
@@ -129,7 +132,7 @@ impl Installation {
         for (slot, owned) in &receipt.slots {
             if let Some(hash) = &owned.original {
                 originals.insert(slot.name(), hash.clone());
-                if !files::valid(hash, 64) || files::digest(&cache, hash)?.as_ref() != Some(hash) {
+                if !files::valid_digest(hash) || files::digest(&cache, hash)?.as_ref() != Some(hash) {
                     unavailable_backups.push(hash.clone());
                 }
             }
@@ -144,7 +147,8 @@ impl Installation {
         Ok(Retirement {
             root: record.target.root.clone(), bindings: record.bindings(self.id()),
             directory_identity: record.identity, observed_identity, state,
-            generation: receipt.generation, release: receipt.version.clone(), layout: receipt.selected(self.game),
+            generation: receipt.generation, release: receipt.version.clone(),
+            development: receipt.development.clone(), layout: receipt.selected(self.game),
             files: receipt.slots.iter().map(|(slot, o)| (slot.name(), o.digest.clone())).collect(),
             borrowed: receipt.slots.iter().filter(|(_, o)| o.borrowed).map(|(slot, _)| slot.name()).collect(),
             originals, unavailable_backups, activity, recovery_required: record.pending.is_some(), can_reactivate,

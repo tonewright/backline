@@ -92,6 +92,26 @@ Use `guard.registration()?` to revalidate the original typed target, view, physi
 shared binding IDs. Compare these with the reviewed selection. Drop all guards before reserving
 or changing anything.
 
+## Read registration status during Play
+
+Reopen the saved ID and call `install.registration_status(&snapshot)?`.
+The returned `(Registration, Status)` comes from one record under shared locks.
+Compare `registration.target` with the entire expected `Target`, then check
+the ID, directory identity, view, peer bindings and host provider evidence.
+The call verifies the starter and client paths, physical directory, library
+and guest mapping. It skips deployed modules, cache objects and backups.
+
+The sample works while prepared, dispatched or running. Activity uses the
+supplied process snapshot and the game-wide hold. A hold can belong to
+another binding. Sampling cannot record a client sighting, clear a hold,
+authorize a launch or establish that files are safe to read. The result
+carries no lease. Keep `read_guard()` and `lookup_guarded` for idle reads.
+
+On a busy store, changed mapping, missing client, pending transaction or
+quarantined binding, report that verified status is unavailable. Use the
+saved dispatch ID for [observation and recovery](PLACEMENT.md#recover-a-launch)
+even if the registration can no longer be sampled.
+
 ## Register an installation
 
 Make Backline the [only deployment writer](COMPATIBILITY.md), including during
@@ -177,7 +197,9 @@ operation follows the current store catalog.
 4. Call `source.stage(version, directory)`. Backline verifies the files and reuses intact
    copies. [Preview and apply](../README.md#library) an `Intent::Ensure` for the exact version.
 
-Installation, repair, export and reviewed manual Play require a current signed index.
+For a catalog runtime, installation, repair, export and reviewed manual Play
+require a current signed index. [Local development builds](HOST-BUILDS.md)
+have a separate producer check and explicit selection.
 For an unchanged installation, `prepare_current` permits an expired, previously
 accepted index. A known withdrawal still blocks launch.
 
@@ -237,7 +259,7 @@ Ready WuWa and ZZZ plans include `plan.local` for installation, updates,
 repair and removal. This includes unchanged Ensure and supported v1 ZZZ
 receipts. Blocked plans omit it.
 
-Compare `local.before` and `local.after`. Each inventory includes the release,
+Compare `local.before` and `local.after`. Each inventory includes the origin,
 layout, file hashes by basename, borrowed names and original compiler.
 Inventories also contain unowned files. After removal, the release and layout
 are absent. The file list still includes retained support and restored originals.

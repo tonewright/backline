@@ -29,6 +29,7 @@ mod bundle;
 mod cache;
 mod catalog;
 mod chain;
+mod development;
 mod discovery;
 mod files;
 mod graphics;
@@ -51,6 +52,11 @@ pub use activation::Activation;
 pub use bundle::{Collection, Runtime};
 pub use graphics::{Conflict, GraphicsApi, GraphicsTool, LaunchProfile, Resource};
 pub use access::{ReadGuard, Registration};
+pub use development::{DevelopmentAuthority, DevelopmentBuild, DevelopmentEnrollment, DevelopmentId,
+                      DevelopmentRole, DevelopmentTrust, RuntimeOrigin};
+/// Inert producer exchange vectors. Contains public test keys only. Grants no runtime authority.
+#[cfg(feature = "development-fixtures")]
+pub const DEVELOPMENT_VECTORS: &str = include_str!("../tests/fixtures/development-v1.json");
 pub use discovery::{DiscoveryGuard, LookupGuard};
 pub use cache::Eviction;
 pub use catalog::{DiscoveryHints, Environment, Game, Placement, Requirements, RuntimeLayout, Target, View};
@@ -65,9 +71,9 @@ pub use registration::RegistrationPlan;
 pub use retirement::{DirectoryState, Retirement};
 pub use release::{Artifact, Release};
 pub use store::{Deployment, Installation, Status};
-pub use transaction::{DeploymentReview, Inspection, Occupant, PendingDeployment, Report};
+pub use transaction::{DeploymentReview, Inspection, Occupant, PendingDeployment, PendingOrigins, Report};
 pub use route::GraphicsSelection;
-pub use external::{ExternalPlayReview, ExternalPreflight};
+pub use external::{DevelopmentPlayReview, ExternalPlayReview, ExternalPreflight};
 
 /// A failed check prevents authorization. Inspect state after interrupted writes.
 #[derive(Debug, thiserror::Error)]

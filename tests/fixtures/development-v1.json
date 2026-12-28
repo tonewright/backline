@@ -1,0 +1,59 @@
+{
+  "format": 1,
+  "vectors": [
+    {
+      "game": "wuwa",
+      "enrollment": {
+        "checkout": "89fa97a47ea31f8e37e7275f1498c6067d0f97429ac5563e46ed29993fe81dbe",
+        "builder": "9756a2d8b70bea2eb88ad27d1454b5513bcda26d64216eaa545c81df37184e0f",
+        "public_key": "98175b5543909124838db71a38275792d6a0aa10b84ef8ab104868a3ffb7f622"
+      },
+      "inputs": {
+        "provenance": "{\"revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"tree\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"dirty\":false}",
+        "runtime": "inert",
+        "schema": "{}"
+      },
+      "builds": [
+        {
+          "id": "5713ba5cf772fdba1c88995ca55d39344c7b63744b5c6e850e8561bfb1ee1e9d",
+          "manifest": "{\"format\":1,\"game\":\"wuwa\",\"machine\":\"windows-x86_64\",\"checkout\":\"89fa97a47ea31f8e37e7275f1498c6067d0f97429ac5563e46ed29993fe81dbe\",\"builder\":\"9756a2d8b70bea2eb88ad27d1454b5513bcda26d64216eaa545c81df37184e0f\",\"source\":\"9473b7b2595721e7c980b6a680c31f333d2ad4f2a17352cfb02dbb7364a56446\",\"generation\":\"32c8b017bedfd63085c6ad31b13455d03020f0107703315c74857142045a06f6\",\"profile\":\"fast\",\"contracts\":{\"settings\":3},\"runtime\":{\"size\":5,\"sha256\":\"3321675705932e37c55c0ba4b0870788177e3f5670b9d7ea7a3206e287dd5ead\"},\"schema\":{\"size\":2,\"sha256\":\"44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\"}}",
+          "signature": "65f0ef9d0a96fd8acb1bbc10d28b1ff28a1a5ed4779aef217bb3e478c61c4e2a8c3c112a51dbf00b0fe60dbc164f3febfc0b1e33143664bba1f7bb77f3121300"
+        },
+        {
+          "id": "4bee7e5383f03050d71ef8bea96b07b63eca56328cb11843c169086092216824",
+          "manifest": "{\"format\":1,\"game\":\"wuwa\",\"machine\":\"windows-x86_64\",\"checkout\":\"89fa97a47ea31f8e37e7275f1498c6067d0f97429ac5563e46ed29993fe81dbe\",\"builder\":\"9756a2d8b70bea2eb88ad27d1454b5513bcda26d64216eaa545c81df37184e0f\",\"source\":\"9473b7b2595721e7c980b6a680c31f333d2ad4f2a17352cfb02dbb7364a56446\",\"generation\":\"a2a070b86c4b8a868595e5331b4dd6f9b44c7f0e14112966fc7af86f54d6ad61\",\"profile\":\"fast\",\"contracts\":{\"settings\":3},\"runtime\":{\"size\":5,\"sha256\":\"3321675705932e37c55c0ba4b0870788177e3f5670b9d7ea7a3206e287dd5ead\"},\"schema\":{\"size\":2,\"sha256\":\"44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\"}}",
+          "signature": "666579c49c7b4dd9a6ac4890e7982e9b67326b2ad054d529637d7af1e03594fceaed347230316c7b1b1ae28ffaaedbf767428f7e1c9693d28bd0288aae552a0d"
+        }
+      ],
+      "invalidated_checkout": "7f20f96d9b2d9475d2c852db004b9134dfc75faf37d48c395b3617a42c9332f1",
+      "modified_runtime": "Inert"
+    },
+    {
+      "game": "zzz",
+      "enrollment": {
+        "checkout": "e81ef4840c90f967243fb792d69fe7a741b165e602ccc8a9ed1d06e5cdf427b5",
+        "builder": "535c4a8585b9bb5c90e36b7b43cd0dc0cb3a9a036c6aedfc0442d81644a83501",
+        "public_key": "becde7116a917a1a5fbf781321ffe85151bb1f6b3a3237d256501799b7f4108a"
+      },
+      "inputs": {
+        "provenance": "{\"revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"tree\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"dirty\":false}",
+        "runtime": "inert",
+        "schema": "{}"
+      },
+      "builds": [
+        {
+          "id": "0428649cd9d4b8f30533eca3c2fa477f1204d0be0405447f626cfbac7579908b",
+          "manifest": "{\"format\":1,\"game\":\"zzz\",\"machine\":\"windows-x86_64\",\"checkout\":\"e81ef4840c90f967243fb792d69fe7a741b165e602ccc8a9ed1d06e5cdf427b5\",\"builder\":\"535c4a8585b9bb5c90e36b7b43cd0dc0cb3a9a036c6aedfc0442d81644a83501\",\"source\":\"9473b7b2595721e7c980b6a680c31f333d2ad4f2a17352cfb02dbb7364a56446\",\"generation\":\"30c8888d9195809d18386c873a8c6ca79657c2a65d9899fb7a798e399f2c3c36\",\"profile\":\"fast\",\"contracts\":{\"settings\":3},\"runtime\":{\"size\":5,\"sha256\":\"3321675705932e37c55c0ba4b0870788177e3f5670b9d7ea7a3206e287dd5ead\"},\"schema\":{\"size\":2,\"sha256\":\"44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\"}}",
+          "signature": "2ee7648b3ba3acdacc57fed79ffa6a44affe02a1fe39e4b196c83d9b42f7d72084ab5098d89d9c6f1a2ba6254bbdc6a85ebbb172846ea1ea44af14242fed7f0f"
+        },
+        {
+          "id": "8758dec093586a5e7f5cbb1fdc04de21b6c34fab3e3127e578e9ed6c8e7b012c",
+          "manifest": "{\"format\":1,\"game\":\"zzz\",\"machine\":\"windows-x86_64\",\"checkout\":\"e81ef4840c90f967243fb792d69fe7a741b165e602ccc8a9ed1d06e5cdf427b5\",\"builder\":\"535c4a8585b9bb5c90e36b7b43cd0dc0cb3a9a036c6aedfc0442d81644a83501\",\"source\":\"9473b7b2595721e7c980b6a680c31f333d2ad4f2a17352cfb02dbb7364a56446\",\"generation\":\"1de3810fc4c922a5788e126d7d2b94a3fcef68d5726307194dd5f1806cb3e63b\",\"profile\":\"fast\",\"contracts\":{\"settings\":3},\"runtime\":{\"size\":5,\"sha256\":\"3321675705932e37c55c0ba4b0870788177e3f5670b9d7ea7a3206e287dd5ead\"},\"schema\":{\"size\":2,\"sha256\":\"44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\"}}",
+          "signature": "4de6e8d28c2829ea50af5a8d0f81cf9e7138636bde5c7166483d98b3ef916df1b6e937220eedb8582b3bc7caef184bcc69c0dee6536d794f78eae8415f141a05"
+        }
+      ],
+      "invalidated_checkout": "0d470fd5b9e5a9bf8f3d2adb8f8cf1085d1127dd72dd1825349be024be4c69ea",
+      "modified_runtime": "Inert"
+    }
+  ]
+}

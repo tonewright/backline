@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- Share registration ID lengths, receipt versions and size limits across
+  readers and writers. Existing IDs, approvals and receipts remain valid.
+- Read [verified registration status during Play](docs/INTEGRATION.md#read-registration-status-during-play)
+  without changing the hold or reading deployed files.
+- Reserve an exact reviewed registration ID before committing, then
+  [recover a lost reply](docs/PLACEMENT.md#recover-a-registration) by ID.
+- Read the active runtime origin on a game-local read guard and compare
+  both pending origins with the saved preview during recovery. See how to
+  [recover without producer access](docs/HOST-BUILDS.md#reopen-without-development-authority).
+- Verify [local development evidence](docs/HOST-BUILDS.md) with one parser
+  and a fresh host authority lookup. The `development-fixtures` feature
+  includes inert vectors for both games. Trusted native hosts can stage,
+  select, repair and authorize Play with live enrollment. Recheck authority
+  during apply and roll back on revocation. Match the new `SelectDevelopment`
+  and `ReturnToSigned` intents explicitly. Upgrade all hosts before use.
+  Development receipts use format 3 and carry a separate build identity.
+
 ## 0.1.0 · 2026-12-27
 
 ### Upgrading from earlier Git revisions

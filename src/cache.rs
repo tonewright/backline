@@ -11,7 +11,7 @@ use crate::{Artifact, Error, Result, files};
 // Missing and damaged objects can be fetched again. A signed length mismatch is inconsistent
 // metadata even when the bytes have the expected digest.
 fn verified_size(cache: &Dir, hash: &str, artifact: Option<&Artifact>) -> Result<Option<u64>> {
-    if !files::valid(hash, 64) || artifact.is_some_and(|entry| entry.sha256 != hash) {
+    if !files::valid_digest(hash) || artifact.is_some_and(|entry| entry.sha256 != hash) {
         return Err(Error::Record);
     }
     let Some((found, size)) = files::content(cache, hash)? else { return Ok(None) };

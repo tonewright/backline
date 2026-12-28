@@ -24,12 +24,23 @@ fn only_selected_paths_and_old_library_consent_change() {
 }
 
 #[test]
+fn settings_reader_accepts_the_pinned_version_and_older_files() {
+    let pins: std::collections::BTreeMap<String, u32> =
+        toml::from_str(include_str!("../contracts.toml")).unwrap();
+    assert_eq!(pins["settings"], MAX_SETTINGS_VERSION);
+    for version in 0..=MAX_SETTINGS_VERSION {
+        let input = format!("[Overtone]\nSettings={version}\n");
+        assert!(edit(input.as_bytes(), Edit::Paths).is_ok());
+    }
+}
+
+#[test]
 fn incompatible_documents_never_become_ready() {
     for input in ["[Overtone]\nSettings=4", "[Game.wuwa\n", "[Game.wuwa]junk",
                   "[Game.wuwa]\nInstall=a\nInstall=b\n"] {
         assert!(edit(input.as_bytes(), Edit::Paths).is_err());
     }
-    assert!(edit(&[255, 254], Edit::Paths).is_err());
+    assert!(edit(UTF16_LE_BOM, Edit::Paths).is_err());
     assert!(edit(&vec![b'x'; LIMIT], Edit::Paths).is_err());
 }
 

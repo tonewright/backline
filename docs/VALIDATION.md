@@ -2,14 +2,14 @@
 
 ## Verify Standalone deployment
 
-Backline passed 104 tests on Windows and 109 on Linux under WSL, including
+Backline passed 120 tests on Windows and 124 on Linux under WSL, including
 eight doctests per platform. Both runs passed Clippy, rustdoc, both Rust
 examples and nine catalog checks. The tests use temporary
 directories, a test signer and inert files. Live games and production
 release files require separate verification.
 
-Run the full suite with `cargo test --locked` or the 40 signed fixture
-tests with `cargo test --locked --lib one_way`. Add `--offline` when
+Run the full suite with `cargo test --locked` or the signed fixture
+tests (53 on Windows and 52 on Linux) with `cargo test --locked --lib one_way`. Add `--offline` when
 dependencies are cached. See [contributing](../CONTRIBUTING.md) for
 the remaining checks.
 
@@ -22,6 +22,62 @@ the remaining checks.
 | Registry exclusion across processes, aliases and shared store enforcement | [Registration](../tests/fixtures/registration.rs) |
 | Guarded discovery, managed activation, cancellation and recovery | [Lifecycle](../tests/lifecycle.rs) |
 | One-shot dispatch and client observation | [Launch sessions](../tests/handoff.rs) |
+
+## Verify current Play and the signed runtime boundary
+
+Run `cargo test --locked --offline --lib one_way::external::host_play`.
+The [host fixtures](../tests/fixtures/host_play.rs) reject a development label
+and substituted bytes for both games, check the unchanged catalog floor and
+receipt generation, then update and remove a signed release. On Windows the
+ZZZ test drops the bound request before start, reopens the store without the
+client file and simulates client sightings and scan failure. The [host guide](HOST-BUILDS.md)
+covers the corresponding launch and restart calls.
+
+Run `cargo test --locked --offline --lib registration_status` to exercise
+read-only samples before and during holds on both games. Simulated running
+and failed scans leave the dispatch untouched. The interruption, replacement
+and attached prefix fixtures also check refusal during recovery, quarantine
+and mapping changes.
+
+## Verify the producer exchange
+
+Run `cargo test --locked --offline --features development-fixtures --test development_exchange`.
+The [standalone consumer](../tests/development_exchange.rs) needs no sibling
+checkout. It verifies two generations for each game, the shared inert outputs,
+the exact ID, current selection, invalidated enrollment, changed payload and
+staging refusals for missing, stale or revoked authority and a private
+store outside the shared user location. The feature adds test data only.
+
+The [vectors](../tests/fixtures/development-v1.json) use Overtone's inert
+`runtime-producer.test.ts` fixture parameterized for each game. A disposable
+copy of its `inspectRuntime` reader also verified all four builds and refused
+stale IDs, checkout changes and altered bytes. The local `runtime-producer.ts`
+source used for that check had SHA-256
+`972f447d59a585a57b3f5282415aae503ab87aa2ffff2373e91c77034d8261c0`.
+A disposable export of Stagehand `20ff80e` passed its read-only exchange
+and four registration tests on Windows with the local Backline dependency.
+A separate temporary Git fixture exercised Overtone's `writer.ts` source
+reader with the fixture commit as its ancestry floor. Two edits at the same
+dirty revision produced different digests. A non-ignored untracked file
+and a deletion changed the digest. An ignored untracked file did not.
+No production builder, enrollment storage or game installation participated.
+
+## Verify development runtimes
+
+Run `cargo test --locked --offline --lib one_way::external::development`.
+The [development fixtures](../tests/fixtures/development.rs) use a separate
+disposable producer. They cover independent enrollment, revocation, signatures, contract
+and output checks, the compiler pin, cache damage, both games, identity-only
+switches after a lost reply, explicit return, catalog conflicts, interrupted
+changes and restoration on both games. The [interruption tests](../tests/fixtures/interruption.rs)
+check the saved origins and rollback of earlier signed journals.
+Run `cargo test --locked --offline --lib plain_store_recovers` to interrupt
+a development switch, discard the handles and producer files, then inspect
+and recover from a plain store. Both games exercise interrupted signed return
+and last removal with original restoration.
+Direct Play stops before starting a process. Windows WuWa also exercises manual
+Play without contacting a launcher. Host enrollment and production builds
+require independent verification.
 
 ## Verify routine manual Play
 

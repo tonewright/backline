@@ -129,7 +129,7 @@ fn multi_file_failure_restores_the_original_compiler() {
     };
     let intent = Intent::Ensure { release: "fixture".into() };
     let seen = observe(&dir, Game::Wuwa, Scan::Active).unwrap();
-    let plan = plan::build(Game::Wuwa, install.id(), intent, &record.current, Some(&release), seen).unwrap();
+    let plan = plan::build(Game::Wuwa, install.id(), intent, &record.current, Some(crate::plan::Payload::Signed(&release)), seen).unwrap();
     let cancelled = install.execute(&mut record, Some(&dir), plan.clone(), |file| file.completed == 0);
     assert!(matches!(cancelled, Err(Error::Cancelled)));
     assert_eq!(fs::read(&compiler).unwrap(), b"original");

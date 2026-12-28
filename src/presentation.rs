@@ -52,7 +52,7 @@ impl<'a> Request<'a> {
             let revision = install.external_authorization(record, opened, play)?;
             return Ok((revision, None));
         }
-        if self.presentation.is_some_and(|id| id.v != 1 || !files::valid(&id.sha256, 64)) {
+        if self.presentation.is_some_and(|id| id.v != 1 || !files::valid_digest(&id.sha256)) {
             return Err(Error::Setup("invalid presentation identity"));
         }
         if let Some(profile) = self.runner {
@@ -75,6 +75,9 @@ impl<'a> Request<'a> {
     }
 
     fn command(&self, record: &Record, launch: &Launch) -> Result<Option<String>> {
+        if record.current.development.is_some() && !matches!(launch.route(), Route::Windows | Route::Umu(_)) {
+            return Err(Error::Blocked);
+        }
         let selected = launch.target();
         let prefix = match &record.target.environment {
             Environment::Windows => None,

@@ -12,6 +12,9 @@ use crate::store::Record;
 use crate::{Error, Game, Installation, Result, files};
 
 const LIMIT: usize = 1024 * 1024;
+const UTF16_LE_BOM: &[u8] = b"\xff\xfe";
+// Accept older settings files through the version pinned in contracts.toml.
+const MAX_SETTINGS_VERSION: u32 = 3;
 
 /// Separate, explicitly approved edits. Deployment never silently changes a preference.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -129,7 +132,7 @@ impl Installation {
     fn document(&self, record: &Record, edit: Edit) -> Result<(SettingsPlan, Document)> {
         record.require_settled()?;
         let opened = self.opened(record, edit == Edit::RemoveConsole)?;
-        if !edit.runtime() && record.current.version.is_none()
+        if !edit.runtime() && !record.current.installed()
             && !crate::graphics::occupants(&opened.dir)?.is_empty() {
             return Err(Error::Blocked);
         }
@@ -219,7 +222,7 @@ fn document(record: &Record, edit: Edit) -> Result<Document> {
 
 fn update(input: &[u8], edit: Edit, section: &str, root: &str, library: &str) -> Result<Vec<u8>> {
     let invalid = || Error::Setup("unsupported settings encoding or path");
-    let wide = input.starts_with(&[255, 254]);
+    let wide = input.starts_with(UTF16_LE_BOM);
     let mut text = if wide {
         if edit.runtime() || !input.len().is_multiple_of(2) {
             return Err(invalid());
@@ -278,7 +281,7 @@ fn validate(text: &str, section: &str, library: &str) -> Result<String> {
                 .ok_or(Error::Setup("invalid settings section"))?;
         } else if let Some((key, value)) = row.split_once('=') {
             if current.eq_ignore_ascii_case("Overtone") && key.trim().eq_ignore_ascii_case("Settings")
-                && !matches!(value.trim().parse::<u32>(), Ok(0..=3)) {
+                && !matches!(value.trim().parse::<u32>(), Ok(0..=MAX_SETTINGS_VERSION)) {
                 return Err(Error::Setup("unsupported settings version"));
             }
             if current.eq_ignore_ascii_case(section) {

@@ -17,7 +17,13 @@ pub(crate) fn checkpoint(index: usize, boundary: &'static str) {
     }
 }
 
-fn interrupt(f: &Fixture, intent: Intent) {
+pub(super) fn interrupt_first_write(f: &Fixture, plan: &crate::Plan) {
+    STOP.set(Some((0, "synced")));
+    assert!(catch_unwind(|| plan.apply(&f.install)).is_err());
+    assert_eq!(STOP.get(), None);
+}
+
+pub(super) fn interrupt(f: &Fixture, intent: Intent) {
     let plan = f.install.plan(intent).unwrap();
     let before = f.inventory();
     let receipt = f.install.record().unwrap().current;
@@ -36,6 +42,11 @@ fn interrupt(f: &Fixture, intent: Intent) {
             assert!(f.status().recovery_required);
             let pending = reopened.pending_deployment().unwrap().unwrap();
             assert_eq!(pending.revision.as_ref(), Some(&plan.revision));
+            let origins = pending.origins.unwrap();
+            let local = plan.local.as_ref().unwrap();
+            assert_eq!(origins.before, local.before.origin());
+            assert_eq!(origins.after, local.after.origin());
+            assert_eq!(origins.before, f.status().origin());
             assert!(matches!(reopened.preflight_external(&["-krqlv=sd".into()]), Err(Error::RecoveryRequired)));
             assert!(matches!(reopened.review_external_play(&["-krqlv=sd".into()]), Err(Error::RecoveryRequired)));
             if boundary == "synced" {
@@ -177,7 +188,7 @@ fn older_transfers_and_proxy_receipts_never_authorize_changes_or_recovery() {
     let before = f.inventory();
     let original = f.cached(b"original");
     let store = &f.install.store;
-    let path = store.base.join(format!("{}.json", &f.install.id()[..64]));
+    let path = store.base.join(format!("{}.json", f.install.key()));
     let valid = fs::read(&path).unwrap();
     let hash = files::hash(b"original");
     for scenario in ["v1", "proxy", "rollback", "handoff", "delegated", "relocation", "claim"] {
@@ -219,7 +230,7 @@ fn existing_standalone_receipts_survive_the_switch_without_adoption() {
     for game in [Game::Wuwa, Game::Zzz] {
         let f = Fixture::new(game);
         f.fresh();
-        let path = f.install.store.base.join(format!("{}.json", &f.install.id()[..64]));
+        let path = f.install.store.base.join(format!("{}.json", f.install.key()));
         let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         record["current"]["external"] = serde_json::Value::Null;
         record["current"]["addons"] = serde_json::json!({});
@@ -248,4 +259,41 @@ fn existing_standalone_receipts_survive_the_switch_without_adoption() {
         remove.apply(&f.install).unwrap();
         assert_eq!(fs::read(f.bin.join("dxcompiler.dll")).unwrap(), b"original");
     }
+}
+
+#[test]
+fn origin_evidence_must_match_the_receipt_and_legacy_approvals_remain_recoverable() {
+    use serde_json::{Value, json};
+
+    let f = installed();
+    let before = f.inventory();
+    let plan = f.install.plan(Intent::Remove).unwrap();
+    interrupt_first_write(&f, &plan);
+    assert!(matches!(f.install.registration_status(&Snapshot::capture()), Err(Error::RecoveryRequired)));
+    let partial = f.inventory();
+    assert_ne!(before, partial);
+    let path = f.install.store.base.join(format!("{}.json", f.install.key()));
+    let mut record: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let origins = &record["pending"]["approval"]["origins"];
+    assert_eq!(origins, &json!({"before": {"signed": "1"}, "after": null}));
+    for invalid in [
+        Value::Null,
+        json!({"after":null}),
+        json!({"before":{"signed":"1"}}),
+        json!({"before":{"signed":"other"},"after":null}),
+        json!({"before":{"signed":"1"},"after":{"development":"bad"}}),
+    ] {
+        record["pending"]["approval"]["origins"] = invalid;
+        fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
+        assert!(matches!(f.install.pending_deployment(), Err(Error::Record)));
+        assert!(matches!(f.install.recover_revision(&plan.revision), Err(Error::Record)));
+        assert_eq!(f.inventory(), partial);
+    }
+    record["pending"]["approval"].as_object_mut().unwrap().remove("origins");
+    fs::write(path, serde_json::to_vec(&record).unwrap()).unwrap();
+    let pending = f.install.pending_deployment().unwrap().unwrap();
+    assert!(pending.origins.is_none());
+    assert_eq!(pending.revision.as_ref(), Some(&plan.revision));
+    f.install.recover_revision(&plan.revision).unwrap();
+    assert_eq!(before, f.inventory());
 }

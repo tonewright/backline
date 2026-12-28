@@ -192,3 +192,9 @@ fn proton_keeps_explicit_graphics_and_cannot_use_the_windows_route() {
 #[cfg(windows)]
 #[path = "current_play.rs"]
 mod current_play;
+
+#[path = "host_play.rs"]
+mod host_play;
+
+#[path = "development.rs"]
+mod development;

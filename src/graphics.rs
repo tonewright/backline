@@ -165,8 +165,10 @@ pub(crate) fn occupants(dir: &Dir) -> Result<Vec<&'static str>> {
     Ok(found.into_iter().collect())
 }
 
+const MAX_TOOL_ID_LEN: usize = 128;
+
 fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 128
+    !id.is_empty() && id.len() <= MAX_TOOL_ID_LEN
         && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
 }
 

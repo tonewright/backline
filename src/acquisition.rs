@@ -68,7 +68,7 @@ impl Deployment {
         let Some(record) = files::record::<Accepted>(&self.base, "accepted.json")? else {
             return Ok(None);
         };
-        if !files::valid(&record.digest, 64) || record.signature.len() > 512 {
+        if !files::valid_digest(&record.digest) || record.signature.len() > release::SIGNATURE_TEXT_LIMIT {
             return Err(Error::Record);
         }
         let dir = files::directory(&self.base)?.open_dir_nofollow("objects")?;
@@ -88,6 +88,13 @@ impl<'a> Source<'a> {
     /// A newer valid index passed to resolve still advances the floor before returning Stale.
     pub fn at_catalog(self, expected: &'a AcceptedCatalog) -> Self {
         Self { expected: Some(expected), ..self }
+    }
+
+    // Check an optional host observation without requiring a signed catalog for a local build.
+    pub(crate) fn development_floor(&self) -> Result<Option<(u64, String)>> {
+        let catalog = self.store.catalog_locked(true)?;
+        self.check(catalog.as_ref().map(|(c, _)| &c.record))?;
+        Ok(catalog.map(|(c, _)| (c.record.sequence, c.record.digest)))
     }
 
     fn check(&self, current: Option<&Accepted>) -> Result<()> {

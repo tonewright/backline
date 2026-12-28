@@ -23,6 +23,15 @@ Your application must authenticate downloads and respect distribution terms. Off
 cannot learn of new withdrawals. Confirm add-ons with their owners. Names, markers and hashes
 alone cannot establish trust. Never adopt an unknown DLL to clear a conflict.
 
+[Development operations](docs/HOST-BUILDS.md) trust the native host to control
+the authority reader. Never accept a reader or enrollment from manager input.
+The fixture feature embeds public test data only. Require a separately enrolled
+producer and explicit host approval. Use an independently protected key,
+builder and checkout identity. A host that cannot verify current trust and
+control the source and build environment must disable this path. Scope
+authorized handles to a single operation under the host lock. A cached DLL,
+an ID and an old receipt cannot establish current authorization.
+
 ## Coordinate starts and writes
 
 All participating applications must share one store. Stop competing writers and keep readers
