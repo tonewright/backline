@@ -185,7 +185,7 @@ fn signed_catalog_changes_revoke_approval_and_never_redirect_the_runtime() {
         (&files::hash(package(RUNTIME, "1").as_bytes()), files::hash(package(STUB, "1").as_bytes()).as_str()),
     ].into_iter().enumerate() {
         f.publish(&catalog(i as u64 + 3).replace(from, to));
-        assert!(source.resolve("1", dir).is_err());
+        assert_eq!(source.resolve("1", dir).is_ok(), to == "settings = 4");
         f.blocked(Intent::Repair);
         assert!(plan.apply(&f.install).is_err());
         assert_eq!(f.inventory(), before);

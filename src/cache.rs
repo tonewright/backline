@@ -71,7 +71,7 @@ impl crate::Source<'_> {
     }
 
     fn evictable(&self, version: &str) -> Result<Eviction> {
-        let release = self.release(version, false)?;
+        let release = self.listed(version)?;
         let mut pinned = BTreeSet::new();
         self.store.receipts(|receipt| {
             for item in receipt.slots.into_values() {

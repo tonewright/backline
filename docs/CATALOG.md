@@ -95,6 +95,8 @@ launch with a previously accepted expired catalog. Known withdrawals block it.
    advances the floor before a missing, incompatible or withdrawn runtime
    is refused. Reconcile that evidence before returning the refusal. Never
    retry against an older catalog. A damaged prior record blocks resolution.
+   Backline compares only the `settings` contract, and only to deploy. It can
+   cache a runtime for a newer application that needs a different format.
 3. Match the snapshot to the approved digest and sequence, then check
    `Release::sequence()`, version, game, layout, machine and the exact artifact
    mapping. Backline separately pins the extracted compiler. Bind the full

@@ -208,6 +208,23 @@ fn acquisition_and_ensure_install_only_standalone() {
 }
 
 #[test]
+fn only_a_new_settings_format_blocks_deployment_and_nothing_blocks_the_cache() {
+    let moved = |sequence, contracts: &str| {
+        let row = "version = \"2\"\ncontracts = ";
+        catalog(sequence).replace(&format!("{row}{{ settings = 3 }}"), &format!("{row}{{ {contracts} }}"))
+    };
+    let f = installed();
+    f.publish(&moved(2, "settings = 4, description = 99"));
+    f.stage("2");
+    assert!(matches!(f.install.plan(Intent::Ensure { release: "2".into() }), Err(Error::Release(_))));
+    f.check("1");
+    f.publish(&moved(3, "settings = 3, description = 99"));
+    f.stage("2");
+    f.commit(Intent::Ensure { release: "2".into() });
+    f.check("2");
+}
+
+#[test]
 fn install_and_ensure_preserve_the_registered_policy() {
     for game in [Game::Wuwa, Game::Zzz] {
         let f = Fixture::new(game);

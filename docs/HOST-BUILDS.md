@@ -142,7 +142,7 @@ including its domain and NUL byte.
 | `source` | SHA-256 of exact `provenance.json` bytes covering the reviewed source and build inputs |
 | `generation` | Unique ID of this build invocation, even for identical outputs |
 | `profile` | `fast`, `measure` or `release`. All three are development builds here. |
-| `contracts` | Object mapping contract names to unsigned 32-bit numbers. Include `settings` and match all known pins. |
+| `contracts` | Object mapping contract names to unsigned 32-bit numbers. Include `settings` and match the format Backline reads. Stagehand compares the others. |
 | `runtime` | Object with `size` in bytes and `sha256` of `overtone-d3d12-runtime.dll` |
 | `schema` | Object with `size` and `sha256` of `overtone.settings.json` |
 

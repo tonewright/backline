@@ -208,8 +208,8 @@ fn parse(bytes: &[u8], signature: &str, keys: &[Vec<u8>], allow_expired: bool) -
 pub(crate) fn select(index: &Index, game: Game, version: &str) -> Result<Release> {
     let mut rows = index.release.iter().filter(|r| r.product == "runtime" && r.version == version);
     let row = rows.next().ok_or(Error::Release("no such runtime"))?;
-    if rows.next().is_some() || row.withdrawn || !compatible(&row.contracts) {
-        return Err(Error::Release("ambiguous, withdrawn or incompatible runtime"));
+    if rows.next().is_some() || row.withdrawn {
+        return Err(Error::Release("ambiguous or withdrawn runtime"));
     }
 
     if game.is_example() {
@@ -219,9 +219,17 @@ pub(crate) fn select(index: &Index, game: Game, version: &str) -> Result<Release
     Ok(Release { layout: Some(RuntimeLayout::Standalone), sequence: index.sequence, version: version.into(), artifacts })
 }
 
-pub(crate) fn compatible(candidate: &BTreeMap<String, u32>) -> bool {
-    let pins: BTreeMap<String, u32> = toml::from_str(include_str!("contracts.toml")).expect("contract pins");
-    !pins.iter().any(|(k, v)| candidate.get(k).is_some_and(|n| n != v))
+/// Backline reads and edits the settings file, so it deploys only a runtime that shares its format.
+/// Whether the products agree on every other contract is the caller's choice of a set.
+pub(crate) fn deployable(index: &Index, version: &str) -> Result<()> {
+    if index.release.iter().any(|r| r.product == "runtime" && r.version == version && !compatible(&r.contracts)) {
+        return Err(Error::Release("incompatible runtime settings"));
+    }
+    Ok(())
+}
+
+pub(crate) fn compatible(contracts: &BTreeMap<String, u32>) -> bool {
+    contracts.get("settings").is_none_or(|&version| version == crate::profile::SETTINGS_VERSION)
 }
 
 impl Asset {

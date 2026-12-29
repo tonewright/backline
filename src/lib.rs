@@ -66,7 +66,7 @@ pub use presentation::PresentationIdentity;
 /// The same Prelude types used by the catalog and observation APIs.
 pub use prelude_launch as prelude;
 pub use prelude_launch::Snapshot;
-pub use profile::{Edit, SettingsPlan};
+pub use profile::{Edit, SETTINGS_VERSION, SettingsPlan};
 pub use registration::RegistrationPlan;
 pub use retirement::{DirectoryState, Retirement};
 pub use release::{Artifact, Release};

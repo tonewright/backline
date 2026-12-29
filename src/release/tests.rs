@@ -54,7 +54,7 @@ fn only_standalone_is_selected_even_with_legacy_assets() {
 fn incompatible_metadata_fails_closed() {
     let body = index(&["overtone-d3d12-runtime.dll"]);
     for (from, to) in [
-        ("2099", "2000"), ("format = 1", "format = 2"), ("settings = 3", "settings = 4"),
+        ("2099", "2000"), ("format = 1", "format = 2"),
         ("windows-x86_64", "linux-x86_64"), ("contracts =", "withdrawn = true\ncontracts ="),
     ] {
         assert!(signed(&body.replace(from, to), Game::Zzz).is_err());

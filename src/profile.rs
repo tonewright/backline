@@ -13,8 +13,9 @@ use crate::{Error, Game, Installation, Result, files};
 
 const LIMIT: usize = 1024 * 1024;
 const UTF16_LE_BOM: &[u8] = b"\xff\xfe";
-// Accept older settings files through the version pinned in contracts.toml.
-const MAX_SETTINGS_VERSION: u32 = 3;
+/// The settings format Backline reads and edits. A deployed runtime must share it. Older files are accepted too.
+/// Compare it with your own when you build, as a runtime that moves it needs another Backline.
+pub const SETTINGS_VERSION: u32 = 3;
 
 /// Separate, explicitly approved edits. Deployment never silently changes a preference.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -281,7 +282,7 @@ fn validate(text: &str, section: &str, library: &str) -> Result<String> {
                 .ok_or(Error::Setup("invalid settings section"))?;
         } else if let Some((key, value)) = row.split_once('=') {
             if current.eq_ignore_ascii_case("Overtone") && key.trim().eq_ignore_ascii_case("Settings")
-                && !matches!(value.trim().parse::<u32>(), Ok(0..=MAX_SETTINGS_VERSION)) {
+                && !matches!(value.trim().parse::<u32>(), Ok(0..=SETTINGS_VERSION)) {
                 return Err(Error::Setup("unsupported settings version"));
             }
             if current.eq_ignore_ascii_case(section) {

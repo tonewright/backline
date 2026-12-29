@@ -131,12 +131,23 @@ impl<'a> Source<'a> {
         Ok(index)
     }
 
+    /// A listed runtime this build can also deploy.
     pub(crate) fn release(&self, version: &str, installed: bool) -> Result<Release> {
+        if self.game.is_example() {
+            return self.listed(version);
+        }
+        let index = self.index(installed)?;
+        release::deployable(&index, version)?;
+        release::select(&index, self.game, version)
+    }
+
+    /// Cache work grants no deployment, so a newer build can find its runtime already here.
+    pub(crate) fn listed(&self, version: &str) -> Result<Release> {
         if self.game.is_example() {
             self.check(None)?;
             return Release::example(version);
         }
-        release::select(&self.index(installed)?, self.game, version)
+        release::select(&self.index(false)?, self.game, version)
     }
 
     /// Which exact files still require acquisition? Cached bytes are checked, including length.
@@ -144,7 +155,7 @@ impl<'a> Source<'a> {
         let _lock = self.store.lock_file("lock", false)?;
         let cache = files::directory(&self.store.objects())?;
         let mut missing = Vec::new();
-        for entry in self.release(version, false)?.artifacts {
+        for entry in self.listed(version)?.artifacts {
             if entry.cached_size(&cache)?.is_none() {
                 missing.push(entry);
             }
@@ -164,7 +175,7 @@ impl<'a> Source<'a> {
     ) -> Result<Release> {
         let _lock = self.store.lock()?;
         self.store.idle(self.game)?;
-        let release = self.release(version, false)?;
+        let release = self.listed(version)?;
         let cache = files::directory(&self.store.objects())?;
         let mut input = None;
         for (completed, entry) in release.artifacts.iter().enumerate() {

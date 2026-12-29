@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Compare only the `settings` contract, the one format Backline reads and
+  edits, and only when deploying. Backline 0.2.0 compiled in a number for
+  every product contract. It refused to cache or deploy a runtime from any
+  release that moved one. Callers choose a set whose products agree.
+  [Stagehand does](docs/CATALOG.md#integrate-acquisition). Receipts and
+  approvals are unchanged.
+- Add `SETTINGS_VERSION`, so a caller can check at build time that this
+  Backline reads the settings its own runtime writes.
+
 ## 0.2.0 · 2026-12-28
 
 ### Upgrading from 0.1.0
