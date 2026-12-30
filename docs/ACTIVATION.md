@@ -48,14 +48,15 @@ either renderer. Use an empty `tools` list only when no tools are active.
 | --- | --- |
 | `graphics_api` | Two owners require different renderers. Both games require D3D12 for Overtone. |
 | `exclusive` | Several owners claim one resource. The runtime reserves proxy names even if the release omits that DLL. |
-| `graphics_occupant` in a deployment plan | Backline found an existing proxy or active chain in the game directory. Leave the file in place and show the conflict. |
+| `graphics_occupant` in a deployment plan | Another tool is in a place the runtime needs. Leave the file and show the conflict. |
 
 `conflicts` checks declarations only. Resolve conflicts with the player and submit the revised profile.
 `preflight` checks settings, arguments and texture tiers.
 
-Backline also checks for `dxgi`, `d3d11`, `d3d12`, `version`, `winmm`, `dbghelp`, `winhttp` and
-`wininet` DLLs, loose ReShade proxies and active legacy chains. Even a legitimate game file with
-one of those names can block activation. This placement also refuses game-local console edits.
+Two things block a placement in the game directory: a `dxgi.dll` or `d3d12.dll` that Backline did
+not place, and any `d3d11.dll`, which selects the other renderer. A tool the runtime loads itself,
+such as ReShade in `overtone-chain`, a `*.reshade.dll` or OptiScaler under a name of its own, stays
+and is left alone by removal too. This placement also refuses game-local console edits.
 
 ## Start once
 

@@ -85,6 +85,19 @@ fn live(game: Game, snapshot: &Snapshot) -> Result<Activity> {
 }
 
 impl Deployment {
+    /// Clear what is held for a start of each game that is not running now, whoever dispatched it. Only for a host
+    /// that knows no start of its own is outstanding, as one that runs alone and has just begun.
+    pub fn clear_abandoned(&self) -> Result<()> {
+        let _registry = self.lock()?;
+        let now = Snapshot::capture();
+        for &game in Game::ALL {
+            if self.hold(game)?.is_some() && live(game, &now)? == Activity::Idle {
+                self.clear(game)?;
+            }
+        }
+        Ok(())
+    }
+
     fn hold(&self, game: Game) -> Result<Option<Hold>> {
         files::record(&self.base, name(game))
     }

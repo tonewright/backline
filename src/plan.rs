@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::catalog::Slot;
 use crate::{Game, Release, Result, files};
 
-/// Desired state. Repair never adopts or replaces a different occupant.
+/// Desired state. No intent replaces a different module.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Intent {
@@ -226,10 +226,6 @@ pub(crate) fn build(
             && wanted == before {
             artifact.check_size(*size)?;
         }
-        if local_runtime && game.spec().extended_graphics && !game.runtime_slot(slot) && before.is_some() {
-            steps.push(Step { name: slot.name().into(), action: Action::Block, reason: Some("layout_conflict") });
-            continue;
-        }
         let Some((action, reason)) = decide(slot, &intent, before, ours, wanted) else {
             continue;
         };
@@ -287,15 +283,22 @@ fn decide(
     if intent == &Intent::Remove && ours.is_some_and(|o| o.borrowed) {
         return Some((Keep, Some("borrowed")));
     }
-    if let (Some(entry), Some(found)) = (ours, before) && found != &entry.digest {
-        return Some((Block, Some("occupant_changed")));
+    if let (Some(entry), Some(found)) = (ours, before) && found != &entry.digest && wanted != before {
+        return Some(match slot {
+            // Ours is no longer there to take out, nor its original's place free.
+            _ if intent == &Intent::Remove => (Keep, Some("replaced")),
+            // A game update writes its own compiler over ours: that one is now the original.
+            Slot::Compiler if wanted.is_some() => (Preserve, None),
+            Slot::Schema if wanted.is_some() => (Update, None),
+            _ => (Block, Some("occupant_changed")),
+        });
     }
     if wanted.is_some() {
         return Some(match (before, ours) {
-            // Recreating a borrowed file would make a later removal delete it.
-            (None, Some(entry)) if entry.borrowed => (Block, Some("missing_borrowed")),
+            // A borrowed file its owner took away is ours once created again, and goes with us.
             (None, _) => (Create, None),
             (_, None) if before == wanted => (Borrow, None),
+            (_, Some(entry)) if slot == Slot::Compiler && before == wanted && before != Some(&entry.digest) => (Borrow, None),
             (_, Some(_)) if before == wanted => (Keep, None),
             (_, Some(entry)) if !entry.borrowed => (Update, None),
             (_, None) if slot == Slot::Compiler && matches!(intent,

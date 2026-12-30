@@ -110,6 +110,40 @@ impl Deployment {
         Fence::consume(self, key)
     }
 
+    /// The binding of the folder `target` names, by its physical identity and whatever its last change left. None where
+    /// it has none, or several prefixes share it.
+    pub fn bound(&self, target: &Target) -> Result<Option<String>> {
+        let _registry = self.lock()?;
+        let key = files::fingerprint(&target.open(&self.base)?.identity)?;
+        let record = Record::load(self, &key)?.filter(|record| record.others.is_empty());
+        Ok(record.map(|record| format!("{key}{}", record.epoch)))
+    }
+
+    /// Follow a registered folder that was renamed, or whose library or prefix moved, and answer its binding.
+    /// The folder is known by its physical identity, so its receipt and saved originals stay with it, a pending
+    /// transaction included. No game file changes. None where this folder has no registration.
+    pub fn rebind(&self, target: &Target) -> Result<Option<Installation>> {
+        self.check_store(target.game)?;
+        let _registry = self.lock()?;
+        self.idle(target.game)?;
+        let opened = target.open(&self.base)?;
+        let key = files::fingerprint(&opened.identity)?;
+        let Some(mut record) = Record::load(self, &key)? else { return Ok(None) };
+        let _destination = self.lock_file(&crate::access::destination_name(&key), true)?;
+        // Several prefixes share a receipt. Which of them moved cannot be told.
+        if record.quarantine.is_some() || !record.others.is_empty() || record.target.game != target.game
+            || record.target.placement != target.placement {
+            return Err(Error::Setup("destination is already bound to another selection"));
+        }
+        let install = Installation { store: self.clone(), game: target.game, id: format!("{key}{}", record.epoch) };
+        if &record.target != target || record.view != opened.view {
+            record.target = target.clone();
+            record.view = opened.view;
+            install.save(&record)?;
+        }
+        Ok(Some(install))
+    }
+
     fn selection(&self, target: &Target) -> Result<Selection> {
         self.check_store(target.game)?;
         let registry = self.lock()?;

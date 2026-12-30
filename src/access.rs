@@ -82,7 +82,7 @@ fn image_name(game: Game) -> String {
     format!("images-{game:?}.lock")
 }
 
-fn destination_name(key: &str) -> String {
+pub(crate) fn destination_name(key: &str) -> String {
     format!("{key}.lock")
 }
 

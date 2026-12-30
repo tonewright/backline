@@ -109,48 +109,59 @@ fn borrowed_files_survive_the_last_removal_without_ownership() {
 }
 
 #[test]
-fn missing_borrowed_support_cannot_become_owned_on_repair_or_ensure() {
-    for (game, explicit) in [(Game::Zzz, true), (Game::Wuwa, true), (Game::Zzz, false), (Game::Wuwa, false)] {
-        for name in ["dxcompiler.dll", SCHEMA] {
-            check_missing_borrowed(game, explicit, name);
+fn a_support_file_its_owner_took_away_is_created_again_and_goes_with_the_runtime() {
+    for (game, name) in [Game::Zzz, Game::Wuwa].into_iter().flat_map(|game| ["dxcompiler.dll", SCHEMA].map(|name| (game, name))) {
+        for again in [true, false] {
+            let f = Fixture::new(game);
+            fs::write(f.bin.join("dxcompiler.dll"), COMPILER).unwrap();
+            fs::write(f.bin.join(SCHEMA), package(SCHEMA, "1")).unwrap();
+            let mut initial = f.inventory();
+            f.stage("1");
+            f.commit(install());
+            fs::remove_file(f.bin.join(name)).unwrap();
+            if again {
+                f.commit(Intent::Ensure { release: "1".into() });
+                f.check("1");
+            }
+            f.commit(Intent::Remove);
+            initial.remove(name);
+            assert_eq!(f.inventory(), initial, "{name} {again}");
         }
     }
 }
 
-fn check_missing_borrowed(game: Game, explicit: bool, name: &str) {
-    let f = Fixture::new(game);
-    fs::write(f.bin.join("dxcompiler.dll"), COMPILER).unwrap();
-    fs::write(f.bin.join(SCHEMA), package(SCHEMA, "1")).unwrap();
-    let mut initial = f.inventory();
-    f.stage("1");
-    let ensure = Intent::Ensure { release: "1".into() };
-    f.commit(if explicit { install() } else { ensure.clone() });
-    let receipt = f.install.record().unwrap().current;
-    f.stage("2");
-    let old = f.install.plan(Intent::Repair).unwrap();
-    fs::remove_file(f.bin.join(name)).unwrap();
-    let missing = f.inventory();
-    assert!(matches!(old.apply(&f.install), Err(Error::Stale)));
-    for intent in [Intent::Repair, ensure, Intent::Ensure { release: "2".into() }] {
-        let plan = f.install.plan(intent).unwrap();
-        assert!(!plan.ready() && plan.local.is_none());
-        assert!(plan.steps.iter().any(|s| s.name == name && s.action == crate::Action::Block));
-        assert!(matches!(plan.apply(&f.install), Err(Error::Blocked)));
+#[test]
+fn a_game_update_over_our_compiler_is_the_original_from_then_on() {
+    for (game, again) in [(Game::Zzz, true), (Game::Wuwa, true), (Game::Zzz, false), (Game::Wuwa, false)] {
+        for borrowed in [true, false] {
+            let f = Fixture::new(game);
+            fs::write(f.bin.join("dxcompiler.dll"), if borrowed { COMPILER } else { b"original" }).unwrap();
+            f.stage("1");
+            f.commit(install());
+            fs::write(f.bin.join("dxcompiler.dll"), b"newer").unwrap();
+            if again {
+                f.commit(Intent::Ensure { release: "1".into() });
+                f.check("1");
+            }
+            f.commit(Intent::Remove);
+            assert_eq!(fs::read(f.bin.join("dxcompiler.dll")).unwrap(), b"newer");
+        }
     }
-    assert_eq!(f.inventory(), missing);
-    assert_eq!(f.install.record().unwrap().current, receipt);
+}
 
-    let remove = f.install.plan(Intent::Remove).unwrap();
-    assert!(remove.ready());
-    assert!(remove.local.is_some());
-    if let Some(local) = &remove.local {
-        assert!(local.before.borrowed.contains(&name));
-        assert!(!local.before.files.contains_key(name));
-        assert!(!local.after.files.contains_key(name));
+#[test]
+fn a_module_in_our_place_stops_a_deploy_and_outlives_a_removal() {
+    for game in [Game::Zzz, Game::Wuwa] {
+        let f = Fixture::new(game);
+        let mut initial = f.inventory();
+        f.fresh();
+        initial.insert("d3d12.dll".into(), b"another tool".to_vec());
+        fs::write(f.bin.join("d3d12.dll"), b"another tool").unwrap();
+        f.blocked(Intent::Repair);
+        f.blocked(Intent::Ensure { release: "1".into() });
+        f.commit(Intent::Remove);
+        assert_eq!(f.inventory(), initial);
     }
-    remove.apply(&f.install).unwrap();
-    initial.remove(name);
-    assert_eq!(f.inventory(), initial);
 }
 
 #[test]
@@ -271,7 +282,7 @@ fn joint_review_matches_independent_reads_and_requires_fresh_approval() {
         fs::remove_file(f.bin.join("d3d12.dll")).unwrap();
         check(Intent::Repair).apply(&f.install).unwrap();
         fs::write(&proxy, "unmanaged").unwrap();
-        assert_eq!(check(Intent::Remove).ready(), game == Game::Zzz);
+        assert!(check(Intent::Remove).ready());
         fs::remove_file(&proxy).unwrap();
         check(Intent::Remove).apply(&f.install).unwrap();
     }

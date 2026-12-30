@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Follow a registered folder that was renamed or whose library moved with
+  `rebind`, find its binding with `bound`, and let go of one that is gone
+  with `forget_gone`. [See when to use each](docs/PLACEMENT.md#follow-a-folder).
+- Clear start reservations no program will answer with `clear_abandoned`.
+- Deploy beside tools the runtime loads itself. ReShade in `overtone-chain`
+  and OptiScaler under a name of its own no longer block. A foreign
+  `dxgi.dll`, `d3d12.dll` or `d3d11.dll` still does.
 - Compare only the `settings` contract, the one format Backline reads and
   edits, and only when deploying. Backline 0.2.0 compiled in a number for
   every product contract. It refused to cache or deploy a runtime from any

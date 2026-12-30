@@ -85,12 +85,9 @@ impl Inspection {
     fn local(record: &Record, observed: &Observation) -> Self {
         let game = record.target.game;
         let mut conflicts = observed.conflicts.clone();
-        if game.spec().extended_graphics {
-            for &slot in game.slots() {
-                if !game.runtime_slot(slot) && observed.files.contains_key(&slot) {
-                    conflicts.push(slot.name());
-                }
-            }
+        let proxy = crate::catalog::Slot::Dxgi;
+        if observed.files.contains_key(&proxy) {
+            conflicts.push(proxy.name());
         }
         let mut slots: Vec<_> = game.slots().iter().map(|slot| {
             let sha256 = observed.files.get(slot).cloned();
@@ -358,7 +355,7 @@ impl Installation {
             let name = item.slot.name();
             let (before, after) = if undo { (&item.after, &item.before) } else { (&item.before, &item.after) };
             self.store.idle(game)?;
-            scan_directory(dir, game, false)?;
+            scan_directory(dir, game)?;
             if undo && files::open(dir, &temp)?.is_some() {
                 dir.remove_file(&temp)?;
             }
@@ -383,7 +380,7 @@ impl Installation {
                 #[cfg(test)]
                 crate::one_way::checkpoint(i, "temporary");
                 self.store.idle(game)?;
-                scan_directory(dir, game, false)?;
+                scan_directory(dir, game)?;
                 if files::digest(dir, name)? != *before {
                     return Err(Error::Stale);
                 }
