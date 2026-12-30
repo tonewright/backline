@@ -33,7 +33,19 @@ activation but can remain in place when removing the runtime.
 | Original game compiler | Shows the planned backup, saves a verified copy and restores it on removal. |
 | Changed managed file | Stops repair. Preserve both the changed file and the saved original. |
 | Obsolete managed file | Removes it in reverse installation order if unchanged. |
-| Conflicting module, active chain or unsafe destination | Refuses the affected operation. Resolve conflicts separately. |
+| Another tool in the runtime's place, a `d3d11.dll` or an unsafe destination | Refuses the affected operation. Resolve conflicts separately. |
+| A tool the runtime chains to | Leaves it alone, on removal too. |
+
+## Follow a folder
+
+A registration belongs to a physical folder, so it survives a rename.
+
+| Call | Use it when |
+| --- | --- |
+| `store.bound(&target)?` | You need the binding ID of a folder, whatever its last change left. Reads only. |
+| `store.rebind(&target)?` | The folder was renamed, or its library or prefix moved. A pending change stays recoverable. |
+| `store.forget_gone(&id)?` | The folder was deleted, or another one stands in its place. Answers `false` while it stands or its disk is away. |
+| `store.clear_abandoned()?` | A host starts alone and knows no launch of its own is outstanding. Holds of running games stay. |
 
 ## Recover a registration
 

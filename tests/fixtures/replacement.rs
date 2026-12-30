@@ -191,3 +191,48 @@ fn nested_link_to_a_matching_client_cannot_be_treated_as_a_missing_directory() {
     assert!(layout.at(outer).is_ok());
     assert!(matches!(f.install.store.lookup_guarded(Game::Wuwa, outer), Err(Error::UnsafePath(_))));
 }
+
+#[test]
+fn a_renamed_game_and_a_moved_library_keep_their_receipt_even_with_a_change_under_way() {
+    let f = installed();
+    let store = &f.install.store;
+    let mut target = f.install.record().unwrap().target;
+    assert_eq!(store.rebind(&target).unwrap().unwrap().id(), f.install.id());
+    f.stage("2");
+    let update = Intent::Ensure { release: "2".into() };
+    super::interruption::interrupt_first_write(&f, &f.install.plan(update).unwrap());
+    let (root, library) = (target.root.with_file_name("renamed"), target.library.with_file_name("moved-library"));
+    fs::rename(&target.root, &root).unwrap();
+    fs::rename(&target.library, &library).unwrap();
+    assert!(f.install.registration_status(&Snapshot::capture()).is_err());
+    (target.root, target.library) = (root, library);
+    assert_eq!(store.bound(&target).unwrap().as_deref(), Some(f.install.id()));
+    let moved = store.rebind(&target).unwrap().unwrap();
+    assert_eq!(moved.id(), f.install.id());
+    assert!(moved.record().unwrap().pending.is_some());
+    moved.recover().unwrap();
+    assert_eq!(moved.registration_status(&Snapshot::capture()).unwrap().1.release.as_deref(), Some("1"));
+    assert!(!store.forget_gone(moved.id()).unwrap());
+
+    let mut other = target.clone();
+    other.root = f.temp.path().join("another");
+    let bin = other.root.join(f.game.directory());
+    fs::create_dir_all(&bin).unwrap();
+    for (folder, image) in [&other.root, &bin].into_iter().zip(f.game.images()) {
+        fs::write(folder.join(image), b"game").unwrap();
+    }
+    assert!(store.bound(&other).unwrap().is_none() && store.rebind(&other).unwrap().is_none());
+}
+
+#[test]
+fn a_game_that_is_gone_or_installed_again_is_let_go_and_can_be_registered() {
+    for again in [false, true] {
+        let f = installed();
+        let target = f.install.record().unwrap().target;
+        if again { replace(&f); } else { fs::remove_dir_all(&target.root).unwrap(); }
+        let store = &f.install.store;
+        assert!(store.forget_gone(f.install.id()).unwrap() && store.forget_gone(f.install.id()).unwrap());
+        assert!(f.install.record().is_err());
+        assert_eq!(store.register(target).is_ok(), again);
+    }
+}

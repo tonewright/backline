@@ -10,8 +10,8 @@ use cap_fs_ext::MetadataExt;
 use serde::{Deserialize, Serialize};
 
 use crate::access::Mode;
-use crate::store::Record;
-use crate::{Activity, Error, Installation, Result, RuntimeLayout, Snapshot, files};
+use crate::store::{Record, split_id};
+use crate::{Activity, Deployment, Error, Installation, Result, RuntimeLayout, Snapshot, files};
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -109,6 +109,27 @@ fn classify(record: &Record) -> (DirectoryState, Option<[u64; 2]>) {
             (Inaccessible, None)
         }
         Err(_) => (Unavailable, None),
+    }
+}
+
+impl Deployment {
+    /// Drop the registration of a folder that is gone from its disk, or that another folder has replaced: no file
+    /// Backline placed is left there. Whether nothing is registered under `id` now. False where the folder stands,
+    /// or its disk cannot be asked.
+    pub fn forget_gone(&self, id: &str) -> Result<bool> {
+        let (key, _) = split_id(id).ok_or(Error::Setup("invalid target ID"))?;
+        if Record::load(self, key)?.is_none() {
+            return Ok(true);
+        }
+        let install = self.target(id)?;
+        let (_locks, record) = install.access(Mode::Retire)?;
+        if !record.target.supports_replacement_review()
+            || !matches!(classify(&record).0, DirectoryState::Missing | DirectoryState::Replaced) {
+            return Ok(false);
+        }
+        self.idle(install.game)?;
+        install.erase()?;
+        Ok(true)
     }
 }
 

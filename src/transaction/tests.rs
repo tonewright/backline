@@ -94,10 +94,10 @@ fn overlapping_operations_return_busy() {
 fn both_games_reject_case_aliases() {
     let root = tempfile::tempdir().unwrap();
     let dir = files::directory(root.path()).unwrap();
-    for name in ["DxGi.dll", "D3D12.DLL", "Overtone-Chain", "D3D11.dll", "Dxgi.ReShade.dll", "D3D12.ReShade.DLL"] {
+    for name in ["DxGi.dll", "D3D12.DLL", "Overtone.Settings.json"] {
         fs::write(root.path().join(name), "foreign").unwrap();
         for game in [Game::Wuwa, Game::Zzz] {
-            assert!(scan_directory(&dir, game, false).is_err());
+            assert!(scan_directory(&dir, game).is_err());
         }
         fs::remove_file(root.path().join(name)).unwrap();
     }
@@ -141,17 +141,4 @@ fn multi_file_failure_restores_the_original_compiler() {
     assert_eq!(fs::read(game.join("d3d12.dll")).unwrap(), b"other");
     assert!(!game.join(Slot::Schema.name()).exists());
     assert!(install.record().unwrap().pending.is_none());
-}
-
-#[test]
-fn loose_chains_block_even_with_unoccupied_runtime_slots() {
-    let root = tempfile::tempdir().unwrap();
-    let dir = files::directory(root.path()).unwrap();
-    for name in ["dxgi.reshade.dll", "d3d12.reshade.dll"] {
-        fs::write(root.path().join(name), "loose").unwrap();
-        let seen = observe(&dir, Game::Wuwa, Scan::Active).unwrap();
-        assert_eq!(seen.conflicts, [name]);
-        assert!(observe(&dir, Game::Wuwa, Scan::Passive).unwrap().conflicts.is_empty());
-        fs::remove_file(root.path().join(name)).unwrap();
-    }
 }

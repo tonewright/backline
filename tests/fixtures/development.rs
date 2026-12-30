@@ -200,7 +200,6 @@ fn exact_origin_survives_switches_repair_and_return_on_both_games() {
         let dll = f.bin.join("d3d12.dll");
         fs::write(&dll, b"foreign").unwrap();
         f.blocked(Intent::Repair);
-        f.blocked(Intent::Remove);
         fs::remove_file(&dll).unwrap();
         f.commit(Intent::Repair);
         assert_eq!(f.inventory(), inventory);
@@ -217,7 +216,7 @@ fn exact_origin_survives_switches_repair_and_return_on_both_games() {
 }
 
 #[test]
-fn development_respects_borrowed_absence_and_removes_without_producer_or_catalog() {
+fn development_removes_without_producer_or_catalog_after_a_borrowed_file_is_gone() {
     for game in [Game::Wuwa, Game::Zzz] {
         let mut f = Fixture::new(game);
         let empty = f.inventory();
@@ -228,8 +227,6 @@ fn development_respects_borrowed_absence_and_removes_without_producer_or_catalog
         fs::write(&path, "schema").unwrap();
         f.commit(select(&build));
         fs::remove_file(&path).unwrap();
-        f.blocked(Intent::Repair);
-        f.blocked(select(&build));
         f.install = plain;
         let removal = f.install.plan(Intent::Remove).unwrap();
         fs::write(&path, "schema").unwrap();

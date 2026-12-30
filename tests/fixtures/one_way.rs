@@ -240,36 +240,41 @@ fn install_and_ensure_preserve_the_registered_policy() {
 }
 
 #[test]
-fn foreign_modules_and_graphics_tools_are_never_moved_or_adopted() {
-    let f = Fixture::new(Game::Wuwa);
-    f.stage("1");
-    for name in ["dxgi.dll", "version.dll", "d3d12.dll", "dxgi.reshade.dll", "d3d12.reshade.dll",
-                 "winmm.dll", "winhttp.dll", "DBGHELP.DLL", "wininet.dll", "d3d11.dll"] {
-        fs::write(f.bin.join(name), "foreign").unwrap();
-        let before = f.inventory();
+fn a_tool_in_a_place_of_ours_stops_a_deploy_and_no_other_tool_does() {
+    for game in [Game::Wuwa, Game::Zzz] {
+        let f = Fixture::new(game);
+        f.stage("1");
+        for name in ["dxgi.dll", "d3d12.dll", "d3d11.dll"] {
+            fs::write(f.bin.join(name), "foreign").unwrap();
+            let before = f.inventory();
+            f.blocked(Intent::Install { release: "1".into() });
+            assert_eq!(before, f.inventory());
+            fs::remove_file(f.bin.join(name)).unwrap();
+        }
+        fs::write(f.bin.join("d3d12.dll"), package(RUNTIME, "1")).unwrap();
         f.blocked(Intent::Install { release: "1".into() });
+        fs::remove_file(f.bin.join("d3d12.dll")).unwrap();
+
+        for name in ["version.dll", "dxgi.reshade.dll", "d3d12.reshade.dll", "winmm.dll", "winhttp.dll", "DBGHELP.DLL", "wininet.dll", "OptiScaler.ini"] {
+            fs::write(f.bin.join(name), "tool").unwrap();
+        }
+        fs::create_dir_all(f.bin.join("overtone-chain/reshade")).unwrap();
+        fs::write(f.bin.join("overtone-chain/reshade/dxgi.dll"), "tool").unwrap();
+        let chain = f.bin.with_file_name("chain");
+        let hide = |on: bool| if on { fs::rename(f.bin.join("overtone-chain"), &chain) } else { fs::rename(&chain, f.bin.join("overtone-chain")) }.unwrap();
+        hide(true);
+        let before = f.inventory();
+        hide(false);
+        f.commit(Intent::Install { release: "1".into() });
+        fs::write(f.bin.join("dxgi.dll"), "a tool put there later").unwrap();
+        assert!(f.install.inspect().unwrap().conflicts.contains(&"dxgi.dll"));
+        f.blocked(Intent::Repair);
+        f.commit(Intent::Remove);
+        assert_eq!(fs::read(f.bin.join("dxgi.dll")).unwrap(), b"a tool put there later");
+        fs::remove_file(f.bin.join("dxgi.dll")).unwrap();
+        hide(true);
         assert_eq!(before, f.inventory());
-        fs::remove_file(f.bin.join(name)).unwrap();
     }
-    fs::write(f.bin.join("d3d12.dll"), package(RUNTIME, "1")).unwrap();
-    f.blocked(Intent::Install { release: "1".into() });
-    fs::remove_file(f.bin.join("d3d12.dll")).unwrap();
-    f.fresh();
-    let chain = f.bin.join("overtone-chain");
-    fs::create_dir(&chain).unwrap();
-    fs::write(chain.join("ReShade.dll"), "tool").unwrap();
-    f.blocked(Intent::Repair);
-    assert_eq!(fs::read(chain.join("ReShade.dll")).unwrap(), b"tool");
-    fs::remove_file(chain.join("ReShade.dll")).unwrap();
-    fs::remove_dir(chain).unwrap();
-    fs::write(f.bin.join("OptiScaler.ini"), "preferences").unwrap();
-    fs::write(f.bin.join("version.dll"), "OptiScaler").unwrap();
-    assert!(f.install.inspect().unwrap().conflicts.contains(&"version.dll"));
-    for action in [Intent::Remove, Intent::Repair] {
-        f.blocked(action);
-    }
-    assert_eq!(fs::read(f.bin.join("OptiScaler.ini")).unwrap(), b"preferences");
-    assert_eq!(fs::read(f.bin.join("version.dll")).unwrap(), b"OptiScaler");
 }
 
 #[test]

@@ -165,9 +165,8 @@ fn edited_managed_files_are_left_alone() {
     apply(&f.install, ensure("demo-1"));
     fs::write(&f.slot, "demo-X").unwrap();
     assert!(f.install.inspect().unwrap().slots[0].drifted);
-    for intent in [Intent::Remove, Intent::Repair] {
-        assert!(!f.install.plan(intent).unwrap().ready());
-    }
+    assert!(!f.install.plan(Intent::Repair).unwrap().ready());
+    apply(&f.install, Intent::Remove);
     assert_eq!(fs::read(f.slot).unwrap(), b"demo-X");
 }
 
@@ -215,6 +214,10 @@ fn pending_handoff_survives_reopen_and_never_grants_two_starts() {
     let next = f.install.prepare_current("demo-1").unwrap();
     f.install.cancel(&next.token).unwrap();
     assert!(f.install.begin_dispatch(&next.token).is_err());
+    let lost = f.install.prepare_current("demo-1").unwrap();
+    f.install.begin_dispatch(&lost.token).unwrap();
+    f.store.clear_abandoned().unwrap();
+    assert_eq!(f.install.status(&Snapshot::capture()).unwrap().activity, Activity::Idle);
 }
 
 #[test]

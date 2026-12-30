@@ -107,7 +107,7 @@ fn current_play_rechecks_the_signed_binding_route_and_original() {
     let review = install.review_external_play(&args).unwrap();
     let hold = install.prepare_external_play(&review).unwrap();
     let begin = || install.begin_external_play(&hold.token, &args);
-    let tool = f.bin.join("winhttp.dll");
+    let tool = f.bin.join("d3d11.dll");
     fs::write(&tool, b"foreign").unwrap();
     assert!(begin().is_err());
     fs::remove_file(tool).unwrap();

@@ -346,6 +346,10 @@ impl Installation {
         if !record.current.slots.is_empty() || record.current.installed() {
             return Err(Error::Blocked);
         }
+        self.erase()
+    }
+
+    pub(crate) fn erase(&self) -> Result<()> {
         std::fs::remove_file(self.store.base.join(self.name()))?;
         files::sync_path(&self.store.base)
     }
