@@ -39,6 +39,7 @@ pub(crate) struct Description {
     pub console: Option<[&'static str; 3]>,
     pub schema_required: bool,
     pub accepts_layoutless_local: bool,
+    pub refuses_dxgi: bool,
     pub tool_slots: &'static [Slot],
     observer: OnceLock<prelude_launch::Game>,
     graphics: &'static [&'static str],
@@ -118,6 +119,7 @@ impl Game {
             console: Some(["Client", "Config", "UserEngine.ini"]),
             schema_required: true,
             accepts_layoutless_local: false,
+            refuses_dxgi: false,
             tool_slots: TOOL_SLOTS,
             observer: OnceLock::new(),
             graphics: &["-dx12", "-d3d12"],
@@ -136,6 +138,7 @@ impl Game {
             console: None,
             schema_required: false,
             accepts_layoutless_local: true,
+            refuses_dxgi: true,
             tool_slots: &[],
             observer: OnceLock::new(),
             graphics: &["-force-d3d12"],
@@ -154,6 +157,7 @@ impl Game {
             console: None,
             schema_required: false,
             accepts_layoutless_local: true,
+            refuses_dxgi: false,
             tool_slots: &[],
             observer: OnceLock::new(),
             graphics: &[],
@@ -188,6 +192,12 @@ impl Game {
     /// Whether this placement supports the signed game-local Standalone runtime.
     pub fn supports_standalone(self, placement: Placement) -> bool {
         placement == Placement::GameLocal && !self.is_example()
+    }
+
+    /// Whether the client ends itself with any `dxgi.dll` beside it. Elsewhere another tool's may stand there
+    /// next to the Standalone runtime, which installs none.
+    pub fn refuses_dxgi(self) -> bool {
+        self.spec().refuses_dxgi
     }
 
     pub(crate) fn is_example(self) -> bool {

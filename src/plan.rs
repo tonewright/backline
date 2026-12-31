@@ -226,7 +226,7 @@ pub(crate) fn build(
             && wanted == before {
             artifact.check_size(*size)?;
         }
-        let Some((action, reason)) = decide(slot, &intent, before, ours, wanted) else {
+        let Some((action, reason)) = decide(game, slot, &intent, before, ours, wanted) else {
             continue;
         };
         steps.push(Step { name: slot.name().into(), action, reason });
@@ -271,7 +271,7 @@ pub(crate) fn build(
 }
 
 fn decide(
-    slot: Slot, intent: &Intent, before: Option<&String>, ours: Option<&Ownership>,
+    game: Game, slot: Slot, intent: &Intent, before: Option<&String>, ours: Option<&Ownership>,
     wanted: Option<&String>,
 ) -> Option<(Action, Option<&'static str>)> {
     use Action::*;
@@ -314,7 +314,7 @@ fn decide(
             _ => (Keep, None),
         });
     }
-    if slot == Slot::Dxgi && before.is_some() && intent != &Intent::Remove {
+    if slot == Slot::Dxgi && game.refuses_dxgi() && before.is_some() && intent != &Intent::Remove {
         return Some((Block, Some("incompatible_dxgi")));
     }
     None
