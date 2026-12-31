@@ -97,7 +97,8 @@ fn both_games_reject_case_aliases() {
     for name in ["DxGi.dll", "D3D12.DLL", "Overtone.Settings.json"] {
         fs::write(root.path().join(name), "foreign").unwrap();
         for game in [Game::Wuwa, Game::Zzz] {
-            assert!(scan_directory(&dir, game).is_err());
+            let free = name == "DxGi.dll" && !game.refuses_dxgi();
+            assert_eq!(scan_directory(&dir, game).is_ok(), free, "{game:?} {name}");
         }
         fs::remove_file(root.path().join(name)).unwrap();
     }

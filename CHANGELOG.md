@@ -8,7 +8,11 @@
 - Clear start reservations no program will answer with `clear_abandoned`.
 - Deploy beside tools the runtime loads itself. ReShade in `overtone-chain`
   and OptiScaler under a name of its own no longer block. A foreign
-  `dxgi.dll`, `d3d12.dll` or `d3d11.dll` still does.
+  `d3d12.dll` or `d3d11.dll` still does.
+- Deploy WuWa beside another tool's `dxgi.dll`, such as ReShade under the
+  name its installer gives it. The Standalone runtime needs no such file.
+  ZZZ's client ends itself beside one, so there it still blocks. Ask
+  `Game::refuses_dxgi` which of the two a game is.
 - Compare only the `settings` contract, the one format Backline reads and
   edits, and only when deploying. Backline 0.2.0 compiled in a number for
   every product contract. It refused to cache or deploy a runtime from any

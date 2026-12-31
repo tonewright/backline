@@ -53,8 +53,8 @@ either renderer. Use an empty `tools` list only when no tools are active.
 `conflicts` checks declarations only. Resolve conflicts with the player and submit the revised profile.
 `preflight` checks settings, arguments and texture tiers.
 
-Two things block a placement in the game directory: a `dxgi.dll` or `d3d12.dll` that Backline did
-not place, and any `d3d11.dll`, which selects the other renderer. A tool the runtime loads itself,
+Three things block a placement in the game directory: a `d3d12.dll` that Backline did not place, any
+`d3d11.dll`, which selects the other renderer, and on ZZZ any `dxgi.dll`, which its client refuses. A tool the runtime loads itself,
 such as ReShade in `overtone-chain`, a `*.reshade.dll` or OptiScaler under a name of its own, stays
 and is left alone by removal too. This placement also refuses game-local console edits.
 

@@ -51,10 +51,10 @@ fn a_new_build_can_retire_optional_files() {
 }
 
 #[test]
-fn existing_proxies_block_new_placements() {
+fn an_existing_proxy_blocks_a_new_placement_where_the_game_or_the_runtime_cannot_take_it() {
     for game in [Game::Wuwa, Game::Zzz] {
         let release = fixture(game);
-        for conflict in ["dxgi.dll", "d3d11.dll"] {
+        for (conflict, ready) in [("dxgi.dll", !game.refuses_dxgi()), ("d3d11.dll", false)] {
             let mut seen = Observation::default();
             if conflict == "dxgi.dll" {
                 seen.files.insert(Slot::Dxgi, files::hash(b"unknown proxy"));
@@ -63,7 +63,8 @@ fn existing_proxies_block_new_placements() {
             }
             let intent = Intent::Ensure { release: "1".into() };
             let plan = build(game, "id", intent, &Receipt::default(), Some(Payload::Signed(&release)), seen).unwrap();
-            assert!(!plan.ready());
+            assert_eq!(plan.ready(), ready, "{game:?} {conflict}");
+            assert!(plan.changes.iter().all(|change| change.slot != Slot::Dxgi));
         }
     }
 }

@@ -86,7 +86,7 @@ impl Inspection {
         let game = record.target.game;
         let mut conflicts = observed.conflicts.clone();
         let proxy = crate::catalog::Slot::Dxgi;
-        if observed.files.contains_key(&proxy) {
+        if game.refuses_dxgi() && observed.files.contains_key(&proxy) {
             conflicts.push(proxy.name());
         }
         let mut slots: Vec<_> = game.slots().iter().map(|slot| {

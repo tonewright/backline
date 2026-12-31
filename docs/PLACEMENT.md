@@ -20,9 +20,9 @@ WuWa starts `Wuthering Waves.exe` and runs `Client-Win64-Shipping.exe`. ZZZ uses
 `ZenlessZoneZero.exe` for both. The example requires `Backline-Example.exe`.
 
 Both games use the pinned `dxcompiler.dll` and install the runtime last as
-`d3d12.dll`. The schema is `overtone.settings.json`. WuWa also checks for
-conflicting startup and graphics modules. On ZZZ a foreign `dxgi.dll` blocks
-activation but can remain in place when removing the runtime.
+`d3d12.dll`. The schema is `overtone.settings.json`. On WuWa another tool's
+`dxgi.dll` stays and loads beside the runtime. ZZZ's client ends itself with
+one there, so it blocks activation but can remain when removing the runtime.
 
 | What Backline finds | What it does |
 | --- | --- |
@@ -34,7 +34,7 @@ activation but can remain in place when removing the runtime.
 | Changed managed file | Stops repair. Preserve both the changed file and the saved original. |
 | Obsolete managed file | Removes it in reverse installation order if unchanged. |
 | Another tool in the runtime's place, a `d3d11.dll` or an unsafe destination | Refuses the affected operation. Resolve conflicts separately. |
-| A tool the runtime chains to | Leaves it alone, on removal too. |
+| A tool the runtime chains to, or on WuWa a `dxgi.dll` | Leaves it alone, on removal too. |
 
 ## Follow a folder
 

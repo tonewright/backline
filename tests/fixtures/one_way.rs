@@ -244,7 +244,8 @@ fn a_tool_in_a_place_of_ours_stops_a_deploy_and_no_other_tool_does() {
     for game in [Game::Wuwa, Game::Zzz] {
         let f = Fixture::new(game);
         f.stage("1");
-        for name in ["dxgi.dll", "d3d12.dll", "d3d11.dll"] {
+        let refused = ["d3d12.dll", "d3d11.dll", "dxgi.dll"];
+        for name in &refused[..if game.refuses_dxgi() { 3 } else { 2 }] {
             fs::write(f.bin.join(name), "foreign").unwrap();
             let before = f.inventory();
             f.blocked(Intent::Install { release: "1".into() });
@@ -267,8 +268,8 @@ fn a_tool_in_a_place_of_ours_stops_a_deploy_and_no_other_tool_does() {
         hide(false);
         f.commit(Intent::Install { release: "1".into() });
         fs::write(f.bin.join("dxgi.dll"), "a tool put there later").unwrap();
-        assert!(f.install.inspect().unwrap().conflicts.contains(&"dxgi.dll"));
-        f.blocked(Intent::Repair);
+        assert_eq!(f.install.inspect().unwrap().conflicts.contains(&"dxgi.dll"), game.refuses_dxgi());
+        assert_eq!(f.install.plan(Intent::Repair).unwrap().ready(), !game.refuses_dxgi());
         f.commit(Intent::Remove);
         assert_eq!(fs::read(f.bin.join("dxgi.dll")).unwrap(), b"a tool put there later");
         fs::remove_file(f.bin.join("dxgi.dll")).unwrap();

@@ -7,6 +7,7 @@ use std::io;
 
 use cap_std::fs::Dir;
 
+use crate::catalog::Slot;
 use crate::plan::Observation;
 use crate::{Error, Game, Result, files};
 
@@ -47,13 +48,14 @@ pub(super) fn observe(dir: &Dir, game: Game, scan: Scan) -> Result<Observation> 
     Ok(seen)
 }
 
-/// Refuse a name that is one of ours only once Windows has normalized it.
+/// Refuse a name that is one of ours only once Windows has normalized it. A `dxgi.dll` the game takes is no file of ours.
 pub(super) fn scan_directory(dir: &Dir, game: Game) -> Result<()> {
     for entry in dir.entries()? {
         let os = entry?.file_name();
         let Some(name) = os.to_str() else { continue };
         let normalized = name.trim_end_matches([' ', '.']);
-        let mut reserved = game.slots().iter().map(|s| s.name());
+        let ours = |slot: &&Slot| **slot != Slot::Dxgi || game.refuses_dxgi();
+        let mut reserved = game.slots().iter().filter(ours).map(|s| s.name());
         if reserved.any(|slot| name != slot && normalized.eq_ignore_ascii_case(slot)) {
             return Err(Error::UnsafePath(name.into()));
         }
